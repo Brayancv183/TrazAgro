@@ -5,24 +5,28 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
-  addDays, ageText, animalLabel, canWrite, categoryOf, colors, inWithdrawal, num, reproStatus, shadow, shortDate, todayDay, weightSummary, withdrawalFor,
-  type AnimalEvent, type EventType, type Product,
+  addDays, ageText, animalLabel, fichaHtml, canWrite, categoryOf, colors, inWithdrawal, num, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay, weightSummary, withdrawalFor,
+  type AnimalEvent, type Category, type EventType, type Product,
 } from "@trazagro/shared";
 import { pendingRecordIds, shortLot } from "../../db/animales";
 import { addPhoto, deletePhoto, listPhotos, type Photo } from "../../db/photos";
 import { getAnimal, listChildren, listEvents, listLots, listMilk, listProducts } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { loadSession } from "../../lib/session";
-import { shareText } from "../../lib/share";
+import { api, ApiError } from "../../lib/api";
+import { qrSvg, sharePdf } from "../../lib/pdf";
+import { appQr, logoDataUri, photoDataUri } from "../../lib/brand";
+import { runSync } from "../../sync/engine";
 import { useDbQuery } from "../../lib/useDb";
 import { Icon } from "../../ui/Icon";
-import { Banner, EarTag, Empty, GreenHeader, Sheet, tagTone, Txt, Wave } from "../../ui/kit";
+import { Banner, Button, Chip, EarTag, Empty, Field, GreenHeader, Sheet, tagTone, Txt, Wave } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
 import { BarGhost, BarMain, BottomBar, DashedButton, SegTabs } from "../../ui/animales/parts";
 import { pickPhoto } from "../../ui/animales/photo";
-import { QrModal } from "../../ui/animales/QrModal";
+import { QrModal, qrValue } from "../../ui/animales/QrModal";
 import { ShareSheet, type SharePart } from "../../ui/animales/ShareSheet";
 import { statusOf } from "../../ui/animales/status";
+import { ZoomImage } from "../../ui/ZoomImage";
 
 const EVENT_LABEL: Record<EventType, string> = {
   vacuna: "Vacuna", tratamiento: "Tratamiento", desparasitacion: "Desparasitación", pesaje: "Pesaje", parto: "Parto", servicio: "Servicio",
@@ -33,11 +37,17 @@ const RING: Record<EventType, string> = {
   vacuna: colors.hoja, tratamiento: colors.urgent, desparasitacion: colors.tierra, pesaje: "#1976D2", parto: "#C2185B", servicio: "#C2185B",
   diagnostico: "#C2185B", secado: "#1976D2", traslado: "#A0A8A2", baja: colors.danger, nota: "#A0A8A2", reporte_ica: colors.selva,
 };
-const METHOD = { bascula: "Báscula", foto: "Estimado por foto", manual: "Escrito a mano" } as const;
+const METHOD = { bascula: "Báscula", foto: "Estimado por foto", manual: "Escrito a mano", cinta: "Estimado con cinta" } as const;
 const STATUS_LABEL = { activo: "activo", vendido: "vendido", muerto: "murió", sacrificado: "sacrificado", perdido: "perdido o robado", trasladado: "trasladado a otra finca" } as const;
 const SALUD: EventType[] = ["vacuna", "tratamiento", "desparasitacion"];
 const REPRO: EventType[] = ["parto", "servicio", "diagnostico", "secado"];
 type Tab = "todo" | "salud" | "peso" | "partos" | "hijos";
+
+/** Life stages in order, with when each one starts. The category changes on its own (categoryOf). */
+const STAGES: Record<"hembra" | "macho", { id: Category; label: string; when: string }[]> = {
+  hembra: [{ id: "ternera", label: "Ternera", when: "Al nacer" }, { id: "novilla", label: "Novilla", when: "A los 12 meses" }, { id: "vaca", label: "Vaca", when: "Con el primer parto" }],
+  macho: [{ id: "ternero", label: "Ternero", when: "Al nacer" }, { id: "novillo", label: "Novillo", when: "A los 12 meses" }, { id: "toro", label: "Toro", when: "A los 24 meses" }],
+};
 
 export default function FichaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -50,6 +60,7 @@ export default function FichaScreen() {
   const [qr, setQr] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [viewing, setViewing] = useState<Photo>();
+  const [adding, setAdding] = useState<{ year: number; note: string }>();
   const { data, reload } = useDbQuery(async (d) => {
     const animal = await getAnimal(d, id);
     if (!animal) return null;
@@ -64,7 +75,10 @@ export default function FichaScreen() {
   if (data === null) return <View style={{ flex: 1 }}><GreenHeader back title="No encontrado" /><Empty title="Este animal no existe" text="Puede que se haya dado de baja." /></View>;
   if (!data) return <GreenHeader back title="Cargando…" />;
 
-  const { animal: a, events, children, products, lot, mother, milk, photos, pending, session } = data;
+  const { animal: a, events, children, products, lot, mother, milk, photos: allPhotos, pending, session } = data;
+  // "Cómo ha crecido" shows the animal's own photos; photos taken with an event live in Fotos documentales.
+  const photos = allPhotos.filter((p) => !p.eventId);
+  const eventPhotos = new Set(allPhotos.map((p) => p.eventId).filter(Boolean));
   const today = todayDay();
   const farm = farms.find((f) => f.id === a.farmId);
   const births = events.filter((e) => e.type === "parto").length;
@@ -80,30 +94,62 @@ export default function FichaScreen() {
   const editable = a.status === "activo" && canWrite(roleOf(a.farmId), "animals");
   const female = a.sex === "hembra";
   const cloud = !farm?.isDemo && session;
+  // The profile photo is always the animal's own (never an event photo from Fotos documentales).
   const hero = photos[0];
 
-  async function takePhoto(note?: string) {
-    const uri = await pickPhoto("camera");
+  /** Opens the "Agregar foto" sheet for a year (this year by default). */
+  const takePhoto = (year = Number(today.slice(0, 4))) => setAdding({ year, note: "" });
+
+  async function savePhoto(source: "camera" | "library") {
+    if (!adding) return;
+    const uri = await pickPhoto(source);
     if (!uri) return;
-    await addPhoto(db, { farmId: a.farmId, animalId: a.id, uri, note });
+    // Old pictures are filed under their year: on the birthday if born that year, otherwise mid-year.
+    const bornYear = Number(a.birthDate.slice(0, 4));
+    const createdAt = adding.year === Number(today.slice(0, 4)) ? undefined
+      : `${adding.year === bornYear ? a.birthDate : `${adding.year}-06-15`}T12:00:00.000Z`;
+    await addPhoto(db, { farmId: a.farmId, animalId: a.id, uri, note: adding.note.trim() || undefined, createdAt });
+    setAdding(undefined);
     reload();
   }
 
-  function share(parts: Set<SharePart>) {
-    const lines = [
-      `${label}${a.tagVisual ? ` · arete ${a.tagVisual}` : ""}${a.rfid ? ` · RFID ${a.rfid}` : ""}`,
-      parts.has("id") ? `${category}, ${a.breed ?? "raza no registrada"}, ${ageText(a.birthDate, today)} (nació ${shortDate(a.birthDate)})` : "",
-      parts.has("peso") && weight.lastKg ? `Último peso: ${num(weight.lastKg)} kg (${shortDate(weight.lastDate!)})` : "",
-      parts.has("salud") ? (active.meat || active.milk ? `EN RETIRO hasta ${shortDate((w.meatUntil ?? w.milkUntil)!)}` : "Sin días de retiro activos") : "",
-      parts.has("repro") && mother ? `Madre: ${animalLabel(mother)}` : "",
-      "",
-      "Historial:",
-      ...events.filter((e) => (parts.has("salud") && SALUD.includes(e.type)) || (parts.has("peso") && e.type === "pesaje") || (parts.has("repro") && REPRO.includes(e.type)))
-        .slice(0, 20).map((e) => `· ${shortDate(e.date)} ${EVENT_LABEL[e.type]}${detailOf(e, products) ? ` · ${detailOf(e, products)}` : ""}`),
-      "",
-      "Ficha generada con TrazAgro",
-    ];
-    return shareText(`Ficha de ${label}`, lines.filter((l, i) => l !== "" || i > 4).join("\n"));
+  /** The whole ficha as a PDF (same template as the shared link). Phone photos stay out: only web data URLs embed. */
+  async function sharePdfFicha(parts: Set<SharePart>) {
+    const html = fichaHtml({
+      animal: a, events, products, today, farmName: farm?.name, lotName: lot?.name, milkAvg,
+      motherLabel: mother ? `${mother.name ?? ""}${mother.tagVisual ? ` #${mother.tagVisual}` : ""}`.trim() : undefined,
+      photo: await photoDataUri(hero?.uri),
+      qrSvg: await qrSvg(qrValue(a)).catch(() => undefined),
+      logo: await logoDataUri(), qrApp: await appQr(),
+      parts: { id: parts.has("id"), salud: parts.has("salud"), peso: parts.has("peso"), repro: parts.has("repro") },
+    });
+    return sharePdf(html, `Ficha de ${label}`);
+  }
+
+  /** Read-only link on the server. Needs an account and the farm synced (the test farm never leaves the phone). */
+  async function createLink() {
+    if (farm?.isDemo) throw new Error("La finca de prueba no se comparte por enlace. Registra tu finca para usar esta opción.");
+    const s = await loadSession();
+    if (!s) throw new Error("Inicia sesión en Cuenta y respaldo para crear enlaces.");
+    await runSync(db, s.token).catch(() => undefined);
+    try {
+      return await api.shareAnimal(s.token, a.farmId, a.id);
+    } catch (e) {
+      throw new Error(e instanceof ApiError && e.status === 0 ? "Sin señal: el enlace necesita internet." : e instanceof Error ? e.message : "No se pudo crear el enlace.");
+    }
+  }
+
+  /** Offers the animal to another TrazAgro user (the buyer accepts it in their farm). */
+  async function transferTo(phone: string, price?: number) {
+    if (farm?.isDemo) throw new Error("Los animales de la finca de prueba no se pueden pasar. Registra tu finca para usar esta opción.");
+    const s = await loadSession();
+    if (!s) throw new Error("Inicia sesión en Cuenta y respaldo para pasar animales.");
+    await runSync(db, s.token).catch(() => undefined);
+    try {
+      await api.transfer(s.token, a.farmId, a.id, phone, price);
+    } catch (e) {
+      throw new Error(e instanceof ApiError && e.status === 0 ? "Sin señal: pasar el animal necesita internet." : e instanceof Error ? e.message : "No se pudo enviar.");
+    }
   }
 
   const tabs: { id: Tab; label: string }[] = [
@@ -113,9 +159,13 @@ export default function FichaScreen() {
   const rows = tab === "todo" ? events : tab === "salud" ? events.filter((e) => SALUD.includes(e.type)) : tab === "peso" ? events.filter((e) => e.type === "pesaje") : tab === "partos" ? events.filter((e) => REPRO.includes(e.type)) : [];
 
   const lastBirth = events.find((e) => e.type === "parto");
+  const openMilk = () => router.push({ pathname: "/leche", params: { animalId: a.id } });
+  const stages = STAGES[a.sex];
+  const stageAt = stages.findIndex((x) => x.id === category);
+  const reproNow = female && category !== "ternera" ? (repro ?? reproStatus(events, today)) : undefined;
   const facts: { k: string; v: string; s: string; good?: boolean }[] = [
     { k: "Edad", v: ageText(a.birthDate, today), s: `Nació ${shortDate(a.birthDate)}` },
-    ...(female ? [{ k: "Leche", v: milkAvg !== undefined ? `${num(milkAvg)} L/día` : "—", s: milkAvg !== undefined ? "Promedio 7 días" : "Sin ordeños" }] : []),
+    ...(female ? [{ k: "Leche", v: milkAvg !== undefined ? `${num(milkAvg)} L/día` : "—", s: "Ver ordeños ›" }] : []),
     ...(female ? [{ k: "Partos", v: String(births), s: repro?.state === "prenada" ? `Parto: ${shortDate(repro.expectedCalving!, today)}` : repro?.state === "servida" ? `Palpar: ${shortDate(repro.checkOn!, today)}` : lastBirth ? `Último: ${shortDate(lastBirth.date, today)}` : "Ninguno" }] : []),
     { k: "Peso", v: weight.lastKg ? `${num(weight.lastKg, 0)} kg` : "—", good: (weight.dailyGainKg ?? -1) >= 0,
       s: weight.dailyGainKg !== undefined ? `${weight.dailyGainKg >= 0 ? "▲" : "▼"} ${num(Math.abs(weight.dailyGainKg), 2)} kg/día` : weight.lastDate ? shortDate(weight.lastDate, today) : "Sin pesajes" },
@@ -191,10 +241,20 @@ export default function FichaScreen() {
                 <View style={s.status}><Txt w="bold" size={12} color={colors.selva}>{a.status === "activo" ? statusOf({ category, milkAvg, repro }) : "De baja"}</Txt></View>
               </View>
               <Txt size={13} color={colors.textMuted}>
-                {[a.tagVisual ? `#${a.tagVisual}` : "Sin arete", a.rfid ? `RFID ${a.rfid}` : "Sin chip RFID", female ? "Hembra" : "Macho"].join(" · ")}
+                {[a.tagVisual ? `#${a.tagVisual}` : "Sin arete", a.rfid ? `Chip ${a.rfid}` : "Sin chip", female ? "Hembra" : "Macho"].join(" · ")}
               </Txt>
             </View>
           </Rise>
+          {a.tags?.length || editable ? (
+            <View style={s.tags}>
+              {a.tags?.map((t) => <View key={t} style={s.tag}><Icon name="tag" color={colors.selva} size={13} width={2.4} /><Txt w="bold" size={13} color={colors.selva}>{t}</Txt></View>)}
+              {editable ? (
+                <Tap accessibilityRole="button" accessibilityLabel="Agregar etiqueta" onPress={() => router.push({ pathname: "/animal/editar", params: { id: a.id } })} style={s.tagAdd}>
+                  <Txt w="bold" size={13} color={colors.link}>{a.tags?.length ? "+ Etiqueta" : "+ Agregar etiqueta"}</Txt>
+                </Tap>
+              ) : null}
+            </View>
+          ) : null}
 
           {a.status !== "activo" ? (
             <Banner icon="note" tone="danger" title={`Salió de la finca: ${STATUS_LABEL[a.status]}`}
@@ -206,14 +266,65 @@ export default function FichaScreen() {
           ) : null}
 
           <Rise index={1} style={s.facts}>
-            {facts.map((f) => (
-              <View key={f.k} style={s.fact}>
-                <Txt size={12} color={colors.textMuted}>{f.k}</Txt>
-                <Txt w="extrabold" size={f.v.length > 8 ? 16 : 19} style={{ lineHeight: 22 }} numberOfLines={1}>{f.v}</Txt>
-                <Txt w="bold" size={11} color={f.good && f.k === "Peso" && weight.dailyGainKg !== undefined ? colors.link : colors.textMuted} numberOfLines={1}>{f.s}</Txt>
-              </View>
-            ))}
+            {facts.map((f) => {
+              const body = (
+                <>
+                  <Txt size={12} color={colors.textMuted}>{f.k}</Txt>
+                  <Txt w="extrabold" size={f.v.length > 8 ? 16 : 19} style={{ lineHeight: 22 }} numberOfLines={1}>{f.v}</Txt>
+                  <Txt w="bold" size={11} color={(f.good && f.k === "Peso" && weight.dailyGainKg !== undefined) || f.k === "Leche" ? colors.link : colors.textMuted} numberOfLines={1}>{f.s}</Txt>
+                </>
+              );
+              return f.k === "Leche" ? (
+                <Tap key={f.k} accessibilityRole="link" accessibilityLabel={`Leche: ${f.v}. Ver y corregir sus ordeños`} onPress={openMilk} style={s.fact}>{body}</Tap>
+              ) : <View key={f.k} style={s.fact}>{body}</View>;
+            })}
           </Rise>
+
+          <Rise index={2} style={s.stageCard}>
+            <View style={s.sectionHead}>
+              <Txt w="extrabold" size={16}>Etapa</Txt>
+              <Txt w="semibold" size={12} color={colors.textMuted} style={{ flexShrink: 1, textAlign: "right" }}>{`Cambia sola con la edad${female ? " y los partos" : ""}`}</Txt>
+            </View>
+            <View style={s.stages}>
+              {stages.map((st, i) => {
+                const on = i === stageAt;
+                const done = i < stageAt;
+                return (
+                  <View key={st.id} style={{ flex: 1, gap: 6 }} accessibilityLabel={`${st.label}: ${st.when}${on ? ", etapa actual" : ""}`}>
+                    <View style={[s.stageBar, { backgroundColor: on ? colors.selva : done ? colors.lima : colors.sand }]} />
+                    <Txt w={on ? "extrabold" : "bold"} size={14} color={on ? colors.selva : done ? colors.text : colors.textMuted}>{st.label}</Txt>
+                    <Txt size={11} color={colors.textMuted}>{st.when}</Txt>
+                  </View>
+                );
+              })}
+            </View>
+          </Rise>
+
+          {reproNow ? (
+            <Rise index={2} style={s.stageCard}>
+              <View style={s.sectionHead}>
+                <Txt w="extrabold" size={16}>Reproducción</Txt>
+                <View style={s.status}><Txt w="bold" size={12} color={colors.selva}>{REPRO_LABEL[reproNow.state]}</Txt></View>
+              </View>
+              <View style={{ gap: 8 }}>
+                <ReproRow k="Partos" v={births && lastBirth ? `${births} · último ${shortDate(lastBirth.date, today)}` : "Ninguno todavía"} />
+                {reproNow.lastService ? <ReproRow k="Último servicio" v={shortDate(reproNow.lastService, today)} /> : null}
+                {reproNow.state === "servida" && reproNow.checkOn ? <ReproRow k="Palpar" v={shortDate(reproNow.checkOn, today)} /> : null}
+                {reproNow.state === "prenada" && reproNow.expectedCalving ? <ReproRow k="Parto esperado" v={shortDate(reproNow.expectedCalving, today)} strong /> : null}
+                {reproNow.state === "prenada" && reproNow.dryOffOn && !reproNow.dried ? <ReproRow k="Secar desde" v={shortDate(reproNow.dryOffOn, today)} /> : null}
+              </View>
+              {editable ? (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Tap accessibilityRole="button" accessibilityLabel="Registrar parto" onPress={() => router.push({ pathname: "/evento/nuevo", params: { farmId: a.farmId, animalId: a.id, kind: "parto" } })} style={[s.smallBtn, { backgroundColor: colors.selva }]}>
+                    <Txt w="bold" size={14} color={colors.onDark}>+ Parto</Txt>
+                  </Tap>
+                  <Tap accessibilityRole="button" accessibilityLabel="Servicio, palpación o secado" onPress={() => router.push("/reproduccion")} style={[s.smallBtn, { backgroundColor: colors.limaSoft, flex: 1.6 }]}>
+                    <Txt w="bold" size={14} color={colors.selva}>Servicio o palpación</Txt>
+                  </Tap>
+                </View>
+              ) : null}
+            </Rise>
+          ) : null}
 
           <Rise index={2} style={s.family}>
             <Txt w="semibold" size={12} color="#33691E" style={{ letterSpacing: 2.4, marginTop: 10, marginBottom: 2 }}>FAMILIA Y ORIGEN</Txt>
@@ -241,11 +352,11 @@ export default function FichaScreen() {
                 const future = y > thisYear;
                 const now = y === thisYear;
                 const lbl = future ? "Próximo" : y === born ? (a.origin === "nacido" ? "Nació" : "Llegó") : now ? "Hoy" : p ? "" : "Sin foto";
-                const canAdd = now && !p && editable;
+                const canAdd = !future && !p && editable && y >= born;
                 return (
                   <View key={y} style={{ flex: 1 }}>
                     <Tap accessibilityRole={p || canAdd ? "button" : "image"} accessibilityLabel={p ? `Foto de ${y}` : canAdd ? `Agregar foto de ${y}` : `Sin foto de ${y}`}
-                      onPress={p ? () => setViewing(p) : canAdd ? () => takePhoto() : undefined} style={[s.year, p ? s.yearOn : s.yearOff, p && now ? { borderWidth: 3, borderColor: colors.lima } : null]}>
+                      onPress={p ? () => setViewing(p) : canAdd ? () => takePhoto(y) : undefined} style={[s.year, p ? s.yearOn : s.yearOff, p && now ? { borderWidth: 3, borderColor: colors.lima } : null]}>
                       {p ? <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
                       {p ? <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(27,94,32,0.35)" }]} /> : null}
                       {canAdd ? <Icon name="plus" color={colors.tierra} size={18} width={2.4} /> : null}
@@ -269,7 +380,7 @@ export default function FichaScreen() {
                 ))}
               </View>
             ) : null}
-            {editable ? <DashedButton label="Tomar foto" onPress={() => takePhoto()} /> : null}
+            {editable ? <DashedButton label="Agregar foto" onPress={() => takePhoto()} /> : null}
           </Rise>
 
           <Rise index={4} style={{ gap: 10 }}>
@@ -293,11 +404,19 @@ export default function FichaScreen() {
               ) : <Empty title="Sin hijos registrados" text="Las crías que se registren con este padre aparecen aquí." />
             ) : rows.length ? (
               <Timeline>
-                {rows.map((e) => <EventItem key={e.id} e={e} products={products} today={today} synced={cloud && !pending.has(e.id)} />)}
+                {rows.map((e) => <EventItem key={e.id} e={e} products={products} today={today} synced={cloud && !pending.has(e.id)} photo={eventPhotos.has(e.id)} />)}
               </Timeline>
             ) : (
               <Empty title="Sin registros todavía" text={tab === "todo" ? "Las vacunas, pesajes y partos que anotes aparecen aquí." : "Nada de este tipo por ahora."} />
             )}
+            <Tap accessibilityRole="link" accessibilityLabel={`Ver fotos documentales, ${allPhotos.length}`} onPress={() => router.push({ pathname: "/fotos", params: { animalId: a.id, farmId: a.farmId } })} style={s.docs}>
+              <View style={s.docsIcon}><Icon name="camera" color={colors.selva} size={20} /></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Txt w="bold" size={15}>Fotos documentales</Txt>
+                <Txt size={12} color={colors.textMuted}>{allPhotos.length ? `${allPhotos.length} ${allPhotos.length === 1 ? "foto" : "fotos"} con su registro, fecha y detalle` : "La evidencia de cada registro, con fecha y detalle"}</Txt>
+              </View>
+              <Icon name="chevron" color={colors.textMuted} size={18} />
+            </Tap>
           </Rise>
 
           {editable ? (
@@ -311,18 +430,35 @@ export default function FichaScreen() {
       {editable ? (
         <BottomBar>
           <BarGhost icon="scale" accessibilityLabel="Registrar pesaje" onPress={() => router.push({ pathname: "/evento/nuevo", params: { farmId: a.farmId, animalId: a.id, kind: "pesaje" } })} />
-          {female ? <BarGhost icon="drop" accessibilityLabel="Registrar leche" onPress={() => router.push("/leche")} /> : null}
+          {female ? <BarGhost icon="drop" accessibilityLabel="Leche de esta vaca" onPress={openMilk} /> : null}
           <BarMain label="+ Registrar evento" accessibilityLabel="Registrar evento" onPress={() => router.push({ pathname: "/evento/nuevo", params: { farmId: a.farmId, animalId: a.id } })} />
         </BottomBar>
       ) : null}
 
       <QrModal open={qr} onClose={() => setQr(false)} animal={a} farmName={farm?.name} />
-      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onShare={share}
+      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onPdf={sharePdfFicha} onLink={createLink}
+        onTransfer={editable && a.status === "activo" ? transferTo : undefined}
         onMoveFarm={editable && farms.some((f) => f.id !== a.farmId && f.isDemo === farm?.isDemo) ? () => { setSharing(false); router.push({ pathname: "/animal/baja", params: { id: a.id } }); } : undefined} />
+      <Sheet open={!!adding} onClose={() => setAdding(undefined)} title="Agregar foto">
+        {adding ? (
+          <View style={{ gap: 12 }}>
+            <Txt w="semibold" size={14} color={colors.textMuted}>¿De qué año es la foto?</Txt>
+            <View style={s.tags}>
+              {Array.from({ length: Math.max(1, thisYear - born + 1) }, (_, i) => thisYear - i).map((y) => (
+                <Chip key={y} label={String(y)} active={adding.year === y} onPress={() => setAdding({ ...adding, year: y })} />
+              ))}
+            </View>
+            <Field label="Nota (opcional)" value={adding.note} onChangeText={(t) => setAdding({ ...adding, note: t })} placeholder="Ej: Después del destete" />
+            <Button icon="camera" label="Tomar con la cámara" onPress={() => savePhoto("camera")} />
+            <Button kind="soft" icon="image" label="Elegir de la galería" onPress={() => savePhoto("library")} />
+            <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>La foto se guarda en este celular.</Txt>
+          </View>
+        ) : null}
+      </Sheet>
       <Sheet open={!!viewing} onClose={() => setViewing(undefined)} title={viewing?.note ?? `Foto de ${label}`}>
         {viewing ? (
           <View style={{ gap: 12 }}>
-            <Image source={{ uri: viewing.uri }} style={s.big} resizeMode="cover" accessibilityLabel={`Foto de ${label}`} />
+            <ZoomImage uri={viewing.uri} style={s.big} caption={viewing.note ?? `Foto de ${label}`} />
             <Txt size={13} color={colors.textMuted}>{`Tomada el ${shortDate(viewing.createdAt.slice(0, 10))} · guardada solo en este celular`}</Txt>
             {editable ? (
               <Tap accessibilityRole="button" accessibilityLabel="Borrar foto" onPress={async () => { await deletePhoto(db, viewing.id); setViewing(undefined); reload(); }} style={s.del}>
@@ -333,6 +469,15 @@ export default function FichaScreen() {
           </View>
         ) : null}
       </Sheet>
+    </View>
+  );
+}
+
+function ReproRow({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+      <Txt size={14} color={colors.textMuted}>{k}</Txt>
+      <Txt w={strong ? "extrabold" : "bold"} size={14} color={strong ? colors.selva : colors.text} style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt>
     </View>
   );
 }
@@ -356,7 +501,7 @@ function Timeline({ children }: { children: ReactNode }) {
   );
 }
 
-function TimeRow({ ring, title, detail, date, synced }: { ring: string; title: string; detail?: string; date: string; synced?: boolean }) {
+function TimeRow({ ring, title, detail, date, synced, photo }: { ring: string; title: string; detail?: string; date: string; synced?: boolean; photo?: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
       <View style={[s.ring, { borderColor: ring }]} />
@@ -365,9 +510,10 @@ function TimeRow({ ring, title, detail, date, synced }: { ring: string; title: s
           <Txt w="bold" size={15}>{title}</Txt>
           {detail ? <Txt size={13} color={colors.textMuted}>{detail}</Txt> : null}
         </View>
+        {photo ? <View accessibilityLabel="Tiene foto"><Icon name="camera" color={colors.link} size={16} /></View> : null}
         <Txt w="bold" size={12} color={colors.textMuted}>{date}</Txt>
         {synced !== undefined ? (
-          <View accessibilityLabel={synced ? "Sincronizado" : "Guardado solo en el celular"} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: synced ? colors.link : "#A0A8A2" }} />
+          <View accessibilityLabel={synced ? "Guardado en la nube" : "Guardado solo en el celular"} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: synced ? colors.link : "#A0A8A2" }} />
         ) : null}
       </View>
     </View>
@@ -381,18 +527,18 @@ function detailOf(e: AnimalEvent, products: Product[]): string {
     e.type === "servicio" ? (e.notes ?? "").replace(/^monta: /, "Monta con ").replace(/^ia: /, "Inseminación · ") :
     e.type === "diagnostico" ? (e.notes === "preñada" ? "Preñada" : "Vacía") :
     e.type === "traslado" ? `Pasó a ${e.notes ?? "otro lote"}` :
-    e.type === "reporte_ica" ? `${(e.notes ?? "").charAt(0).toUpperCase()}${(e.notes ?? "").slice(1)} registrado en SINIGAN` :
+    e.type === "reporte_ica" ? `${(e.notes ?? "").charAt(0).toUpperCase()}${(e.notes ?? "").slice(1)} reportado al ICA` :
     [product?.name, e.dose].filter(Boolean).join(" · ") || e.notes || "";
 }
 
-function EventItem({ e, products, today, synced }: { e: AnimalEvent; products: Product[]; today: string; synced: boolean }) {
+function EventItem({ e, products, today, synced, photo }: { e: AnimalEvent; products: Product[]; today: string; synced: boolean; photo?: boolean }) {
   const product = products.find((p) => p.id === e.productId);
   const title =
-    e.type === "pesaje" ? `${e.weightMethod === "foto" ? "≈ " : ""}${num(e.weightKg ?? 0)} kg` :
+    e.type === "pesaje" ? `${e.weightMethod === "foto" || e.weightMethod === "cinta" ? "≈ " : ""}${num(e.weightKg ?? 0)} kg` :
     e.type === "vacuna" && product ? `Vacuna ${product.name}` :
     EVENT_LABEL[e.type];
   const detail = e.type === "vacuna" && product ? (e.dose ?? "") : detailOf(e, products);
-  return <TimeRow ring={e.type === "pesaje" && e.weightMethod === "foto" ? "#F9A825" : RING[e.type]} title={title} detail={detail || undefined} date={shortDate(e.date, today)} synced={synced} />;
+  return <TimeRow ring={e.type === "pesaje" && e.weightMethod === "foto" ? "#F9A825" : RING[e.type]} title={title} detail={detail || undefined} date={shortDate(e.date, today)} synced={synced} photo={photo} />;
 }
 
 const s = StyleSheet.create({
@@ -404,6 +550,15 @@ const s = StyleSheet.create({
   status: { backgroundColor: colors.limaSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   facts: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   fact: { width: "31.8%", flexGrow: 1, backgroundColor: colors.card, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 10, gap: 2, ...shadow },
+  tags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tag: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.limaSoft },
+  tagAdd: { minHeight: 30, paddingHorizontal: 11, borderRadius: 999, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, justifyContent: "center" },
+  docs: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, padding: 12, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  docsIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
+  stageCard: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
+  stages: { flexDirection: "row", gap: 8 },
+  stageBar: { height: 6, borderRadius: 3 },
+  smallBtn: { flex: 1, minHeight: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   family: { backgroundColor: colors.card, borderRadius: 22, paddingVertical: 6, paddingHorizontal: 16, ...shadow },
   famRow: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 11, minHeight: 44, alignItems: "center" },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },

@@ -50,7 +50,7 @@ export async function loadHerd(db: SQLiteDatabase, farmId: string): Promise<{ fa
   const weigh = new Set(alerts.filter((x) => x.id.startsWith("pesaje:")).map((x) => x.animalId));
   const vaccine = new Set(agenda(all, events, products, today).filter((x) => x.id.startsWith("vacuna:") && x.date <= today).map((x) => x.animalId));
   const firstPhoto = new Map<string, Photo>();
-  for (const p of photos) if (p.animalId && !firstPhoto.has(p.animalId)) firstPhoto.set(p.animalId, p);
+  for (const p of photos) if (p.animalId && !p.eventId && !firstPhoto.has(p.animalId)) firstPhoto.set(p.animalId, p);
 
   const rows = active.map((a): HerdRow => {
     const ev = byAnimal.get(a.id) ?? [];

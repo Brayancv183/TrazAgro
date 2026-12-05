@@ -5,6 +5,7 @@ import { colors } from "@trazagro/shared";
 import { Icon, type IconName } from "./Icon";
 import { Txt } from "./kit";
 import { Pop, Tap } from "./motion";
+import { useScale } from "./scale";
 
 const TABS: { path: string; label: string; icon: IconName }[] = [
   { path: "/", label: "Inicio", icon: "home" },
@@ -20,11 +21,14 @@ export const TAB_BAR_SPACE = 110;
 /**
  * Floating 68 px selva bar from the mockups (TabBar.dc): 48 px tabs in #C8E6C9; the active one grows into
  * a lima pill with its label and pops in; Escanear is the white 52 px circle in the middle.
+ * On narrow phones (or with big system text) the active tab stays a lima circle without its label, so the
+ * five tabs always fit.
  */
 export function TabBar() {
   const pathname = usePathname();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { narrow } = useScale();
   return (
     <View style={[s.bar, { bottom: Math.max(insets.bottom, 16) }]} accessibilityRole="tablist" accessibilityLabel="Navegación principal">
       {TABS.map((t) => {
@@ -41,9 +45,9 @@ export function TabBar() {
           <Tap key={t.path} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }}
             onPress={() => router.navigate(t.path as never)} scaleTo={0.92}>
             {on ? (
-              <Pop deps={[pathname]} style={[s.tab, s.tabOn]}>
+              <Pop deps={[pathname]} style={[s.tab, s.tabOn, narrow && { width: 48, paddingHorizontal: 0 }]}>
                 <Icon name={t.icon} color={colors.selva} size={21} width={2.2} />
-                <Txt w="bold" size={13} color={colors.selva}>{t.label}</Txt>
+                {narrow ? null : <Txt w="bold" size={13} color={colors.selva} numberOfLines={1}>{t.label}</Txt>}
               </Pop>
             ) : (
               <View style={[s.tab, { width: 48 }]}>

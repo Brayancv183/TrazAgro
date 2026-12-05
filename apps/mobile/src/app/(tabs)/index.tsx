@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Text as SvgText } from "react-native-svg";
-import { addDays, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal } from "@trazagro/shared";
+import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage } from "@trazagro/shared";
 import { loadFarmBundle } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { loadSession } from "../../lib/session";
@@ -13,7 +13,13 @@ import { runSync, syncStatus } from "../../sync/engine";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button, EarTag, Empty, Fab, GreenHeader, Kicker, Sheet, Txt, Wave } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
+import { useScale } from "../../ui/scale";
 import { TAB_BAR_SPACE } from "../../ui/TabBar";
+import { CATALOG, OFFERS } from "../../ui/cuenta/catalog";
+import { refreshReminders } from "../../lib/notify";
+import { useBrandRefresh } from "../../ui/BrandRefresh";
+import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
+import { IncomingTransfers } from "../../ui/IncomingTransfers";
 
 type Backup = { kind: "none" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
 
@@ -29,6 +35,7 @@ const CREATE: { icon: IconName; label: string; href: Href; tint: keyof typeof TI
   { icon: "milk", label: "Leche del día", href: "/leche", tint: "e" },
   { icon: "calendar", label: "Tarea en agenda", href: "/agenda", tint: "y" },
   { icon: "box", label: "Compra de insumo", href: "/inventario", tint: "b" },
+  { icon: "store", label: "Comprar en la Tienda", href: "/tienda", tint: "g" },
 ];
 
 function greeting() {
@@ -41,24 +48,34 @@ function targetOf(a: Alert): Href {
   if (a.animalId) return { pathname: "/animal/[id]", params: { id: a.animalId } };
   if (a.id === "ica") return "/ica";
   if (a.productId) return "/inventario";
+  if (a.lotId) return "/lotes";
   return "/alertas";
 }
 
 export default function InicioScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
-  const { farm, farms, role, refresh, selectFarm } = useFarm();
+  const { farm, farms, role, refresh, selectFarm, can } = useFarm();
   const money = canSeeMoney(role);
   const [backup, setBackup] = useState<Backup>();
   const [creating, setCreating] = useState(false);
   const [picking, setPicking] = useState(false);
   const today = todayDay();
   const { data, reload } = useDbQuery(async (d) => (farm ? loadFarmBundle(d, farm.id) : null), [farm?.id]);
+  const { data: alertsOff } = useDbQuery((d) => getAlertsOff(d, farm?.id ?? ""), [farm?.id]);
+  const { refreshControl, banner } = useBrandRefresh(async () => {
+    const session = await loadSession();
+    if (session) await runSync(db, session.token).catch(() => undefined);
+    reload();
+    await refresh();
+  });
 
   // Sync quietly whenever Inicio comes into focus; failures (no signal) just show the pending count.
   useFocusEffect(useCallback(() => {
     let alive = true;
     refresh();
+    // Phone reminders from the agenda (palpar, fin de retiro, vacunas…): rebuilt on each visit, no internet needed.
+    refreshReminders(db, true).catch(() => undefined);
     (async () => {
       const session = await loadSession();
       if (!session) return alive && setBackup({ kind: "none" });
@@ -86,41 +103,58 @@ export default function InicioScreen() {
 
   const active = data?.animals.filter((a) => a.status === "activo") ?? [];
   const byId = new Map<string, Animal>((data?.animals ?? []).map((a) => [a.id, a]));
-  const yearAgo = addDays(today, -365);
-  const vaccinated = new Set(data?.events.filter((e) => e.type === "vacuna" && e.date >= yearAgo).map((e) => e.animalId));
-  const pct = active.length ? Math.round((active.filter((a) => vaccinated.has(a.id)).length / active.length) * 100) : 0;
-  const alerts = data?.farm ? farmAlerts(data.animals, data.events, data.products, noveltiesFor(data.farm, data.animals, data.events, today), today) : [];
+  // The ring shows the official aftosa cycle (what the ICA checks), not "any vaccine in the last year".
+  const cycle = aftosaCycle(data?.animals ?? [], data?.events ?? [], data?.products ?? [], today);
+  const alerts = data?.farm ? visibleAlerts(farmAlerts(data.animals, data.events, data.products, noveltiesFor(data.farm, data.animals, data.events, today), today, data.lots), alertsOff ?? new Set(), can) : [];
   const route = alerts.slice(0, 3);
+  const urgent = alerts.filter((a) => a.level === "alta").length;
   const more = alerts.slice(3);
 
   const signal = !backup ? null
     : backup.kind === "offline" ? { text: `Sin señal · ${backup.pending}`, warn: true }
     : backup.kind === "none" ? { text: "Sin respaldo", warn: true }
-    : backup.kind === "syncing" ? { text: "Sincronizando…", warn: false }
+    : backup.kind === "syncing" ? { text: "Guardando en la nube…", warn: false }
     : backup.pending ? { text: `${backup.pending} por subir`, warn: true } : { text: "Respaldado", warn: false };
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }} refreshControl={refreshControl}>
         <Hero
           farmName={farm?.name ?? ""} municipality={farm?.municipality ?? ""} canSwitch={farms.length > 1} onFarm={() => setPicking(true)}
           alerts={alerts.length} onAlerts={() => router.navigate("/alertas")}
-          count={active.length} pct={pct} onRing={() => router.push(money ? "/metricas" : "/salud")}
+          count={active.length} cycle={cycle} onRing={() => router.push("/salud")}
           demo={!!farm?.isDemo} signal={signal} onSignal={() => router.push("/cuenta")} />
 
         <View style={s.main}>
+          {banner}
+          <IncomingTransfers onAccepted={reload} />
           <Rise index={1} style={{ gap: 6 }}>
             <View style={s.sectionHead}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Txt w="extrabold" size={20}>Tu ruta de hoy</Txt>
-                <View style={s.urgentPill}><Txt w="bold" size={11} color={colors.urgentText}>por urgencia</Txt></View>
+                {urgent ? (
+                  <View style={s.urgentPill}><View style={s.legendDot} /><Txt w="bold" size={11} color={colors.urgentText}>{plural(urgent, "urgente", "urgentes")}</Txt></View>
+                ) : route.length ? (
+                  <View style={[s.urgentPill, { backgroundColor: colors.limaSoft }]}><Txt w="bold" size={11} color={colors.selva}>Sin urgencias</Txt></View>
+                ) : null}
               </View>
               <Tap accessibilityRole="link" onPress={() => router.push("/agenda")} style={{ minHeight: 44, justifyContent: "center" }}>
                 <Txt w="bold" size={14} color={colors.link}>Agenda</Txt>
               </Tap>
             </View>
 
-            {data && !route.length ? <Empty title="Nada urgente hoy" text="No hay retiros, vencimientos ni novedades pendientes." /> : null}
+            {data && !route.length ? (
+              <View style={s.allGood}>
+                <View style={s.allGoodIcon}><Icon name="check" color={colors.selva} size={22} width={2.6} /></View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt w="bold" size={16}>Todo al día</Txt>
+                  <Txt size={13} color={colors.textMuted}>Sin retiros, vencimientos ni novedades pendientes.</Txt>
+                </View>
+              </View>
+            ) : null}
+            {urgent && route.length ? (
+              <Txt size={12} color={colors.textMuted}>En rojo lo urgente: animales en retiro, aretes repetidos o productos vencidos.</Txt>
+            ) : null}
             <View>
               {route.length > 1 ? <DashedLine /> : null}
               {route.map((a, i) => (
@@ -129,20 +163,35 @@ export default function InicioScreen() {
             </View>
           </Rise>
 
+          {OFFERS.filter((o) => o.until >= today && o.where.includes("inicio")).slice(0, 1).map((o) => {
+            const item = CATALOG.find((c) => c.id === o.productId);
+            return (
+              <Rise key={o.id} index={5}>
+                <Tap accessibilityRole="link" accessibilityLabel={`Oferta: ${o.title}. Ver en la Tienda`} onPress={() => router.push("/tienda")} style={s.offer}>
+                  <View style={s.offerPct}><Txt w="extrabold" size={14} color={colors.selva}>{`−${o.pct} %`}</Txt></View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt w="semibold" size={11} color={colors.lima} style={{ letterSpacing: 1.6 }}>OFERTA DE LA TIENDA</Txt>
+                    <Txt w="extrabold" size={15} color={colors.onDark} numberOfLines={2}>{o.title}</Txt>
+                    {item ? <Txt size={12} color={colors.onDarkMuted} numberOfLines={1}>{o.detail}</Txt> : null}
+                  </View>
+                  <Icon name="chevron" color={colors.lima} size={20} width={2.4} />
+                </Tap>
+              </Rise>
+            );
+          })}
+
           {more.length ? (
             <Rise index={4}>
-              <Tap accessibilityRole="link" onPress={() => router.navigate("/alertas")} style={s.more}>
-                <Txt w="semibold" size={14} style={{ flex: 1 }} numberOfLines={2}>
-                  {`+ ${plural(more.length, "tarea más", "tareas más")} para hoy · ${more.slice(0, 2).map((m) => m.title.charAt(0).toLowerCase() + m.title.slice(1)).join(", ")}`}
-                </Txt>
-                <Icon name="chevron" color={colors.text} size={20} width={2.4} />
+              <Tap accessibilityRole="link" accessibilityLabel={`Ver ${plural(more.length, "tarea más", "tareas más")} en Alertas`} onPress={() => router.navigate("/alertas")} style={s.more}>
+                <Txt w="bold" size={15} color={colors.link}>{`Ver ${plural(more.length, "tarea más", "tareas más")}`}</Txt>
+                <Icon name="chevron" color={colors.link} size={18} width={2.6} />
               </Tap>
             </Rise>
           ) : null}
         </View>
       </ScrollView>
 
-      {role !== "solo_ver" ? <Fab accessibilityLabel="Crear registro" onPress={() => setCreating(true)} /> : null}
+      {role !== "solo_ver" ? <Fab label="Anotar" accessibilityLabel="Anotar un registro" onPress={() => setCreating(true)} /> : null}
 
       <Sheet open={creating} onClose={() => setCreating(false)} title="¿Qué quieres anotar?">
         <View style={s.grid}>
@@ -181,11 +230,15 @@ export default function InicioScreen() {
 }
 
 /** Green hero from Main.dc: farm selector + bell, greeting, big herd count, status chips and the vaccination ring. */
-function Hero({ farmName, municipality, canSwitch, onFarm, alerts, onAlerts, count, pct, onRing, demo, signal, onSignal }: {
+function Hero({ farmName, municipality, canSwitch, onFarm, alerts, onAlerts, count, cycle, onRing, demo, signal, onSignal }: {
   farmName: string; municipality: string; canSwitch: boolean; onFarm: () => void; alerts: number; onAlerts: () => void;
-  count: number; pct: number; onRing: () => void; demo: boolean; signal: { text: string; warn: boolean } | null; onSignal: () => void;
+  count: number; cycle: Coverage; onRing: () => void; demo: boolean; signal: { text: string; warn: boolean } | null; onSignal: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // The 33 px count is the biggest text in the app and shares its row with the ring: it follows the screen
+  // width but not the phone's font-size setting, so "animales" / "bajo control" never break apart.
+  const scale = useScale();
+  const heroTitle = (33 * scale.box) / scale.text;
   return (
     <View>
       <View style={[s.hero, { paddingTop: 18 + insets.top }]}>
@@ -206,8 +259,8 @@ function Hero({ farmName, municipality, canSwitch, onFarm, alerts, onAlerts, cou
         <View style={s.heroBody}>
           <View style={{ flex: 1, gap: 6 }}>
             <Txt size={15} color={colors.onDarkMuted}>{greeting()}</Txt>
-            <Txt w="extrabold" size={33} color={colors.onDark} style={{ lineHeight: 34, letterSpacing: -0.66 }}>
-              {`${count} ${count === 1 ? "animal" : "animales"}\n`}<Txt w="extrabold" size={33} color={colors.lima}>bajo control</Txt>
+            <Txt w="extrabold" size={heroTitle} color={colors.onDark} style={{ lineHeight: heroTitle + 1, letterSpacing: -0.66 }}>
+              {`${count} ${count === 1 ? "animal" : "animales"}\n`}<Txt w="extrabold" size={heroTitle} color={colors.lima}>bajo control</Txt>
             </Txt>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
               {demo ? (
@@ -221,8 +274,8 @@ function Hero({ farmName, municipality, canSwitch, onFarm, alerts, onAlerts, cou
               ) : null}
             </View>
           </View>
-          <Tap accessibilityRole="link" accessibilityLabel={`Vacunación al día: ${pct} por ciento`} onPress={onRing}>
-            <Ring pct={pct} />
+          <Tap accessibilityRole="link" accessibilityLabel={`${cycle.label}: ${cycle.vaccinated} de ${cycle.total} vacunados`} onPress={onRing}>
+            <Ring cycle={cycle} />
           </Tap>
         </View>
       </View>
@@ -232,11 +285,13 @@ function Hero({ farmName, municipality, canSwitch, onFarm, alerts, onAlerts, cou
 }
 
 /** The 146 px vaccination ring with its three lima dots and the location pin. */
-function Ring({ pct }: { pct: number }) {
+function Ring({ cycle }: { cycle: Coverage }) {
+  const pct = cycle.total ? (cycle.vaccinated / cycle.total) * 100 : 0;
+  const size = Math.round(146 * useScale().box);
   const r = 62;
   const len = 2 * Math.PI * r;
   return (
-    <Svg width={146} height={146} viewBox="0 0 160 160">
+    <Svg width={size} height={size} viewBox="0 0 160 160">
       <Circle cx={80} cy={80} r={r} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth={10} />
       <Circle cx={80} cy={80} r={r} fill="none" stroke={colors.lima} strokeWidth={10} strokeLinecap="round"
         strokeDasharray={`${(len * pct) / 100} ${len}`} transform="rotate(-90 80 80)" />
@@ -245,8 +300,9 @@ function Ring({ pct }: { pct: number }) {
       <Circle cx={124} cy={124} r={7} fill={colors.lima} stroke={colors.selva} strokeWidth={3} />
       <Path d="M136 10c-6 0-10 4.5-10 10 0 7.5 10 16 10 16s10-8.5 10-16c0-5.5-4-10-10-10z" fill="#FFFFFF" />
       <Circle cx={136} cy={20} r={3.5} fill={colors.selva} />
-      <SvgText x={80} y={84} textAnchor="middle" fontFamily={fonts.extrabold} fontSize={32} fontWeight="800" fill="#FFFFFF">{`${pct}%`}</SvgText>
-      <SvgText x={80} y={104} textAnchor="middle" fontFamily={fonts.semibold} fontSize={12} fontWeight="600" fill={colors.onDarkMuted}>vacunados</SvgText>
+      <SvgText x={80} y={80} textAnchor="middle" fontFamily={fonts.extrabold} fontSize={cycle.total >= 100 ? 24 : 30} fontWeight="800" fill="#FFFFFF">{`${cycle.vaccinated}/${cycle.total}`}</SvgText>
+      <SvgText x={80} y={98} textAnchor="middle" fontFamily={fonts.semibold} fontSize={12} fontWeight="600" fill={colors.onDarkMuted}>ciclo de aftosa</SvgText>
+      <SvgText x={80} y={114} textAnchor="middle" fontFamily={fonts.semibold} fontSize={11} fontWeight="600" fill={colors.onDarkMuted}>vacunados</SvgText>
     </Svg>
   );
 }
@@ -289,7 +345,12 @@ const s = StyleSheet.create({
   signalChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.signal },
   main: { paddingTop: 2, paddingHorizontal: 16, gap: 14 },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  urgentPill: { backgroundColor: colors.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  urgentPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  legendDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.urgent },
+  offer: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 22, backgroundColor: colors.tierra },
+  offerPct: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
+  allGood: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  allGoodIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   dash: { position: "absolute", left: 21, top: 26, bottom: 26, width: 0, borderLeftWidth: 2, borderStyle: "dashed", borderColor: colors.pasto },
   routeRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 5 },
   node: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", zIndex: 1 },
@@ -297,7 +358,7 @@ const s = StyleSheet.create({
   nodeIdle: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.ring },
   routeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
   routeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
-  more: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.outline },
+  more: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 44, alignSelf: "center", paddingHorizontal: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   gridItem: { width: "31%", flexGrow: 1, alignItems: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 20, backgroundColor: colors.crema },
   gridIcon: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },

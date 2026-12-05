@@ -2,16 +2,17 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { APPEND_ONLY, SYNC_TABLES, type SyncChange, type SyncTable } from "@trazagro/shared";
 import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
+import { syncPhotos } from "./photos";
 
 /** Local columns per synced table. Payload keys are camelCase versions of these. */
 const COLUMNS: Record<SyncTable, string[]> = {
   farms: ["id", "name", "municipality", "department", "hectares", "ica_registration", "created_at", "updated_at"],
-  lots: ["id", "farm_id", "name", "purpose"],
-  animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "status", "created_at", "updated_at"],
-  products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on"],
+  lots: ["id", "farm_id", "name", "purpose", "max_days", "rest_days"],
+  animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "tags", "status", "created_at", "updated_at"],
+  products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on", "min_stock"],
   events: ["id", "farm_id", "animal_id", "type", "date", "product_id", "dose", "quantity", "weight_kg", "weight_method", "calf_id", "notes", "created_by", "created_at"],
   movements: ["id", "farm_id", "kind", "category", "amount", "date", "description", "animal_id", "receipt_uri", "created_at"],
-  milk: ["id", "farm_id", "date", "session", "animal_id", "liters", "created_at"],
+  milk: ["id", "farm_id", "date", "session", "animal_id", "liters", "created_at", "updated_at", "deleted"],
 };
 
 const camel = (col: string) => col.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -21,7 +22,10 @@ async function applyChange(db: SQLiteDatabase, c: SyncChange) {
   const cols = COLUMNS[c.table];
   const values = cols.map((col) => {
     const v = c.payload[camel(col)];
-    return v === undefined ? null : (v as string | number | null);
+    if (v === undefined || v === null) return col === "deleted" ? 0 : null;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (typeof v === "object") return JSON.stringify(v); // tags: string[]
+    return v as string | number;
   });
   const conflict = APPEND_ONLY.has(c.table)
     ? "DO NOTHING"
@@ -44,6 +48,62 @@ export interface SyncResult {
   pushed: number;
   pulled: number;
   rejected: { id: string; reason: string }[];
+  /** Records someone else had changed after this phone did; the other version stayed. */
+  conflicts: number;
+  photosUp?: number;
+  photosDown?: number;
+}
+
+/** A record edited on two phones without signal: the newer version stayed and this one is kept to choose. */
+export interface SyncConflict {
+  table: SyncTable;
+  id: string;
+  label: string;
+  at: string;
+  server: Record<string, unknown>;
+  mine: Record<string, unknown>;
+}
+
+const TABLE_LABEL: Record<SyncTable, string> = { farms: "Finca", lots: "Lote", animals: "Animal", products: "Producto", events: "Evento", movements: "Movimiento", milk: "Ordeño" };
+
+const FIELD_LABEL: Record<string, string> = {
+  name: "Nombre", tagVisual: "Arete", rfid: "Chip", sex: "Sexo", breed: "Raza", birthDate: "Nacimiento", lotId: "Lote", status: "Estado",
+  liters: "Litros", session: "Ordeño", date: "Fecha", stock: "Cantidad", unit: "Unidad", purpose: "Uso", tags: "Etiquetas", notes: "Nota",
+  municipality: "Municipio", hectares: "Hectáreas", deleted: "Borrado", minStock: "Mínimo", expiresOn: "Vence",
+};
+
+function conflictLabel(table: SyncTable, p: Record<string, unknown>) {
+  const name = [p.tagVisual, p.name].filter(Boolean).join(" · ") || (p.date ? `del ${String(p.date)}` : "");
+  return `${TABLE_LABEL[table]} ${name}`.trim();
+}
+
+/** Fields that differ between the two versions, in words, to help choose. */
+export function conflictDiff(c: SyncConflict): string[] {
+  const skip = new Set(["updatedAt", "createdAt", "id", "farmId"]);
+  const keys = new Set([...Object.keys(c.server), ...Object.keys(c.mine)].filter((k) => !skip.has(k)));
+  const show = (v: unknown) => (v === undefined || v === null || v === "" ? "—" : Array.isArray(v) ? v.join(", ") : String(v));
+  return [...keys].filter((k) => JSON.stringify(c.server[k] ?? null) !== JSON.stringify(c.mine[k] ?? null))
+    .map((k) => `${FIELD_LABEL[k] ?? k}: tú pusiste «${show(c.mine[k])}», quedó «${show(c.server[k])}»`);
+}
+
+export async function listConflicts(db: SQLiteDatabase): Promise<SyncConflict[]> {
+  try { return JSON.parse((await getState(db, "conflicts")) ?? "[]") as SyncConflict[]; } catch { return []; }
+}
+
+/** "Dejar la otra": the other phone's version is already on this one; only the notice goes away. */
+export async function dropConflict(db: SQLiteDatabase, id: string) {
+  await setState(db, "conflicts", JSON.stringify((await listConflicts(db)).filter((c) => c.id !== id)));
+}
+
+/** "Usar mi versión": saves this phone's version again as the newest one, so it wins on the next sync. */
+export async function keepMine(db: SQLiteDatabase, c: SyncConflict) {
+  const now = new Date().toISOString();
+  const payload = { ...c.mine, updatedAt: now };
+  await db.withTransactionAsync(async () => {
+    await applyChange(db, { table: c.table, id: c.id, payload });
+    await db.runAsync("INSERT INTO sync_outbox (table_name, record_id, op, payload, created_at) VALUES (?,?,?,?,?)", c.table, c.id, "update", JSON.stringify(payload), now);
+  });
+  await dropConflict(db, c.id);
 }
 
 let running: Promise<SyncResult> | null = null;
@@ -68,7 +128,8 @@ async function deviceId(db: SQLiteDatabase): Promise<string> {
 
 async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
   const device = await deviceId(db);
-  const result: SyncResult = { pushed: 0, pulled: 0, rejected: [] };
+  const result: SyncResult = { pushed: 0, pulled: 0, rejected: [], conflicts: 0 };
+  let conflicts = await listConflicts(db);
 
   // 1. Push: newest payload per record, in outbox order. Rejected rows stay in the outbox (shown to the
   // person and retried next run); `after` skips past them within this run.
@@ -92,12 +153,20 @@ async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
     });
     result.pushed += res.accepted.length;
     result.rejected.push(...res.rejected);
+    // The newer version from the other phone goes onto this one; this phone's version waits in Cuenta to choose.
+    for (const c of res.conflicts ?? []) {
+      await applyChange(db, { table: c.table, id: c.id, payload: c.server });
+      const item: SyncConflict = { table: c.table, id: c.id, label: conflictLabel(c.table, c.server), at: new Date().toISOString(), server: c.server, mine: c.mine };
+      conflicts = [item, ...conflicts.filter((x) => x.id !== c.id)].slice(0, 20);
+      result.conflicts += 1;
+    }
     after = maxSeq;
     if (rows.length < 300) break;
   }
 
   // Rejections are kept so the person can see them in Cuenta and decide to discard them.
   await setState(db, "rejected", JSON.stringify(result.rejected));
+  await setState(db, "conflicts", JSON.stringify(conflicts));
 
   // 2. Roles per farm (used to hide what a role can't do). A farm the person just joined has records
   // older than our cursor, so a new farm means pulling everything again (inserts are idempotent).
@@ -139,6 +208,14 @@ async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
   }
 
   await setState(db, "last_sync", new Date().toISOString());
+  // 4. Photos: a few per sync, so a weak signal never blocks the records.
+  try {
+    const p = await syncPhotos(db, token);
+    result.photosUp = p.up;
+    result.photosDown = p.down;
+  } catch {
+    // Next sync tries again.
+  }
   return result;
 }
 
@@ -147,13 +224,14 @@ export interface SyncStatus {
   lastSync?: string;
   /** Changes the server refused on the last sync, still waiting in the outbox. */
   rejected: { id: string; reason: string }[];
+  conflicts: SyncConflict[];
 }
 
 export async function syncStatus(db: SQLiteDatabase): Promise<SyncStatus> {
   const row = await db.getFirstAsync<{ n: number }>("SELECT COUNT(DISTINCT table_name || record_id) AS n FROM sync_outbox");
   const rejected: SyncStatus["rejected"] = JSON.parse((await getState(db, "rejected")) ?? "[]");
   const waiting = new Set((await db.getAllAsync<{ record_id: string }>("SELECT DISTINCT record_id FROM sync_outbox")).map((r) => r.record_id));
-  return { pending: row?.n ?? 0, lastSync: await getState(db, "last_sync"), rejected: rejected.filter((r) => waiting.has(r.id)) };
+  return { pending: row?.n ?? 0, lastSync: await getState(db, "last_sync"), rejected: rejected.filter((r) => waiting.has(r.id)), conflicts: await listConflicts(db) };
 }
 
 /** Drops refused changes from the outbox. The local copy stays; the server keeps its own version. */
@@ -168,7 +246,7 @@ export async function discardRejected(db: SQLiteDatabase, ids: string[]) {
 /** Deletes one farm and everything recorded on it from this phone (not from the server). */
 async function removeFarmData(db: SQLiteDatabase, farmId: string) {
   await db.withTransactionAsync(async () => {
-    for (const t of ["milk", "events", "movements", "products", "animals", "lots"]) await db.runAsync(`DELETE FROM ${t} WHERE farm_id = ?`, farmId);
+    for (const t of ["photos", "milk", "events", "movements", "products", "animals", "lots"]) await db.runAsync(`DELETE FROM ${t} WHERE farm_id = ?`, farmId);
     await db.runAsync("DELETE FROM farms WHERE id = ?", farmId);
     await db.runAsync("DELETE FROM prefs WHERE key = ?", `role:${farmId}`);
   });
@@ -181,7 +259,7 @@ async function removeFarmData(db: SQLiteDatabase, farmId: string) {
 export async function clearAccountData(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     const real = "(SELECT id FROM farms WHERE is_demo = 0)";
-    for (const t of ["milk", "events", "movements", "products", "animals", "lots"]) {
+    for (const t of ["photos", "milk", "events", "movements", "products", "animals", "lots"]) {
       await db.runAsync(`DELETE FROM ${t} WHERE farm_id IN ${real}`);
     }
     await db.runAsync("DELETE FROM farms WHERE is_demo = 0");

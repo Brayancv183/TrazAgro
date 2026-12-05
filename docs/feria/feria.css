@@ -1,0 +1,59 @@
+/* Estilos compartidos del material de feria de TrazAgro (pendones y folletos). */
+@font-face { font-family: Outfit; font-weight: 400; src: url(fonts/Outfit_400Regular.ttf); }
+@font-face { font-family: Outfit; font-weight: 500; src: url(fonts/Outfit_500Medium.ttf); }
+@font-face { font-family: Outfit; font-weight: 600; src: url(fonts/Outfit_600SemiBold.ttf); }
+@font-face { font-family: Outfit; font-weight: 700; src: url(fonts/Outfit_700Bold.ttf); }
+@font-face { font-family: Outfit; font-weight: 800; src: url(fonts/Outfit_800ExtraBold.ttf); }
+
+:root {
+  --selva: #1B5E20; --selva-deep: #0C3010; --noche: #08240C; --hoja: #2E7D32; --pasto: #7CB342;
+  --lima: #AED581; --lima-soft: #DCEDC8; --tierra: #6D4C41; --tierra-deep: #4E342E; --tierra-soft: #EFE8E5;
+  --crema: #F7F5EF; --arena: #F1EEE6; --texto: #1F2A1F; --texto-suave: #5B635E; --sobre-oscuro: #C8E6C9;
+  --linea: #E6ECDF; --senal: #FFE082; --urgente: #D32F2F;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #cfcfcf; }
+body { font-family: Outfit, sans-serif; color: var(--texto); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+@media print { html, body { background: none; } .guia { display: none !important; } }
+
+/* Íconos (los dibuja iconos.js). Toman el color del texto y el tamaño de la letra. */
+i.ic { display: inline-flex; width: 1em; height: 1em; flex: none; }
+i.ic svg { width: 100%; height: 100%; display: block; }
+
+/* Logo */
+.logo { display: inline-flex; align-items: center; gap: .26em; }
+.logo .icono { width: 1.2em; height: 1.2em; border-radius: .3em; overflow: hidden; flex: none; box-shadow: 0 .12em .3em rgba(0,0,0,.2); }
+.logo .icono img { width: 1.475em; height: 1.475em; margin: -.165em 0 0 -.14em; display: block; }
+.logo .marca { font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+.traz { color: var(--selva); } .agro { color: var(--tierra); }
+/* Letras reales del logotipo (las pone iconos.js). La mayúscula mide ~0,7 em, como el texto que reemplazan. */
+img.letras-logo { display: block; height: .935em; width: auto; margin-top: .18em; }
+.sobre-oscuro .traz { color: #fff; } .sobre-oscuro .agro { color: var(--lima); }
+
+/* Celular con captura real. Ancho con --w. */
+.cel { position: absolute; width: var(--w, 280px); border-radius: calc(var(--w, 280px) * .16); background: #0f1a10;
+  padding: calc(var(--w, 280px) * .038); box-shadow: 0 calc(var(--w, 280px) * .1) calc(var(--w, 280px) * .2) rgba(0,0,0,.4); }
+.cel::before { content: ""; position: absolute; z-index: 2; top: calc(var(--w, 280px) * .07); left: 50%;
+  width: calc(var(--w, 280px) * .26); height: calc(var(--w, 280px) * .068); margin-left: calc(var(--w, 280px) * -.13);
+  border-radius: 99px; background: #0f1a10; }
+.cel .pantalla { background: var(--selva); border-radius: calc(var(--w, 280px) * .125); overflow: hidden; padding-top: calc(var(--w, 280px) * .12); }
+.cel.claro .pantalla { background: var(--crema); }
+.cel img { display: block; width: 100%; }
+
+/* Tarjetas flotantes sobre los celulares */
+.flota { position: absolute; display: flex; align-items: center; gap: .55em; background: #fff; color: var(--texto);
+  border-radius: 1em; padding: .6em .9em .6em .6em; box-shadow: 0 .6em 1.4em rgba(0,0,0,.25); font-size: 16px; white-space: nowrap; z-index: 5; }
+.flota .burbuja { width: 2.1em; height: 2.1em; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1em; flex: none; }
+.flota .burbuja i.ic { font-size: 1.15em; }
+.flota b { display: block; font-weight: 800; font-size: 1em; line-height: 1.1; }
+.flota small { display: block; font-weight: 500; font-size: .78em; color: var(--texto-suave); margin-top: .1em; }
+
+/* Arete (lo dibuja iconos.js a partir de data-n) */
+.arete { display: inline-block; position: relative; }
+.arete svg { display: block; width: 100%; height: auto; }
+
+.chip { display: inline-block; font-weight: 800; letter-spacing: .08em; border-radius: 99px; }
+.wa { display: inline-flex; align-items: center; gap: .3em; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+.wa .logo-wa { width: 1em; height: 1em; flex: none; }
+.qr img { width: 100%; height: 100%; display: block; }
+.guia { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed rgba(0,0,0,.3); z-index: 50; }

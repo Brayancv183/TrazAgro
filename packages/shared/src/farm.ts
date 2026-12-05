@@ -1,4 +1,4 @@
-import type { Animal, AnimalEvent, Farm, Movement, Product } from "./domain";
+import type { Animal, AnimalEvent, Farm, Lot, Movement, Product } from "./domain";
 import { addDays, daysBetween, inWithdrawal, num, plural, shortDate, weightSummary, withdrawalFor } from "./rules";
 
 // ---------------------------------------------------------------- ICA / SINIGAN novelties
@@ -50,6 +50,7 @@ export interface Alert {
   detail: string;
   animalId?: string;
   productId?: string;
+  lotId?: string;
 }
 
 const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -58,8 +59,48 @@ const LEVEL_ORDER: Record<AlertLevel, number> = { alta: 0, media: 1, info: 2 };
 export const EXPIRY_WARN_DAYS = 30;
 export const WEIGH_EVERY_DAYS = 60;
 
+// ---------------------------------------------------------------- Pasture rotation
+
+export interface Rotation {
+  /** "ocupado" while it has cattle, "descanso" once they left. */
+  state: "ocupado" | "descanso";
+  /** Days with cattle (since the first current animal arrived) or days resting (since the last one left); undefined if unknown. */
+  days?: number;
+  /** The farmer's limit for that state (maxDays or restDays), when set. */
+  limit?: number;
+  /** True when the limit was reached: time to move the cattle out, or the pasture is ready again. */
+  due: boolean;
+}
+
+/**
+ * Where a lot stands in its rotation, from the "traslado" events (their notes carry the lot name).
+ * Occupied: days since the earliest arrival among the animals now in it. Resting: days since the last animal left.
+ */
+export function lotRotation(lot: Lot, animals: Animal[], events: AnimalEvent[], today: string): Rotation {
+  const moves = new Map<string, AnimalEvent[]>();
+  for (const e of events) if (e.type === "traslado") moves.set(e.animalId, [...(moves.get(e.animalId) ?? []), e]);
+  for (const list of moves.values()) list.sort((a, b) => (a.date === b.date ? a.createdAt.localeCompare(b.createdAt) : a.date.localeCompare(b.date)));
+  const inLot = animals.filter((a) => a.status === "activo" && a.lotId === lot.id);
+  if (inLot.length) {
+    const arrivals = inLot
+      .map((a) => [...(moves.get(a.id) ?? [])].reverse().find((e) => e.notes === lot.name)?.date)
+      .filter((d): d is string => !!d)
+      .sort();
+    const days = arrivals[0] ? daysBetween(arrivals[0], today) : undefined;
+    return { state: "ocupado", days, limit: lot.maxDays, due: !!lot.maxDays && days !== undefined && days >= lot.maxDays };
+  }
+  let left: string | undefined;
+  for (const list of moves.values()) {
+    list.forEach((e, i) => {
+      if (i > 0 && list[i - 1]!.notes === lot.name && e.notes !== lot.name && (!left || e.date > left)) left = e.date;
+    });
+  }
+  const days = left ? daysBetween(left, today) : undefined;
+  return { state: "descanso", days, limit: lot.restDays, due: !!lot.restDays && days !== undefined && days >= lot.restDays };
+}
+
 /** Everything the farmer should look at today, most urgent first. Only active animals count. */
-export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: Product[], novelties: Novelty[], today: string): Alert[] {
+export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: Product[], novelties: Novelty[], today: string, lots: Lot[] = []): Alert[] {
   const active = animals.filter((a) => a.status === "activo");
   const byAnimal = new Map<string, AnimalEvent[]>();
   for (const e of events) byAnimal.set(e.animalId, [...(byAnimal.get(e.animalId) ?? []), e]);
@@ -102,6 +143,17 @@ export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: P
       else if (left <= EXPIRY_WARN_DAYS) out.push({ id: `vence:${p.id}`, level: "media", productId: p.id, title: `${p.name} vence en ${left} días`, detail: `Quedan ${num(p.stock)} ${p.unit}.` });
     }
     if (p.kind !== "herramienta" && p.stock <= 0) out.push({ id: `stock:${p.id}`, level: "media", productId: p.id, title: `Se acabó ${p.name}`, detail: "Pídelo antes de la próxima aplicación." });
+    else if (p.minStock && p.stock <= p.minStock) {
+      out.push({ id: `minimo:${p.id}`, level: "media", productId: p.id, title: `Quedan pocas: ${p.name}`, detail: `Quedan ${num(p.stock)} ${p.unit} (tu mínimo es ${num(p.minStock)}). Pídelo a tiempo.` });
+    }
+  }
+
+  for (const lot of lots) {
+    const r = lotRotation(lot, animals, events, today);
+    if (!r.due) continue;
+    out.push(r.state === "ocupado"
+      ? { id: `rotar:${lot.id}`, level: "media", lotId: lot.id, title: `Toca rotar: ${lot.name}`, detail: `Lleva ${r.days} días con ganado (pediste aviso a los ${r.limit}). Pásalo a un potrero descansado.` }
+      : { id: `listo:${lot.id}`, level: "info", lotId: lot.id, title: `${lot.name} ya descansó`, detail: `${r.days} días sin ganado: está listo para volver a usarse.` });
   }
 
   const pending = novelties.filter((n) => !n.reported);

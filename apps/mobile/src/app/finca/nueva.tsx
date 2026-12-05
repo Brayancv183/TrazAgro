@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "@trazagro/shared";
 import { createFarm, getFarm, updateFarm } from "../../db/repo";
+import { checkNewFarm } from "../../lib/plan";
+import { PlanSheet } from "../../ui/PlanSheet";
 import { useFarm } from "../../lib/farm";
 import { Icon, type IconName } from "../../ui/Icon";
 import { HeaderButton, Kicker, Txt, Wave } from "../../ui/kit";
@@ -24,6 +26,7 @@ export default function NuevaFincaScreen() {
   const [hectares, setHectares] = useState("");
   const [ica, setIca] = useState("");
   const [error, setError] = useState<string>();
+  const [limit, setLimit] = useState<{ title: string; text: string }>();
 
   useEffect(() => {
     if (!id) return;
@@ -50,6 +53,8 @@ export default function NuevaFincaScreen() {
         await refresh();
         return router.canGoBack() ? router.back() : router.replace("/fincas");
       }
+      const allowed = await checkNewFarm(db);
+      if (!allowed.ok) return setLimit({ title: allowed.title, text: allowed.text });
       const farm = await createFarm(db, input);
       await selectFarm(farm.id);
       router.dismissTo("/");
@@ -59,7 +64,7 @@ export default function NuevaFincaScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 120 + insets.bottom }} keyboardShouldPersistTaps="handled">
         <View style={[s.header, { paddingTop: insets.top + 16 }]}>
           <View style={s.headerRow}>
@@ -93,6 +98,7 @@ export default function NuevaFincaScreen() {
         </View>
       </ScrollView>
       <ActionBar backLabel="Cancelar" onBack={close} label={id ? "Guardar cambios" : "Guardar finca"} onPress={save} />
+      <PlanSheet open={!!limit} onClose={() => setLimit(undefined)} kind="limit" title={limit?.title ?? ""} text={limit?.text ?? ""} />
     </KeyboardAvoidingView>
   );
 }

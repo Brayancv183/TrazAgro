@@ -3,8 +3,11 @@
 export const SYNC_TABLES = ["farms", "lots", "animals", "products", "events", "movements", "milk"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
-/** Tables whose rows are never edited after creation; the server keeps the first copy it receives. */
-export const APPEND_ONLY: ReadonlySet<SyncTable> = new Set(["events", "movements", "milk"]);
+/**
+ * Tables whose rows are never edited after creation; the server keeps the first copy it receives.
+ * Milk is not here: a milking can be corrected or deleted (tombstone with `deleted`), newest `updatedAt` wins.
+ */
+export const APPEND_ONLY: ReadonlySet<SyncTable> = new Set(["events", "movements"]);
 
 export interface SyncChange {
   table: SyncTable;
@@ -22,6 +25,11 @@ export interface PushResponse {
   accepted: string[];
   /** Changes the server refused, with the reason; they stay in the outbox for a person to look at. */
   rejected: { id: string; reason: string }[];
+  /**
+   * Changes that arrived after someone else had already saved a newer version of the same record (two phones edited
+   * it without signal). The newer copy stays; the server sends it back so the phone can show the person what happened.
+   */
+  conflicts?: { table: SyncTable; id: string; server: Record<string, unknown>; mine: Record<string, unknown> }[];
 }
 
 export interface PullResponse {
@@ -54,5 +62,7 @@ export function isNewer(incoming: Record<string, unknown>, stored: Record<string
   if (!stored) return true;
   const a = String(incoming.updatedAt ?? incoming.createdAt ?? "");
   const b = String(stored.updatedAt ?? stored.createdAt ?? "");
+  // Lots and products carry no save time: the last change to arrive wins (before, their edits were never stored).
+  if (!a && !b) return true;
   return a > b;
 }

@@ -1,18 +1,19 @@
 import { useCallback, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Path } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 import { colors, fonts, normalizePhone, plural } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { clearSession, loadSession, saveSession, type Session } from "../lib/session";
-import { clearAccountData, discardRejected, runSync, syncStatus, type SyncStatus } from "../sync/engine";
+import { clearAccountData, conflictDiff, discardRejected, dropConflict, keepMine, runSync, syncStatus, type SyncStatus } from "../sync/engine";
 import { Icon } from "../ui/Icon";
 import { Button, HeaderButton, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
-import { Avatar, CuentaHeader, GlassTag, ListRow, Orbit, PillInput, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
+import { useScale } from "../ui/scale";
+import { Avatar, CuentaHeader, GlassTag, ListRow, PillInput, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
 
 type Msg = { tone: "ok" | "danger" | "warn"; text: string };
 
@@ -84,7 +85,9 @@ export default function CuentaScreen() {
     const r = await runSync(db, session!.token);
     setMessage(r.rejected.length
       ? { tone: "warn", text: `${r.rejected.length} cambios no se pudieron subir: ${r.rejected[0]!.reason}` }
-      : { tone: "ok", text: `Sincronizado. Subieron ${r.pushed} cambios y bajaron ${r.pulled}.` });
+      : r.conflicts
+      ? { tone: "warn", text: `${plural(r.conflicts, "registro lo cambió", "registros los cambió")} otra persona después que tú. Revisa abajo cuál versión dejar.` }
+      : { tone: "ok", text: `Guardado en la nube. Subieron ${r.pushed} cambios y bajaron ${r.pulled}${r.photosUp || r.photosDown ? ` · fotos: ${r.photosUp ?? 0} subidas, ${r.photosDown ?? 0} bajadas` : ""}.` });
   });
 
   // Unsent changes would be lost: the first tap only warns; signing out then clears this account's data.
@@ -123,7 +126,7 @@ export default function CuentaScreen() {
           </View>
         </View>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <GlassTag>{last ? `Última sincronización: ${last}` : "Todavía sin sincronizar"}</GlassTag>
+          <GlassTag>{last ? `Guardado en la nube: ${last}` : "Todavía sin guardar en la nube"}</GlassTag>
           <GlassTag>{Platform.OS === "web" ? "Navegador" : Platform.OS === "ios" ? "iPhone" : "Android"}</GlassTag>
         </View>
       </CuentaHeader>
@@ -132,10 +135,10 @@ export default function CuentaScreen() {
         <Rise index={0}>
           {status?.pending ? (
             <StatusCard icon="cloudOff" tone="warn" title={`${status.pending} cambios por subir`} detail="Todo sigue funcionando en este celular"
-              action={busy ? "…" : "Probar"} actionLabel="Probar sincronizar" onAction={busy ? undefined : syncNow} />
+              action={busy ? "…" : "Probar"} actionLabel="Probar guardar en la nube" onAction={busy ? undefined : syncNow} />
           ) : (
             <StatusCard icon="cloudOk" tone="ok" title="Todo está respaldado" bar
-              detail={status?.lastSync ? `Última sincronización: ${new Date(status.lastSync).toLocaleString("es-CO")}` : "Todavía no se ha sincronizado."} />
+              detail={status?.lastSync ? `Guardado en la nube: ${new Date(status.lastSync).toLocaleString("es-CO")}` : "Todavía no se ha guardado en la nube."} />
           )}
         </Rise>
 
@@ -161,8 +164,35 @@ export default function CuentaScreen() {
           </Rise>
         ) : null}
 
+        {status?.conflicts.length ? (
+          <Rise index={2}>
+            <SoftCard style={{ gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <View style={[s.round, { backgroundColor: colors.limaSoft }]}><Icon name="sync" color={colors.selva} size={20} /></View>
+                <Txt w="extrabold" size={15} style={{ flex: 1 }}>{`${plural(status.conflicts.length, "cambio", "cambios")} en dos celulares`}</Txt>
+              </View>
+              <Txt size={13} color={colors.textMuted}>Otra persona cambió lo mismo después que tú, sin señal. Quedó su versión; si la tuya era la buena, úsala.</Txt>
+              {status.conflicts.slice(0, 5).map((c) => (
+                <View key={c.id} style={s.conflict}>
+                  <Txt w="bold" size={14}>{c.label}</Txt>
+                  {conflictDiff(c).slice(0, 3).map((d) => <Txt key={d} size={12} color={colors.textMuted}>{`· ${d}`}</Txt>)}
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Button kind="ghost" label="Usar mi versión" disabled={busy}
+                        onPress={() => act(async () => { await keepMine(db, c); if (session) await runSync(db, session.token); })} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button kind="ghost" label="Dejar la otra" disabled={busy} onPress={() => act(async () => { await dropConflict(db, c.id); })} />
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </SoftCard>
+          </Rise>
+        ) : null}
+
         <Rise index={3}>
-          <Button label={busy ? "Sincronizando…" : "Sincronizar ahora"} icon="sync" onPress={syncNow} disabled={busy} />
+          <Button label={busy ? "Guardando…" : "Guardar en la nube ahora"} icon="sync" onPress={syncNow} disabled={busy} />
         </Rise>
 
         <Rise index={4}>
@@ -190,7 +220,7 @@ export default function CuentaScreen() {
           {confirmLogout ? (
             <View accessibilityRole="alert" style={s.confirm}>
               <Txt w="bold" size={15} color={colors.urgentText}>{`Tienes ${status?.pending} cambios sin subir`}</Txt>
-              <Txt size={14} color={colors.urgentText} style={{ lineHeight: 20 }}>Si cierras sesión ahora se pierden. Toca “Sincronizar ahora” cuando tengas señal, o confirma para cerrar igual.</Txt>
+              <Txt size={14} color={colors.urgentText} style={{ lineHeight: 20 }}>Si cierras sesión ahora se pierden. Toca “Guardar en la nube ahora” cuando tengas señal, o confirma para cerrar igual.</Txt>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <View style={{ flex: 1 }}><Tap accessibilityRole="button" accessibilityLabel="Cancelar" onPress={() => setConfirmLogout(false)} style={[s.confirmBtn, { backgroundColor: colors.card }]}>
                   <Txt w="bold" size={14}>Cancelar</Txt>
@@ -227,10 +257,9 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
   const router = useRouter();
   const [focused, setFocused] = useState(false);
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.card }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.card }} behavior="padding">
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         <View style={{ paddingTop: insets.top }}>
-          <Orbit />
           <View style={{ position: "absolute", top: insets.top + 12, left: 16, zIndex: 2 }}>
             <View style={{ borderRadius: 23, backgroundColor: colors.selva }}>
               <HeaderButton icon="back" label="Volver" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
@@ -285,7 +314,7 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
                     );
                   })}
                 </View>
-                <TextInput value={code} onChangeText={(t) => setCode(t.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="••••••"
+                <TextInput maxFontSizeMultiplier={1.2} value={code} onChangeText={(t) => setCode(t.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="••••••"
                   placeholderTextColor="transparent" accessibilityLabel="Código de 6 dígitos" autoFocus maxLength={6} textContentType="oneTimeCode" autoComplete="sms-otp"
                   onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} caretHidden
                   style={[StyleSheet.absoluteFill, { color: "transparent", fontFamily: fonts.bold, fontSize: 1, opacity: Platform.OS === "web" ? 0.01 : 0.02 } as never]} />
@@ -326,29 +355,21 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
   );
 }
 
-/** TrazAgro mark: an ear tag inside the dotted orbit, then the wordmark and tagline. */
+/** TrazAgro logo from the brand guide (docs/identidad visual): cow in the connected orbit + wordmark, then the tagline. */
 function Logo() {
+  const { width } = useScale();
+  const w = Math.min(260, width * 0.66);
   return (
-    <View style={{ alignItems: "center", paddingTop: 26, height: 206, gap: 6 }} accessibilityLabel="TrazAgro, trazabilidad ganadera inteligente">
-      <Svg width={92} height={92} viewBox="0 0 92 92">
-        <Circle cx={46} cy={46} r={42} fill={colors.limaSoft} />
-        <Circle cx={46} cy={46} r={44} fill="none" stroke={colors.pasto} strokeWidth={2} strokeDasharray="2 8" strokeLinecap="round" />
-        <Path d="M46 20a8 8 0 0 1 8 8v4h8a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H30a5 5 0 0 1-5-5V37a5 5 0 0 1 5-5h8v-4a8 8 0 0 1 8-8z" fill={colors.selva} />
-        <Circle cx={46} cy={28} r={3} fill={colors.limaSoft} />
-        <Path d="M36 50l7 7 13-14" fill="none" stroke={colors.lima} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" />
-        <Circle cx={46} cy={2} r={4} fill={colors.link} />
-        <Circle cx={88} cy={58} r={4} fill={colors.lima} />
-      </Svg>
-      <Txt w="extrabold" size={36} color={colors.selva} style={{ letterSpacing: -0.9, lineHeight: 40 }}>
-        Traz<Txt w="extrabold" size={36} color={colors.pasto}>Agro</Txt>
-      </Txt>
-      <Txt w="semibold" size={11} color={colors.textMuted} style={{ letterSpacing: 2.2 }}>TRAZABILIDAD GANADERA INTELIGENTE</Txt>
+    <View style={{ alignItems: "center", paddingTop: 58, paddingBottom: 6, gap: 10 }} accessibilityRole="image" accessibilityLabel="TrazAgro, trazabilidad ganadera inteligente">
+      <Image source={require("../../assets/logo-trazagro.png")} style={{ width: w, height: w * (647 / 900) }} resizeMode="contain" />
+      <Txt w="semibold" size={11} color={colors.selva} style={{ letterSpacing: 2.6 }}>TRAZABILIDAD GANADERA INTELIGENTE</Txt>
     </View>
   );
 }
 
 const s = StyleSheet.create({
   round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  conflict: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.line },
   primary: { height: 56, borderRadius: 28, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   secondary: { minHeight: 54, borderRadius: 27, borderWidth: 1.5, borderColor: colors.outline, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   rule: { flex: 1, height: 1, backgroundColor: "#E0E6D8" },

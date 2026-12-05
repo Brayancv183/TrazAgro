@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Animated, ScrollView, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Line } from "react-native-svg";
 import { colors, fonts, shadow } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
 import { Kicker, Sheet, Txt, Wave } from "../kit";
+import { StepDots } from "../StepDots";
 import { EASE, Tap } from "../motion";
 
 /** Tap that takes `flex` of its row (Tap puts its style on an inner view, so flex must sit on a wrapper). */
@@ -18,7 +18,7 @@ export function WizField({ label, inputRef, style, onFocus, onBlur, ...props }: 
   return (
     <View style={{ gap: 6, flex: (style as ViewStyle | undefined)?.flex }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
-      <TextInput ref={inputRef} placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
+      <TextInput maxFontSizeMultiplier={1.2} ref={inputRef} placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
         onFocus={(e) => { setFocus(true); onFocus?.(e); }} onBlur={(e) => { setFocus(false); onBlur?.(e); }}
         style={[s.field, { fontFamily: fonts.semibold, outlineStyle: "none" } as object, focus && { borderColor: colors.selva, borderWidth: 2, paddingHorizontal: 19 }, props.editable === false && { opacity: 0.5 }]} />
     </View>
@@ -197,24 +197,7 @@ export function WizardHeader({ kicker, icon = "x", closeLabel, onClose, steps, s
           <Kicker>{kicker}</Kicker>
           <View style={{ width: 46 }} />
         </View>
-        {steps ? (
-          <View style={{ flexDirection: "row", paddingHorizontal: 8 }}>
-            <View pointerEvents="none" style={s.dashLine}>
-              <Svg width="100%" height={2}><Line x1="0" y1="1" x2="100%" y2="1" stroke="rgba(174,213,129,0.6)" strokeWidth={2} strokeDasharray="6 5" /></Svg>
-            </View>
-            {steps.map((l, i) => {
-              const done = i < step, now = i === step;
-              return (
-                <View key={l} style={{ flex: 1, alignItems: "center", gap: 6 }}>
-                  <View style={[s.dot, now ? s.dotNow : done ? s.dotDone : s.dotIdle]}>
-                    {done ? <Icon name="check" color={colors.selva} size={16} width={3} /> : <Txt w="extrabold" size={14} color={now ? colors.selva : colors.onDarkMuted}>{i + 1}</Txt>}
-                  </View>
-                  <Txt w="semibold" size={12} color={now ? colors.onDark : colors.onDarkMuted}>{l}</Txt>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
+        {steps ? <StepDots labels={steps} step={step} /> : null}
       </View>
       <Wave height={40} />
     </View>
@@ -246,9 +229,4 @@ const s = StyleSheet.create({
   barMain: { height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   wizHead: { backgroundColor: colors.selva, paddingHorizontal: 16, paddingBottom: 6, gap: 14 },
   round: { width: 46, height: 46, borderRadius: 23, borderWidth: 1.5, borderColor: colors.glassLine, alignItems: "center", justifyContent: "center" },
-  dashLine: { position: "absolute", left: 30, right: 30, top: 15, height: 2 },
-  dot: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", zIndex: 1 },
-  dotNow: { backgroundColor: colors.lima, outlineWidth: 5, outlineColor: "rgba(174,213,129,0.3)", outlineStyle: "solid" },
-  dotDone: { backgroundColor: colors.onDark },
-  dotIdle: { backgroundColor: colors.selva, borderWidth: 2, borderColor: "rgba(174,213,129,0.6)" },
 });

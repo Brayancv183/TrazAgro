@@ -2,7 +2,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import {
   addDays, categoryOf, farmAlerts, inWithdrawal, noveltiesFor, shortDate, todayDay, weightSummary, withdrawalFor,
-  type Animal, type AnimalEvent, type Movement,
+  type Movement,
 } from "@trazagro/shared";
 import { getPref, listLots, listMilk, loadFarmBundle, setPref } from "./repo";
 import { csvRow, shareText } from "../lib/share";
@@ -15,17 +15,9 @@ export async function alertCounts(db: SQLiteDatabase, farmIds: string[]): Promis
   const out: Record<string, number> = {};
   for (const id of farmIds) {
     const b = await loadFarmBundle(db, id);
-    out[id] = b.farm ? farmAlerts(b.animals, b.events, b.products, noveltiesFor(b.farm, b.animals, b.events, today), today).length : 0;
+    out[id] = b.farm ? farmAlerts(b.animals, b.events, b.products, noveltiesFor(b.farm, b.animals, b.events, today), today, b.lots).length : 0;
   }
   return out;
-}
-
-/** Days since the most recent move of an animal into this lot (from "traslado" events), if any. */
-export function daysInLot(lotName: string, animals: Animal[], events: AnimalEvent[], today: string): number | undefined {
-  const ids = new Set(animals.map((a) => a.id));
-  const last = events.filter((e) => e.type === "traslado" && ids.has(e.animalId) && e.notes === lotName).map((e) => e.date).sort().pop();
-  if (!last) return undefined;
-  return Math.max(0, Math.round((Date.parse(today) - Date.parse(last)) / 86400000));
 }
 
 // ---------------------------------------------------------------- money

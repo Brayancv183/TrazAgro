@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSQLiteContext } from "expo-sqlite";
+import { listOrders, receiveOrder, rememberOrder, type StoreOrder } from "../db/orders";
 import Svg, { Circle, Path } from "react-native-svg";
 import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, money, num, todayDay } from "@trazagro/shared";
 import { listProducts } from "../db/repo";
@@ -10,14 +12,16 @@ import { useDbQuery } from "../lib/useDb";
 import { Icon } from "../ui/Icon";
 import { Chip, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
-import { CATALOG } from "../ui/cuenta/catalog";
+import { CATALOG, OFFERS, QUOTED, unitPrice } from "../ui/cuenta/catalog";
+import { effectivePlan, getPlanState } from "../lib/plan";
 import { CuentaHeader, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
 
 type Item = (typeof CATALOG)[number];
-type Cat = "todo" | "kits" | "aretes" | "gps" | "lectores" | "insumos";
+type Cat = "todo" | "kits" | "aretes" | "gps" | "lectores" | "sanidad" | "equipos" | "insumos";
 const CATS: { id: Cat; label: string }[] = [
   { id: "todo", label: "Todo" }, { id: "kits", label: "Kits" }, { id: "aretes", label: "Aretes" },
-  { id: "gps", label: "GPS" }, { id: "lectores", label: "Lectores" }, { id: "insumos", label: "Insumos" },
+  { id: "gps", label: "GPS" }, { id: "lectores", label: "Lectores" }, { id: "sanidad", label: "Sanidad" }, { id: "equipos", label: "Equipos" },
+  { id: "insumos", label: "Mi bodega" },
 ];
 const CAT_OF: Record<string, Cat> = { rfid: "aretes", "kit-rfid": "kits", lector: "lectores", gps: "gps", gateway: "gps" };
 /** Tile look per product (Tienda.dc tints). */
@@ -60,29 +64,59 @@ export default function TiendaScreen() {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cat, setCat] = useState<Cat>("todo");
   const [q, setQ] = useState("");
-  const [withRestock, setWithRestock] = useState(false);
+  const { pedir } = useLocalSearchParams<{ pedir?: string }>();
+  const [withRestock, setWithRestock] = useState(!!pedir);
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<{ total: number; lines: number; shared: boolean }>();
+  const db = useSQLiteContext();
+  const [arrivedMsg, setArrivedMsg] = useState<string>();
+  const { data: orders, reload: reloadOrders } = useDbQuery((d) => (farm ? listOrders(d, farm.id) : Promise.resolve([] as StoreOrder[])), [farm?.id]);
   const { data: products } = useDbQuery(async (d) => (farm ? listProducts(d, farm.id) : []), [farm?.id]);
-  const restock = (products ?? []).filter((p) => p.stock <= 5 || (p.expiresOn && daysBetween(today, p.expiresOn) <= EXPIRY_WARN_DAYS));
-  const total = CATALOG.reduce((n, c) => n + (cart[c.id] ?? 0) * c.price, 0);
+  // To restock: what the person asked for from Inventario, what reached its minimum (or 5 when none is set) and what expires soon.
+  const restock = (products ?? []).filter((p) => p.id === pedir || p.stock <= (p.minStock ?? 5) || (p.expiresOn && daysBetween(today, p.expiresOn) <= EXPIRY_WARN_DAYS));
+  const { data: planState } = useDbQuery((d) => getPlanState(d), []);
+  const plan = planState ? effectivePlan(planState, today) : undefined;
+  const planPct = plan?.storeDiscount ?? 0;
+  const priceOf = (c: Item) => unitPrice(c.id, c.price, planPct, today);
+  const offers = OFFERS.filter((o) => o.until >= today && o.productId);
+  const total = CATALOG.reduce((n, c) => n + (cart[c.id] ?? 0) * priceOf(c).price, 0);
+  const listPrice = CATALOG.reduce((n, c) => n + (cart[c.id] ?? 0) * c.price, 0);
   const count = Object.values(cart).reduce((a, b) => a + b, 0) + (withRestock ? restock.length : 0);
   const setQty = (id: string, n: number) => { setSent(undefined); setCart({ ...cart, [id]: Math.max(0, n) }); };
 
   const needle = q.trim().toLowerCase();
   const shown = CATALOG.filter((c) => (cat === "todo" || CAT_OF[c.id] === cat) && (!needle || `${c.name} ${c.detail}`.toLowerCase().includes(needle)));
+  const quoted = QUOTED.filter((c) => (cat === "todo" || cat === c.cat) && (!needle || `${c.name} ${c.detail}`.toLowerCase().includes(needle)));
   const kit = CATALOG.find((c) => c.id === "kit-rfid")!;
   const showRestock = restock.length > 0 && (cat === "todo" || cat === "insumos") && (!needle || restock.some((p) => p.name.toLowerCase().includes(needle)));
 
   async function order() {
     const lines = [
       `Pedido TrazAgro — ${farm?.name ?? ""}${farm ? ` (${farm.municipality}, ${farm.department})` : ""}`,
-      ...CATALOG.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} = ${money(cart[c.id]! * c.price)}`),
-      `Total aproximado: ${money(total)}`,
+      ...CATALOG.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} = ${money(cart[c.id]! * priceOf(c).price)}${priceOf(c).pct ? ` (−${priceOf(c).pct} %)` : ""}`),
+      ...QUOTED.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} (por cotizar)`),
+      `Total aproximado: ${money(total)}${listPrice > total ? ` · ahorras ${money(listPrice - total)}` : ""}${plan?.storeDiscount ? ` · plan ${plan.name}` : ""}`,
       ...(withRestock && restock.length ? ["", "Insumos por reponer:", ...restock.map((p) => `· ${p.name} (quedan ${num(p.stock)} ${p.unit})`)] : []),
     ];
     const r = await shareText("Pedido TrazAgro", lines.join("\n"), "Pedido_TrazAgro.txt");
-    if (r !== "cancelled") setSent({ shared: r === "shared", total, lines: CATALOG.filter((c) => cart[c.id]).length + (withRestock ? restock.length : 0) });
+    if (r !== "cancelled") {
+      setSent({ shared: r === "shared", total, lines: [...CATALOG, ...QUOTED].filter((c) => cart[c.id]).length + (withRestock ? restock.length : 0) });
+      if (farm) {
+        await rememberOrder(db, farm.id, {
+          date: today,
+          lines: CATALOG.filter((c) => cart[c.id]).map((c) => ({ id: c.id, name: c.name, qty: cart[c.id]!, unitPrice: priceOf(c).price, kind: c.group === "gps" || c.id === "lector" ? "herramienta" : "insumo", unit: c.id === "rfid" ? "pares" : c.id === "kit-rfid" ? "kits" : "unidades" })),
+          quoted: [...QUOTED.filter((c) => cart[c.id]).map((c) => c.name), ...(withRestock ? restock.map((p) => p.name) : [])],
+        });
+        reloadOrders();
+      }
+    }
+  }
+
+  async function arrived(o: StoreOrder) {
+    if (!farm) return;
+    await receiveOrder(db, farm.id, o, today);
+    reloadOrders();
+    setArrivedMsg(o.lines.length ? `Pedido agregado al inventario${o.quoted.length ? ". Lo cotizado agrégalo con «Agregar» en Inventario" : ""}` : "Agrega lo que llegó con «Agregar» en Inventario");
   }
 
   return (
@@ -98,7 +132,7 @@ export default function TiendaScreen() {
           }>
           <View style={s.search}>
             <Icon name="search" color={colors.textMuted} size={20} />
-            <TextInput value={q} onChangeText={setQ} placeholder="Aretes, GPS, lector…" placeholderTextColor="#9AA39D" accessibilityLabel="Buscar producto"
+            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Aretes, GPS, lector…" placeholderTextColor="#9AA39D" accessibilityLabel="Buscar producto"
               style={[{ flex: 1, minWidth: 0, fontFamily: fonts.regular, fontSize: 15, color: colors.text, height: "100%" }, { outlineStyle: "none" } as never]} />
           </View>
         </CuentaHeader>
@@ -108,6 +142,51 @@ export default function TiendaScreen() {
         </ScrollView>
 
         <View style={{ paddingHorizontal: 16, gap: 12 }}>
+          {offers.length && !needle ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} accessibilityLabel="Ofertas">
+              {offers.map((o) => {
+                const item = CATALOG.find((c) => c.id === o.productId)!;
+                return (
+                  <Tap key={o.id} accessibilityRole="button" accessibilityLabel={`${o.title}. Agregar al carrito`} onPress={() => setQty(item.id, (cart[item.id] ?? 0) + 1)} style={s.offer}>
+                    <View style={s.offerPct}><Txt w="extrabold" size={13} color={colors.selva}>{`−${o.pct} %`}</Txt></View>
+                    <Txt w="extrabold" size={15} color={colors.onDark} numberOfLines={2}>{o.title}</Txt>
+                    <Txt size={12} color={colors.onDarkMuted} numberOfLines={2}>{o.detail}</Txt>
+                    <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+                      <Txt w="extrabold" size={17} color={colors.lima}>{money(priceOf(item).price)}</Txt>
+                      <Txt size={12} color={colors.onDarkMuted} style={{ textDecorationLine: "line-through" }}>{money(item.price)}</Txt>
+                    </View>
+                  </Tap>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+          {plan ? (
+            <Tap accessibilityRole="link" accessibilityLabel="Ver planes y descuentos" onPress={() => router.push("/suscripcion")} style={s.planBox}>
+              <Icon name="star" color={colors.selva} size={20} />
+              <Txt size={13} color={colors.selva} style={{ flex: 1 }}>
+                {plan.storeDiscount ? <Txt w="bold" size={13} color={colors.selva}>{`Tu plan ${plan.name}: ${plan.storeDiscount} % menos en todo. `}</Txt> : "Con los planes pagos tienes hasta 15 % menos en la Tienda. "}
+                <Txt w="bold" size={13} color={colors.link}>Ver planes ›</Txt>
+              </Txt>
+            </Tap>
+          ) : null}
+          {arrivedMsg ? <StatusCard icon="check" tone="ok" title={arrivedMsg} /> : null}
+          {orders?.some((o) => !o.received) ? (
+            <View style={{ gap: 8 }}>
+              <SectionKicker>MIS PEDIDOS</SectionKicker>
+              {orders.filter((o) => !o.received).slice(0, 3).map((o) => (
+                <View key={o.id} style={s.quote}>
+                  <View style={[s.lineIcon, { backgroundColor: colors.limaSoft }]}><Icon name="box" color={colors.selva} size={20} /></View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt w="bold" size={15}>{`Pedido del ${o.date.slice(8)}/${o.date.slice(5, 7)}`}</Txt>
+                    <Txt size={12} color={colors.textMuted} numberOfLines={2}>{[...o.lines.map((l) => `${l.qty} × ${l.name}`), ...o.quoted].join(" · ")}</Txt>
+                  </View>
+                  <Tap accessibilityRole="button" accessibilityLabel="Me llegó: agregar al inventario" onPress={() => arrived(o)} style={s.smallBtn}>
+                    <Txt w="bold" size={13} color={colors.onDark}>Me llegó</Txt>
+                  </Tap>
+                </View>
+              ))}
+            </View>
+          ) : null}
           <Rise index={0}>
             <View style={s.info}>
               <Icon name="card" color={colors.info} size={22} />
@@ -161,11 +240,28 @@ export default function TiendaScreen() {
           <View style={s.grid} accessibilityLabel="Productos">
             {shown.map((c, i) => (
               <Rise key={c.id} index={i + 3} style={{ width: "48.5%" }}>
-                <ProductCard item={c} qty={cart[c.id] ?? 0} onAdd={() => setQty(c.id, (cart[c.id] ?? 0) + 1)} />
+                <ProductCard item={c} qty={cart[c.id] ?? 0} deal={priceOf(c)} onAdd={() => setQty(c.id, (cart[c.id] ?? 0) + 1)} />
               </Rise>
             ))}
           </View>
-          {!shown.length && cat !== "insumos" ? <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", padding: 16 }}>No encontramos ese producto.</Txt> : null}
+          {quoted.length ? (
+            <View style={{ gap: 8 }}>
+              <SectionKicker>SANIDAD Y EQUIPOS · PRECIO POR COTIZAR</SectionKicker>
+              {quoted.map((c) => (
+                <View key={c.id} style={s.quote}>
+                  <View style={[s.lineIcon, { backgroundColor: colors.tierraSoft }]}><Icon name={c.icon} color={colors.tierra} size={20} /></View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt w="bold" size={15}>{c.name}</Txt>
+                    <Txt size={12} color={colors.textMuted}>{c.detail}</Txt>
+                  </View>
+                  <Tap accessibilityRole="button" accessibilityLabel={`Cotizar ${c.name}`} onPress={() => setQty(c.id, (cart[c.id] ?? 0) + 1)} style={[s.smallBtn, cart[c.id] ? { backgroundColor: colors.limaSoft } : null]}>
+                    <Txt w="bold" size={13} color={cart[c.id] ? colors.selva : colors.onDark}>{cart[c.id] ? `${cart[c.id]} en pedido` : "Cotizar"}</Txt>
+                  </Tap>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {!shown.length && !quoted.length && cat !== "insumos" ? <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", padding: 16 }}>No encontramos ese producto.</Txt> : null}
         </View>
       </ScrollView>
 
@@ -182,7 +278,7 @@ export default function TiendaScreen() {
                     <View style={[s.lineIcon, { backgroundColor: TILE[c.id]!.bg }]}><Txt w="extrabold" size={11} color={TILE[c.id]!.fg}>{TILE[c.id]!.short}</Txt></View>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Txt w="bold" size={15}>{c.name}</Txt>
-                      <Txt size={13} color={colors.textMuted}>{`${cart[c.id]} × ${money(c.price)} = ${money(cart[c.id]! * c.price)}`}</Txt>
+                      <Txt size={13} color={colors.textMuted}>{`${cart[c.id]} × ${money(priceOf(c).price)} = ${money(cart[c.id]! * priceOf(c).price)}${priceOf(c).pct ? ` · −${priceOf(c).pct} %` : ""}`}</Txt>
                     </View>
                     <View accessibilityLabel={`Cantidad de ${c.name}`} style={s.stepper}>
                       <Tap accessibilityRole="button" accessibilityLabel={`Quitar uno de ${c.name}`} onPress={() => setQty(c.id, cart[c.id]! - 1)} style={s.stepBtn}>
@@ -193,6 +289,18 @@ export default function TiendaScreen() {
                         <Icon name="plus" color="#FFFFFF" size={16} width={2.6} />
                       </Tap>
                     </View>
+                  </View>
+                ))}
+                {QUOTED.filter((c) => cart[c.id]).map((c) => (
+                  <View key={c.id} style={[s.line, s.lineSep]}>
+                    <View style={[s.lineIcon, { backgroundColor: colors.tierraSoft }]}><Icon name={c.icon} color={colors.tierra} size={20} /></View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Txt w="bold" size={15}>{c.name}</Txt>
+                      <Txt size={13} color={colors.textMuted}>{`${cart[c.id]} · se cotiza`}</Txt>
+                    </View>
+                    <Tap accessibilityRole="button" accessibilityLabel={`Quitar ${c.name}`} onPress={() => setQty(c.id, 0)} style={s.stepBtn}>
+                      <Icon name="x" color={colors.selva} size={16} width={2.6} />
+                    </Tap>
                   </View>
                 ))}
                 {withRestock ? restock.map((p, i) => (
@@ -218,7 +326,8 @@ export default function TiendaScreen() {
                 <Txt w="bold" size={16}>Total aproximado</Txt>
                 <Txt w="extrabold" size={26} style={{ letterSpacing: -0.3 }}>{money(total)}</Txt>
               </View>
-              {withRestock && restock.length ? <Txt size={12} color={colors.textMuted}>Los insumos de tu bodega se cotizan aparte.</Txt> : null}
+              {listPrice > total ? <Txt w="bold" size={13} color={colors.link}>{`Ahorras ${money(listPrice - total)} con ofertas${plan?.storeDiscount ? ` y tu plan ${plan.name}` : ""}`}</Txt> : null}
+              {(withRestock && restock.length) || QUOTED.some((c) => cart[c.id]) ? <Txt size={12} color={colors.textMuted}>Lo que dice “se cotiza” lo confirma el asesor aparte.</Txt> : null}
               <Tap accessibilityRole="button" accessibilityLabel={total ? `Enviar pedido · ${money(total)}` : "Enviar lista de compras"} disabled={!count} onPress={order} style={s.orderBtn}>
                 <Icon name="send" color="#FFFFFF" size={18} />
                 <Txt w="bold" size={16} color={colors.onDark}>{total ? "Enviar pedido por mensaje" : "Enviar lista de compras"}</Txt>
@@ -232,7 +341,7 @@ export default function TiendaScreen() {
   );
 }
 
-function ProductCard({ item, qty, onAdd }: { item: Item; qty: number; onAdd: () => void }) {
+function ProductCard({ item, qty, deal, onAdd }: { item: Item; qty: number; deal: { price: number; pct: number }; onAdd: () => void }) {
   const t = TILE[item.id]!;
   return (
     <View style={s.product}>
@@ -244,7 +353,8 @@ function ProductCard({ item, qty, onAdd }: { item: Item; qty: number; onAdd: () 
       <Txt w="bold" size={14} style={{ lineHeight: 17, minHeight: 35 }} numberOfLines={2}>{item.name}</Txt>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <View style={{ flex: 1 }}>
-          <Txt w="extrabold" size={16}>{money(item.price)}</Txt>
+          <Txt w="extrabold" size={16}>{money(deal.price)}</Txt>
+          {deal.pct ? <Txt size={11} color={colors.link} numberOfLines={1}>{`−${deal.pct} % · antes ${money(item.price)}`}</Txt> : null}
           <Txt size={11} color={colors.textMuted} numberOfLines={1}>{t.unit}</Txt>
         </View>
         <Tap accessibilityRole="button" accessibilityLabel={`Agregar ${item.name} al carrito`} onPress={onAdd} style={s.add}>
@@ -313,6 +423,10 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
 
 const shadowSoft = { shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 } as const;
 const s = StyleSheet.create({
+  offer: { width: 220, padding: 14, gap: 6, borderRadius: 22, backgroundColor: colors.selva },
+  offerPct: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.lima },
+  planBox: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.greenSoft },
+  quote: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.card },
   cartBtn: { height: 46, paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.lima, flexDirection: "row", alignItems: "center", gap: 8 },
   cartCount: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
   search: { flexDirection: "row", alignItems: "center", gap: 10, height: 50, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 25, marginTop: 2 },

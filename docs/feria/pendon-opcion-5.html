@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pendón TrazAgro · Opción 5 — Mosaico</title>
+<!-- Roll-up 80 × 200 cm, diseñado a 1 px = 1 mm (800 × 2000). Exportar: node docs/feria/generar.mjs pendon=5 -->
+<link rel="stylesheet" href="feria.css">
+<style>
+  @page { size: 800mm 2000mm; margin: 0; }
+  @media print { body { zoom: 3.7795; } }
+  .p { position: relative; width: 800px; height: 2000px; overflow: hidden; background: #F1F7EC; }
+  .cabeza { position: absolute; left: 40px; right: 40px; top: 50px; display: flex; justify-content: space-between; align-items: center; }
+  .cabeza .logo { font-size: 54px; }
+  .cabeza .chip { background: var(--selva); color: var(--lima); font-size: 16px; padding: 9px 18px; }
+
+  h1 { position: absolute; left: 40px; top: 176px; font-weight: 800; font-size: 132px; line-height: .9; letter-spacing: -4.6px; color: var(--tierra); }
+  h1 span { display: block; color: var(--selva); }
+  .cuaderno { position: absolute; left: 566px; top: 150px; width: 186px; height: 127px; }
+  .bajada { position: absolute; left: 40px; right: 60px; top: 444px; font-weight: 500; font-size: 28px; line-height: 1.3; color: var(--texto-suave); }
+  .bajada b { color: var(--texto); }
+
+  .mosaico { position: absolute; left: 40px; top: 560px; width: 720px; display: grid; grid-template-columns: 352px 352px; gap: 16px; }
+  .t { position: relative; border-radius: 30px; overflow: hidden; padding: 24px; }
+  .t h3 { font-weight: 800; font-size: 30px; line-height: 1.02; letter-spacing: -.6px; }
+  .t p { margin-top: 6px; font-weight: 500; font-size: 17px; line-height: 1.3; }
+  .verde { background: var(--selva); color: #fff; } .verde p { color: var(--sobre-oscuro); }
+  .lima { background: var(--lima); color: var(--selva-deep); } .lima p { color: var(--selva); }
+  .blanca { background: #fff; color: var(--texto); box-shadow: 0 1px 2px rgba(27,94,32,.06), 0 10px 26px rgba(27,94,32,.08); } .blanca p { color: var(--texto-suave); }
+  .tierra { background: var(--tierra); color: #fff; } .tierra p { color: var(--tierra-soft); }
+  .noche { background: var(--selva-deep); color: #fff; } .noche p { color: var(--sobre-oscuro); }
+  .recorte { position: absolute; border-radius: 22px; background-size: cover; background-position: top center; box-shadow: 0 10px 24px rgba(0,0,0,.28); border: 5px solid #0f1a10; }
+  .grande { font-weight: 800; font-size: 120px; line-height: .9; letter-spacing: -4px; }
+  .t .ico { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 29px; margin-bottom: 12px; }
+
+  .piloto { position: absolute; left: 40px; right: 40px; top: 1676px; height: 228px; background: var(--selva-deep); border-radius: 34px; display: flex; align-items: center; gap: 26px; padding: 22px; }
+  .piloto .qr { width: 184px; height: 184px; flex: none; background: #fff; border-radius: 20px; padding: 11px; }
+  .piloto .chip { background: var(--lima); color: var(--selva); font-size: 16px; padding: 6px 14px; }
+  .piloto h2 { margin-top: 10px; font-weight: 800; font-size: 44px; line-height: 1; letter-spacing: -1.2px; color: #fff; }
+  .piloto p { margin-top: 6px; font-weight: 500; font-size: 19px; color: var(--sobre-oscuro); }
+  .piloto .wa { margin-top: 10px; font-size: 37px; color: #fff; }
+  .pie { position: absolute; left: 0; right: 0; bottom: 38px; text-align: center; font-weight: 600; font-size: 19px; color: var(--texto-suave); }
+  .pie b { color: var(--selva); }
+</style>
+</head>
+<body>
+<div class="p">
+  <div class="cabeza">
+    <div class="logo"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+    <span class="chip">PILOTO GRATIS</span>
+  </div>
+
+  <h1>¡Chao,<span>cuaderno!</span></h1>
+  <!-- cuaderno tachado -->
+  <svg class="cuaderno" viewBox="0 0 220 150" aria-hidden="true">
+    <g transform="rotate(-8 110 75)">
+      <rect x="40" y="18" width="140" height="118" rx="10" fill="#fff" stroke="#6D4C41" stroke-width="5"/>
+      <path d="M58 18 v118" stroke="#6D4C41" stroke-width="4"/>
+      <g stroke="#C9B8B1" stroke-width="3" stroke-linecap="round"><path d="M72 46h88M72 64h88M72 82h70M72 100h80M72 118h56"/></g>
+      <g fill="#6D4C41"><circle cx="49" cy="34" r="4"/><circle cx="49" cy="58" r="4"/><circle cx="49" cy="82" r="4"/><circle cx="49" cy="106" r="4"/></g>
+    </g>
+    <path d="M30 20 L190 132 M190 20 L30 132" stroke="#D32F2F" stroke-width="14" stroke-linecap="round"/>
+  </svg>
+  <p class="bajada">Lleva cada animal de tu finca en el celular. <b>Funciona aunque en el potrero no haya señal.</b></p>
+
+  <section class="mosaico">
+    <!-- fila 1 -->
+    <div class="t verde" style="grid-row: span 2; height: 470px">
+      <h3>Te dice qué hacer hoy</h3>
+      <p>Retiros, revacunas y partos por urgencia.</p>
+      <div class="recorte" style="left: 40px; right: 40px; top: 156px; height: 360px; background-image: url(img/app-inicio.png); background-position: center 32%"></div>
+    </div>
+    <div class="t lima" style="height: 227px; display: flex; align-items: center; gap: 18px">
+      <div class="grande">0</div>
+      <div><h3 style="font-size: 27px">señal necesaria</h3><p>Registra en el potrero y se sube después.</p></div>
+    </div>
+    <div class="t blanca" style="height: 227px">
+      <h3 style="font-size: 27px">Arete visual o RFID</h3>
+      <p>Encuentra cualquier animal en segundos.</p>
+      <div style="position: absolute; left: 24px; bottom: 18px; display: flex; gap: 12px; align-items: flex-end">
+        <span class="arete" data-n="098" data-c="#2E7D32" style="width: 58px"></span>
+        <span class="arete" data-n="123" data-c="#6D4C41" style="width: 58px"></span>
+        <span class="arete" data-n="125" data-c="#FBC02D" data-t="#4A3500" style="width: 58px"></span>
+        <span class="arete" data-n="126" data-c="#1B5E20" style="width: 58px"></span>
+      </div>
+    </div>
+    <!-- fila 2 -->
+    <div class="t blanca" style="grid-column: span 2; height: 350px">
+      <div style="width: 300px; padding-top: 20px">
+        <div class="ico" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="costos"></i></div>
+        <h3>Leche, pesajes y costos</h3>
+        <p>Cuánto produce cada vaca, cuánto gastas y cuánto te deja cada animal.</p>
+      </div>
+      <div class="recorte" style="left: 352px; top: 26px; width: 160px; height: 346px; background-image: url(img/app-leche.png)"></div>
+      <div class="recorte" style="left: 528px; top: 26px; width: 160px; height: 346px; background-image: url(img/app-costos.png)"></div>
+    </div>
+    <!-- fila 3 -->
+    <div class="t tierra" style="height: 230px">
+      <div class="ico" style="background: rgba(255,255,255,.16); color: #fff"><i class="ic" data-i="ica"></i></div>
+      <h3>Listo para el ICA</h3>
+      <p>Días de retiro automáticos y novedades de SINIGAN preparadas.</p>
+    </div>
+    <div class="t noche" style="height: 230px">
+      <div class="ico" style="background: var(--lima); color: var(--selva)"><i class="ic" data-i="equipo"></i></div>
+      <h3>Todo tu equipo</h3>
+      <p>Dueño, mayordomo, técnico y vaquero, cada uno con su permiso.</p>
+    </div>
+  </section>
+
+  <section class="piloto">
+    <div class="qr"><img src="img/qr.svg" alt="QR de WhatsApp"></div>
+    <div>
+      <span class="chip">PILOTO GRATIS</span>
+      <h2>Inscribe tu finca</h2>
+      <p>Escanea el código o escríbenos</p>
+      <div class="wa"><svg class="logo-wa"></svg><span class="num-wa">324 827 6377</span></div>
+    </div>
+  </section>
+  <p class="pie">Hecho en el <b>Huila</b> para pequeños y medianos ganaderos</p>
+</div>
+<script src="iconos.js"></script>
+</body>
+</html>

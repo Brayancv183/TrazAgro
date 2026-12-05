@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import {
-  addDays, animalLabel, colors, doseAmount, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightSummary, withdrawalPreview,
+  addDays, animalLabel, colors, doseAmount, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
   type Animal, type Product, type ProductKind,
 } from "@trazagro/shared";
 import { findByTag, listAnimals, listFarmEvents, listLots, listProducts, recordEvents, type RecordableType } from "../../db/repo";
@@ -15,7 +15,11 @@ import { DateField, splitDay, toDay } from "../../ui/DateField";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Chip, EarTag, Field, Txt, tagTone } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
+import { pickPhoto } from "../../ui/animales/photo";
+import { StepDots } from "../../ui/StepDots";
+import { SelectField } from "../../ui/animales/parts";
 import { FlowBar, FlowHeader, HAIR, noOutline, RoundButton, SavedMark, SectionLabel, Tag } from "../../ui/campo/parts";
+import { ZoomImage } from "../../ui/ZoomImage";
 
 type Kind = RecordableType | "parto";
 
@@ -39,6 +43,7 @@ function RegistrarEventoScreen() {
   const router = useRouter();
   const today = todayDay();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const fromCorral = !!animalIds;
 
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState<Kind>(kindParam ?? "vacuna");
@@ -47,7 +52,17 @@ function RegistrarEventoScreen() {
   const [dose, setDose] = useState("");
   const [date, setDate] = useState(splitDay(today));
   const [weights, setWeights] = useState<Record<string, string>>({});
+  // "cinta": the person types the heart girth in cm and the app fills the estimated kilos.
+  const [weighBy, setWeighBy] = useState<"manual" | "cinta">("manual");
+  const [girths, setGirths] = useState<Record<string, string>>({});
+  const setGirth = (id: string, t: string) => {
+    const cm = t.replace(/[^\d]/g, "").slice(0, 3);
+    setGirths((g) => ({ ...g, [id]: cm }));
+    const est = weightFromTape(Number(cm));
+    setWeights((w) => ({ ...w, [id]: est ? String(est) : "" }));
+  };
   const [notes, setNotes] = useState("");
+  const [photo, setPhoto] = useState<string>();
   const [error, setError] = useState<string>();
   // Stock left is captured at save time: after reload() the product list already reflects the use.
   const [saved, setSaved] = useState<{ n: number; left?: number; kg?: number }>();
@@ -76,11 +91,17 @@ function RegistrarEventoScreen() {
 
   const reset = (patch: () => void) => { setError(undefined); patch(); };
 
+  function validateWho(): string | undefined {
+    if (!chosen.length) return kind === "parto" ? "Elige la madre." : "Elige al menos un animal.";
+    if (kind === "parto" && chosen.length > 1) return "Para un parto elige solo la madre.";
+    if (kind === "parto" && !pool.some((a) => a.id === chosen[0]!.id)) return "La madre debe ser una hembra de 15 meses o más.";
+    return undefined;
+  }
+
   function validate(): string | undefined {
     if (step === 1) {
-      if (!chosen.length) return kind === "parto" ? "Elige la madre." : "Elige al menos un animal.";
-      if (kind === "parto" && chosen.length > 1) return "Para un parto elige solo la madre.";
-      if (kind === "parto" && !pool.some((a) => a.id === chosen[0]!.id)) return "La madre debe ser una hembra de 15 meses o más.";
+      const who = validateWho();
+      if (who) return who;
     }
     if (step === 2) {
       if (!day || day > today) return "Revisa la fecha.";
@@ -99,13 +120,22 @@ function RegistrarEventoScreen() {
       // A birth creates the calf: continue in "Nuevo animal" with the mother already chosen.
       return router.replace({ pathname: "/animal/nuevo", params: { farmId, motherId: chosen[0]!.id } });
     }
-    if (step < 3) { scroll.current?.scrollTo({ y: 0, animated: false }); return setStep(step + 1); }
+    if (step < 3) {
+      scroll.current?.scrollTo({ y: 0, animated: false });
+      // From the corral the animals are already chosen: go straight to the details (unless they do not fit, e.g. a birth).
+      if (step === 0 && fromCorral) {
+        const whoProblem = validateWho();
+        if (!whoProblem) return setStep(2);
+      }
+      return setStep(step + 1);
+    }
     try {
       const n = await recordEvents(db, {
         farmId, type: kind as RecordableType, date: day!, animalIds: chosen.map((a) => a.id),
         productId: product?.id, dose: dose.trim() || undefined, quantityEach: perAnimal,
         weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, kg(v)])),
-        weightMethod: "manual", notes: notes.trim() || undefined,
+        weightMethod: weighBy, notes: notes.trim() || undefined,
+        photo: photo ? { uri: photo, note: kind === "nota" ? notes.trim() || undefined : TYPES.find((t) => t.id === kind)?.label } : undefined,
       });
       const single = chosen.length === 1 ? kg(weights[chosen[0]!.id]) : 0;
       setSaved({ n, left: product && used !== undefined ? product.stock - used : undefined, kg: kind === "pesaje" && single > 0 ? single : undefined });
@@ -119,7 +149,7 @@ function RegistrarEventoScreen() {
   const labels = ["Qué", "Quién", kind === "pesaje" ? "Cómo pesar" : "Detalles", "Listo"];
 
   function again() {
-    setSaved(undefined); setStep(0); setSelected(animalId ? [animalId] : []); setDose(""); setWeights({}); setNotes("");
+    setSaved(undefined); setStep(0); setSelected(animalId ? [animalId] : []); setDose(""); setWeights({}); setGirths({}); setNotes(""); setPhoto(undefined);
   }
 
   if (saved) {
@@ -127,7 +157,7 @@ function RegistrarEventoScreen() {
     return (
       <View style={{ flex: 1 }}>
         <FlowHeader left={<RoundButton icon="x" label="Cerrar" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />} kicker="LISTO" gap={14}>
-          <Steps labels={labels} step={4} />
+          <StepDots labels={labels} step={4} />
         </FlowHeader>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 6, paddingBottom: 140, alignItems: "center", gap: 12 }}>
           <Rise index={0}><SavedMark /></Rise>
@@ -159,11 +189,11 @@ function RegistrarEventoScreen() {
   const title = ["¿Qué pasó?", kind === "parto" ? "¿Quién parió?" : "¿A quién?", kind === "pesaje" ? "¿Cómo lo vas a pesar?" : "Detalles", "¿Todo bien?"][step]!;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 140 }} keyboardShouldPersistTaps="handled">
         <FlowHeader left={<RoundButton icon="x" label="Cancelar" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
           kicker={`REGISTRAR · PASO ${step + 1} DE 4`} gap={14}>
-          <Steps labels={labels} step={step} />
+          <StepDots labels={labels} step={step} />
         </FlowHeader>
 
         <View style={{ paddingHorizontal: 16, gap: 14 }}>
@@ -227,15 +257,27 @@ function RegistrarEventoScreen() {
           {step === 2 && PRODUCT_KIND[kind] ? (
             <>
               <Rise index={1} style={{ gap: 8 }}>
-                <Txt w="semibold" size={13} color={colors.textMuted}>Producto (del inventario)</Txt>
-                <View style={s.row}>
-                  {products.map((p) => <Chip key={p.id} label={`${p.name} · ${num(p.stock)} ${p.unit}`} active={productId === p.id} onPress={() => reset(() => setProductId(p.id))} />)}
-                </View>
+                {products.length ? (
+                  <SelectField label={`${typeUi.label}: producto del inventario`} value={productId ?? ""} placeholder="Toca para elegir"
+                    sheetTitle={kind === "vacuna" ? "¿Qué vacuna?" : kind === "desparasitacion" ? "¿Qué desparasitante?" : "¿Qué medicina?"}
+                    options={products.map((p) => ({
+                      id: p.id, label: p.name,
+                      sub: [`Hay ${num(p.stock)} ${p.unit}`, p.withdrawalMilkDays || p.withdrawalMeatDays ? `retiro: leche ${p.withdrawalMilkDays} · carne ${p.withdrawalMeatDays} días` : "sin días de retiro", p.expiresOn ? `vence ${shortDate(p.expiresOn, today)}` : ""].filter(Boolean).join(" · "),
+                    }))}
+                    onChange={(id) => reset(() => setProductId(id))} />
+                ) : null}
                 {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Agrégalo en Inventario para descontarlo solo." /> : null}
               </Rise>
               <Rise index={2} style={{ gap: 12 }}>
                 <Field label={chosen.length > 1 ? "Dosis por animal" : "Dosis"} value={dose} onChangeText={(t) => reset(() => setDose(t))}
                   placeholder={product ? `Ej: 2 ${product.unit}` : "Ej: 2 ml"} style={noOutline} />
+                {product ? (
+                  <View style={s.row} accessibilityLabel="Dosis rápidas">
+                    {(/dosis|frasco|unidad|bolo|tableta/i.test(product.unit) ? [1, 2] : [1, 2, 5, 10, 20]).map((n) => (
+                      <Chip key={n} label={`${n} ${product.unit}`} active={dose.trim() === `${n} ${product.unit}`} onPress={() => reset(() => setDose(`${n} ${product.unit}`))} />
+                    ))}
+                  </View>
+                ) : null}
                 <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
               </Rise>
               {product && day ? <Rise index={3} style={{ gap: 10 }}><ProductNotes product={product} day={day} today={today} used={used} vaccine={kind === "vacuna"} /></Rise> : null}
@@ -246,8 +288,31 @@ function RegistrarEventoScreen() {
             <>
               <Method index={1} icon="scale" bg={colors.limaSoft} fg={colors.selva} label="Báscula Bluetooth" sub="Exacto · pesas y guardas" soon />
               <Method index={2} icon="camera" bg={colors.warnSoft} fg={colors.warn} label="Foto con IA" sub="Aproximado ± margen de error" soon />
-              <Method index={3} icon="edit" bg={colors.tierraSoft} fg={colors.tierra} label="Escribir el peso" sub="De otra báscula o con cinta" on />
-              {chosen.length === 1 ? (
+              <Method index={3} icon="ruler" bg={colors.infoSoft} fg={colors.info} label="Con cinta" sub="Mide el pecho detrás de las patas delanteras · ± 10 %"
+                on={weighBy === "cinta"} onPress={() => reset(() => { setWeighBy("cinta"); setWeights({}); })} />
+              <Method index={4} icon="edit" bg={colors.tierraSoft} fg={colors.tierra} label="Escribir el peso" sub="De otra báscula"
+                on={weighBy === "manual"} onPress={() => reset(() => { setWeighBy("manual"); setGirths({}); setWeights({}); })} />
+              {weighBy === "cinta" ? (
+                <Rise index={5} style={{ gap: 10 }}>
+                  <SectionLabel>Perímetro del pecho (cm)</SectionLabel>
+                  {chosen.map((a) => (
+                    <View key={a.id} style={s.weighRow}>
+                      <EarTag code={a.tagVisual} size={34} tone={tagTone(a.sex)} />
+                      <View style={{ flex: 1 }}>
+                        <Txt w="bold" size={16}>{animalLabel(a)}</Txt>
+                        <Txt size={12} color={weights[a.id] ? colors.link : colors.textMuted}>{weights[a.id] ? `≈ ${weights[a.id]} kg estimados` : girths[a.id] ? "Revisa la medida (60 a 260 cm)" : "Escribe la medida"}</Txt>
+                      </View>
+                      <View style={s.kgBox}>
+                        <TextInput maxFontSizeMultiplier={1.2} value={girths[a.id] ?? ""} onChangeText={(t) => reset(() => setGirth(a.id, t))}
+                          keyboardType="number-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Perímetro del pecho de ${a.name ?? a.tagVisual} en centímetros`}
+                          style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
+                        <Txt w="bold" size={14} color={colors.textMuted}>cm</Txt>
+                      </View>
+                    </View>
+                  ))}
+                  <Txt size={12} color={colors.textMuted}>Pasa la cinta alrededor del pecho, justo detrás de las patas delanteras, con el animal parado derecho. Es un cálculo aproximado.</Txt>
+                </Rise>
+              ) : chosen.length === 1 ? (
                 <SingleWeight a={chosen[0]!} value={weights[chosen[0]!.id] ?? ""} last={lastWeights.get(chosen[0]!.id)} today={today}
                   onChange={(t) => reset(() => setWeights((w) => ({ ...w, [chosen[0]!.id]: t })))} />
               ) : (
@@ -266,7 +331,7 @@ function RegistrarEventoScreen() {
                           <Txt size={12} color={colors.textMuted}>{lw ? `Último ${num(lw.kg)} kg · ${shortDate(lw.date, today)}` : "Sin pesajes"}</Txt>
                         </View>
                         <View style={s.kgBox}>
-                          <TextInput value={weights[a.id] ?? ""} onChangeText={(t) => reset(() => setWeights((w) => ({ ...w, [a.id]: t.replace(/[^\d.,]/g, "") })))}
+                          <TextInput maxFontSizeMultiplier={1.2} value={weights[a.id] ?? ""} onChangeText={(t) => reset(() => setWeights((w) => ({ ...w, [a.id]: t.replace(/[^\d.,]/g, "") })))}
                             keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`}
                             style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
                           <Txt w="bold" size={14} color={colors.textMuted}>kg</Txt>
@@ -285,6 +350,34 @@ function RegistrarEventoScreen() {
               <Field label="Nota" value={notes} onChangeText={(t) => reset(() => setNotes(t))} placeholder="Ej: cojea de la pata trasera" multiline
                 style={[{ minHeight: 110, paddingTop: 16, borderRadius: 24, textAlignVertical: "top" }, noOutline]} />
               <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
+            </Rise>
+          ) : null}
+
+          {step === 2 ? (
+            <Rise index={6} style={{ gap: 8 }}>
+              <SectionLabel>Foto (opcional)</SectionLabel>
+              {photo ? (
+                <View style={s.photoBox}>
+                  <ZoomImage uri={photo} style={s.photo} caption="Foto del registro" />
+                  <View style={{ flex: 1, gap: 8 }}>
+                    <Txt w="bold" size={14}>Queda en Fotos documentales</Txt>
+                    <Tap accessibilityRole="button" accessibilityLabel="Quitar foto" onPress={() => setPhoto(undefined)} style={s.photoLink}>
+                      <Txt w="bold" size={14} color={colors.danger}>Quitar</Txt>
+                    </Tap>
+                  </View>
+                </View>
+              ) : (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Tap accessibilityRole="button" accessibilityLabel="Tomar foto" onPress={async () => setPhoto((await pickPhoto("camera")) ?? photo)} style={s.photoBtn}>
+                    <Icon name="camera" color={colors.selva} size={18} />
+                    <Txt w="bold" size={14} color={colors.selva}>Cámara</Txt>
+                  </Tap>
+                  <Tap accessibilityRole="button" accessibilityLabel="Elegir foto de la galería" onPress={async () => setPhoto((await pickPhoto("library")) ?? photo)} style={s.photoBtn}>
+                    <Icon name="image" color={colors.selva} size={18} />
+                    <Txt w="bold" size={14} color={colors.selva}>Galería</Txt>
+                  </Tap>
+                </View>
+              )}
             </Rise>
           ) : null}
 
@@ -307,7 +400,7 @@ function RegistrarEventoScreen() {
         </View>
       </ScrollView>
 
-      <FlowBar back={step ? "Atrás" : "Cancelar"} onBack={() => (step ? reset(() => setStep(step - 1)) : router.canGoBack() ? router.back() : router.replace("/"))}
+      <FlowBar back={step ? "Atrás" : "Cancelar"} onBack={() => (step ? reset(() => setStep(step === 2 && fromCorral && !validateWho() ? 0 : step - 1)) : router.canGoBack() ? router.back() : router.replace("/"))}
         next={step === 3 ? "Guardar registro" : step === 1 && kind === "parto" ? "Registrar la cría" : "Siguiente"} onNext={next} />
     </KeyboardAvoidingView>
   );
@@ -318,35 +411,14 @@ function RegistrarEventoScreen() {
     if (product) rows.push(["Producto", `${product.name} · ${dose}${chosen.length > 1 ? " c/u" : ""}`]);
     if (kind === "pesaje") {
       const n = chosen.filter((a) => kg(weights[a.id]) > 0).length;
-      if (chosen.length === 1 && n) rows.push(["Peso", `${num(kg(weights[chosen[0]!.id]))} kg · escrito a mano`]);
+      if (chosen.length === 1 && n) rows.push(["Peso", `${num(kg(weights[chosen[0]!.id]))} kg · ${weighBy === "cinta" ? "estimado con cinta" : "escrito a mano"}`]);
       else rows.push(["Pesajes", `${n} de ${chosen.length} con peso`]);
     }
     if (kind === "nota") rows.push(["Nota", notes.trim()]);
+    rows.push(["Foto", photo ? "Sí, como evidencia" : "Sin foto"]);
     rows.push(["Fecha", day ? `${day === today ? "Hoy, " : ""}${shortDate(day, today)}` : "—"]);
     return rows;
   }
-}
-
-/** Progress dots with the dotted line behind them. `step` 4 = all done. */
-function Steps({ labels, step }: { labels: string[]; step: number }) {
-  return (
-    <View style={s.steps} accessibilityLabel={`Paso ${Math.min(step + 1, 4)} de 4`}>
-      <View style={s.stepLine} />
-      {labels.map((l, i) => {
-        const done = i < step, now = i === step;
-        return (
-          <View key={l} style={{ flex: 1, alignItems: "center", gap: 6 }}>
-            <View style={[s.nodeHalo, now && { backgroundColor: "rgba(174,213,129,0.3)" }]}>
-              <View style={[s.node, done ? s.nodeDone : now ? s.nodeNow : s.nodeIdle]}>
-                <Txt w="extrabold" size={14} color={done || now ? colors.selva : colors.onDarkMuted}>{done ? "✓" : String(i + 1)}</Txt>
-              </View>
-            </View>
-            <Txt w="semibold" size={12} color={now ? colors.onDark : colors.onDarkMuted}>{l}</Txt>
-          </View>
-        );
-      })}
-    </View>
-  );
 }
 
 function Radio({ on }: { on: boolean }) {
@@ -384,8 +456,8 @@ function ScanCard({ farmId, pool, onFound }: { farmId: string; pool: Animal[]; o
       {open ? (
         <View style={{ gap: 8 }}>
           <View style={s.scanField}>
-            <TextInput ref={input} value={code} onChangeText={(t) => { setMsg(undefined); setCode(t); }} onSubmitEditing={read} blurOnSubmit={false}
-              placeholder="Arete o RFID" placeholderTextColor="#9AA39D" autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número de arete o RFID"
+            <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setMsg(undefined); setCode(t); }} onSubmitEditing={read} blurOnSubmit={false}
+              placeholder="Arete o chip" placeholderTextColor="#9AA39D" autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número del arete o del chip"
               style={[{ flex: 1, minWidth: 0, width: 10, minHeight: 52, fontFamily: fonts.extrabold, fontSize: 20, color: colors.text }, noOutline]} />
             <Tap accessibilityRole="button" accessibilityLabel="Elegir por arete" onPress={read} disabled={!code.trim()} style={s.scanGo}>
               <Icon name="check" color={colors.onDark} size={20} width={2.6} />
@@ -398,17 +470,18 @@ function ScanCard({ farmId, pool, onFound }: { farmId: string; pool: Animal[]; o
   );
 }
 
-function Method({ icon, bg, fg, label, sub, soon, on, index }: { icon: IconName; bg: string; fg: string; label: string; sub: string; soon?: boolean; on?: boolean; index: number }) {
+function Method({ icon, bg, fg, label, sub, soon, on, index, onPress }: { icon: IconName; bg: string; fg: string; label: string; sub: string; soon?: boolean; on?: boolean; index: number; onPress?: () => void }) {
   return (
     <Rise index={index}>
-      <View accessibilityLabel={`${label}${soon ? ", pronto" : ""}`} style={[s.method, on && s.methodOn, soon && { opacity: 0.72 }]}>
+      <Tap accessibilityRole={onPress ? "radio" : undefined} accessibilityState={{ selected: !!on }} disabled={!onPress} onPress={onPress}
+        accessibilityLabel={`${label}${soon ? ", pronto" : ""}`} style={[s.method, on && s.methodOn, soon && { opacity: 0.72 }]}>
         <View style={[s.methodIc, { backgroundColor: bg }]}><Icon name={icon} color={fg} size={24} /></View>
         <View style={{ flex: 1, gap: 2 }}>
           <Txt w="extrabold" size={17}>{label}</Txt>
           <Txt size={13} color={colors.textMuted}>{sub}</Txt>
         </View>
         {soon ? <Tag label="PRONTO" bg={colors.sand} fg={colors.textMuted} /> : on ? <Icon name="check" color={colors.selva} size={22} width={2.6} /> : null}
-      </View>
+      </Tap>
     </Rise>
   );
 }
@@ -431,7 +504,7 @@ function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: s
         </Svg>
       </View>
       <View style={s.bigKg}>
-        <TextInput value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor="#9AA39D"
+        <TextInput maxFontSizeMultiplier={1.2} value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor="#9AA39D"
           accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`} style={[{ flex: 1, minWidth: 0, fontFamily: fonts.extrabold, fontSize: 22, color: colors.text, minHeight: 54 }, noOutline]} />
         <Txt w="bold" size={15} color={colors.textMuted}>kg</Txt>
       </View>
@@ -502,6 +575,10 @@ function AnimalPick({ a, on, sub, onPress }: { a: Animal; on: boolean; sub: stri
 const kg = (v?: string) => Number((v ?? "").replace(",", ".")) || 0;
 
 const s = StyleSheet.create({
+  photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 20, backgroundColor: colors.card },
+  photo: { width: 88, height: 66, borderRadius: 14, backgroundColor: colors.sand },
+  photoLink: { minHeight: 36, justifyContent: "center", alignSelf: "flex-start" },
+  photoBtn: { flex: 1, minHeight: 48, borderRadius: 24, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   steps: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 8, marginBottom: 4 },
   stepLine: { position: "absolute", left: 50, right: 50, top: 20, borderTopWidth: 2, borderStyle: "dashed", borderColor: "rgba(174,213,129,0.6)" },
   nodeHalo: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", marginTop: -5, marginBottom: -5 },

@@ -67,7 +67,7 @@ export function FField({ label, hint, ...props }: TextInputProps & { label: stri
   return (
     <View style={{ gap: 6 }}>
       <Txt w="semibold" size={13} color={colors.textMuted}>{label}</Txt>
-      <TextInput placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
+      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
         onFocus={(e) => { setFocus(true); props.onFocus?.(e); }} onBlur={(e) => { setFocus(false); props.onBlur?.(e); }}
         style={[s.input, focus && { borderColor: colors.selva, borderWidth: 2, paddingHorizontal: 19 }, props.style]} />
       {hint ? <Txt size={12} color={colors.textMuted}>{hint}</Txt> : null}

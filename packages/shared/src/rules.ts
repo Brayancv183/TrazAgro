@@ -183,3 +183,15 @@ export function money(amount: number): string {
   const sign = amount < 0 ? "−" : "";
   return `${sign}$${Math.round(Math.abs(amount)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
 }
+
+/**
+ * Weight estimated with a measuring tape, for farms without a scale.
+ * - With heart girth only (perímetro torácico, cm): kg ≈ 0,0000851 × PT³, a girth-only fit for adult cattle.
+ * - With body length too (cm, point of shoulder to pin bone): Schaeffer, kg = PT² × largo / 10.838.
+ * It is an estimate (±10 %); outside 60-260 cm of girth it returns undefined.
+ */
+export function weightFromTape(girthCm: number, lengthCm?: number): number | undefined {
+  if (!(girthCm >= 60 && girthCm <= 260)) return undefined;
+  const kg = lengthCm && lengthCm >= 50 && lengthCm <= 250 ? (girthCm * girthCm * lengthCm) / 10838 : 0.0000851 * girthCm ** 3;
+  return Math.round(kg);
+}

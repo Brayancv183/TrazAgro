@@ -19,8 +19,19 @@ export async function farmRoles(db: Db, userId: string): Promise<Map<string, Rol
   return new Map(rows.map((r) => [r.farm_id, r.role]));
 }
 
-/** Applies one change. Returns a rejection reason, or undefined when stored or already present. */
-async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncChange, origin: string | null): Promise<string | undefined> {
+/** Same content apart from the save time (the same edit sent twice is not a conflict). */
+function sameContent(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const strip = (p: Record<string, unknown>) => JSON.stringify(Object.keys(p).filter((k) => k !== "updatedAt" && p[k] !== undefined && p[k] !== null).sort().map((k) => [k, p[k]]));
+  return strip(a) === strip(b);
+}
+
+type Applied = string | undefined | { conflict: Record<string, unknown> };
+
+/**
+ * Applies one change. Returns a rejection reason, undefined when stored or already present, or the server's copy when
+ * someone else had already saved a newer, different version (the newer one wins and the phone shows what happened).
+ */
+async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncChange, origin: string | null): Promise<Applied> {
   if (c.payload.id !== c.id) return "El id no coincide con el registro";
   const farmId = c.table === "farms" ? c.id : String(c.payload.farmId ?? "");
   if (!farmId) return "Falta farmId";
@@ -39,7 +50,8 @@ async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncCha
   if (!canWrite(role, c.table)) return `Tu rol (${ROLE_LABEL[role]}) no permite este cambio`;
   if (existing && existing.farm_id !== farmId) return "El registro pertenece a otra finca";
 
-  if (existing && (APPEND_ONLY.has(c.table) || !isNewer(c.payload, existing.payload))) return undefined;
+  if (existing && APPEND_ONLY.has(c.table)) return undefined;
+  if (existing && !isNewer(c.payload, existing.payload)) return sameContent(c.payload, existing.payload) ? undefined : { conflict: existing.payload };
   await db.query(
     `INSERT INTO records (table_name, id, farm_id, payload, origin) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (table_name, id) DO UPDATE SET payload = EXCLUDED.payload, origin = EXCLUDED.origin, seq = nextval('change_seq'), received_at = now()`,
@@ -65,9 +77,12 @@ export function syncRoutes(app: FastifyInstance, db: Db) {
       // Farms first so their lots, animals and events in the same batch are allowed.
       const ordered = [...body.data.changes].sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table));
       for (const c of ordered) {
-        const reason = await apply(t, userId, mine, c as SyncChange, deviceOf(req.headers));
-        if (reason) res.rejected.push({ id: c.id, reason });
-        else res.accepted.push(c.id);
+        const out = await apply(t, userId, mine, c as SyncChange, deviceOf(req.headers));
+        if (typeof out === "string") res.rejected.push({ id: c.id, reason: out });
+        else {
+          res.accepted.push(c.id);
+          if (out) (res.conflicts ??= []).push({ table: c.table, id: c.id, server: out.conflict, mine: c.payload });
+        }
       }
     });
     return res;

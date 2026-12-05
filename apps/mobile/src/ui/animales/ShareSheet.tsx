@@ -1,109 +1,196 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { colors } from "@trazagro/shared";
+import { shareText } from "../../lib/share";
 import { Icon } from "../Icon";
-import { Sheet, Txt } from "../kit";
+import { Button, Field, Sheet, Txt } from "../kit";
 import { Tap } from "../motion";
 import { FlexTap, SegTabs } from "./parts";
 
 export type SharePart = "id" | "salud" | "peso" | "repro";
 const PARTS: [SharePart, string][] = [["id", "Identificación, raza y edad"], ["salud", "Vacunas y tratamientos"], ["peso", "Pesajes"], ["repro", "Partos y familia"]];
 
-type Mode = "app" | "texto";
+type Mode = "ficha" | "app";
 
 /**
- * "Compartir a Miel #00123" (SheetCompartir.dc). Sending the animal to another TrazAgro user needs the
- * server side that doesn't exist yet, so that tab says so honestly and offers the move between own farms.
+ * "Compartir a Miel #00123". PDF: the whole ficha (with the chosen parts) as a PDF to send or save.
+ * Enlace: a read-only page on the server with the same ficha, valid 30 days (needs an account and the farm synced).
+ * A un usuario TrazAgro: the buyer's phone (and price); the buyer accepts it with its whole history and here it stays as sold.
  */
-export function ShareSheet({ open, onClose, title, onShare, onMoveFarm }: {
+export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, onTransfer }: {
   open: boolean; onClose: () => void; title: string;
-  onShare: (parts: Set<SharePart>) => Promise<"shared" | "downloaded" | "cancelled">;
+  onPdf: (parts: Set<SharePart>) => Promise<"shared" | "downloaded" | "cancelled">;
+  /** Returns the link, or throws an Error whose message is shown to the person. */
+  onLink: () => Promise<{ url: string; expiresAt: string }>;
   onMoveFarm?: () => void;
+  /** Offers the animal to the buyer. Throws an Error whose message is shown. Missing when the person can't sell it. */
+  onTransfer?: (phone: string, price?: number) => Promise<void>;
 }) {
-  const [mode, setMode] = useState<Mode>("texto");
+  const [buyer, setBuyer] = useState("");
+  const [price, setPrice] = useState("");
+  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [mode, setMode] = useState<Mode>("ficha");
   const [inc, setInc] = useState<Set<SharePart>>(new Set(["id", "salud", "peso", "repro"]));
-  const [done, setDone] = useState<"shared" | "downloaded">();
-  // A new opening starts on the form again (reset during render when `open` turns true).
+  const [busy, setBusy] = useState<"pdf" | "link">();
+  const [link, setLink] = useState<{ url: string; expiresAt: string; copied: boolean }>();
+  const [error, setError] = useState<string>();
+  const [pdfDone, setPdfDone] = useState<"shared" | "downloaded">();
+  // A new opening starts clean (reset during render when `open` turns true).
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setDone(undefined);
+    if (open) { setLink(undefined); setError(undefined); setPdfDone(undefined); setBusy(undefined); setSent(false); setBuyer(""); setPrice(""); }
   }
   const toggle = (k: SharePart) => { const n = new Set(inc); if (n.has(k)) n.delete(k); else n.add(k); setInc(n); };
 
+  async function pdf() {
+    setError(undefined);
+    setBusy("pdf");
+    try {
+      const r = await onPdf(inc);
+      if (r !== "cancelled") setPdfDone(r);
+    } catch {
+      setError("No se pudo crear el PDF. Intenta de nuevo.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function copyLink() {
+    setError(undefined);
+    setBusy("link");
+    try {
+      const l = link ?? (await onLink());
+      await Clipboard.setStringAsync(l.url);
+      setLink({ ...l, copied: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo crear el enlace.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function transfer() {
+    if (!onTransfer) return;
+    setError(undefined);
+    setSending(true);
+    try {
+      const n = Number(price.replace(/\D/g, ""));
+      await onTransfer(buyer, n > 0 ? n : undefined);
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const until = link ? new Date(link.expiresAt).toLocaleDateString("es-CO", { day: "numeric", month: "short" }) : "";
+
   return (
-    <Sheet open={open} onClose={onClose} title={done ? "Ficha enviada" : title}>
-      {done ? (
-        <View style={{ alignItems: "center", gap: 10, paddingVertical: 6 }}>
-          <View style={s.doneIcon}><Icon name="check" color={colors.selva} size={36} width={3} /></View>
-          <Txt w="extrabold" size={22}>{done === "shared" ? "Ficha compartida" : "Ficha descargada"}</Txt>
-          <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 21 }}>
-            {done === "shared" ? "Le llega como mensaje con lo que elegiste." : "Quedó en tus descargas. La puedes enviar por WhatsApp o correo."}
-          </Txt>
-          <View style={{ alignSelf: "stretch", marginTop: 6 }}>
-            <Tap accessibilityRole="button" accessibilityLabel="Listo" onPress={onClose} style={[s.btn, { backgroundColor: colors.selva }]}>
-              <Txt w="bold" size={16} color={colors.onDark}>Listo</Txt>
-            </Tap>
-          </View>
-        </View>
-      ) : (
-        <View style={{ gap: 12 }}>
-          <SegTabs<Mode> bg={colors.tint} value={mode} onChange={setMode} tabs={[{ id: "app", label: "A un usuario TrazAgro" }, { id: "texto", label: "Mensaje o archivo" }]} />
-          {mode === "app" ? (
-            <View style={{ gap: 12 }}>
-              <View style={s.soon}>
-                <View style={s.soonIcon}><Icon name="users" color={colors.selva} size={22} /></View>
+    <Sheet open={open} onClose={onClose} title={title}>
+      <View style={{ gap: 12 }}>
+        <SegTabs<Mode> bg={colors.tint} value={mode} onChange={setMode} tabs={[{ id: "ficha", label: "PDF o enlace" }, { id: "app", label: "A un usuario TrazAgro" }]} />
+        {mode === "app" ? (
+          <View style={{ gap: 12 }}>
+            <View style={s.soon}>
+              <View style={s.soonIcon}><Icon name="users" color={colors.selva} size={22} /></View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Txt w="extrabold" size={15}>Pasar el animal al comprador</Txt>
+                <Txt size={13} color={colors.textMuted} style={{ lineHeight: 18 }}>
+                  Si el comprador usa TrazAgro, le llega el animal con todo su historial (vacunas, pesajes, partos) y lo acepta en su finca. Cuando lo acepte, en la tuya queda como vendido.
+                </Txt>
+              </View>
+            </View>
+            {sent ? (
+              <View style={s.ok}>
+                <Icon name="check" color={colors.selva} size={18} />
+                <Txt w="bold" size={13} style={{ flex: 1 }}>Enviado. Cuando el comprador abra TrazAgro con ese celular, le aparece para aceptarlo.</Txt>
+              </View>
+            ) : onTransfer ? (
+              <View style={{ gap: 10 }}>
+                <Field label="Celular del comprador" placeholder="300 123 4567" keyboardType="phone-pad" value={buyer} onChangeText={setBuyer} maxLength={16} />
+                <Field label="Precio de venta (opcional)" placeholder="$ 0" keyboardType="number-pad" value={price} onChangeText={(t) => setPrice(t.replace(/\D/g, ""))} maxLength={10} />
+                <Button label={sending ? "Enviando…" : "Pasar al comprador"} icon="users" disabled={sending || buyer.replace(/\D/g, "").length < 10} onPress={transfer} />
+              </View>
+            ) : (
+              <Txt size={13} color={colors.textMuted}>Tu rol no permite vender animales de esta finca.</Txt>
+            )}
+            {error ? (
+              <View style={s.err}><Icon name="alert" color={colors.danger} size={18} /><Txt w="semibold" size={13} color={colors.danger} style={{ flex: 1 }}>{error}</Txt></View>
+            ) : null}
+            {onMoveFarm ? (
+              <Tap accessibilityRole="button" accessibilityLabel="Pasar a otra de mis fincas" onPress={onMoveFarm} style={s.move}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Txt w="extrabold" size={15}>Pronto</Txt>
-                  <Txt size={13} color={colors.textMuted} style={{ lineHeight: 18 }}>Podrás pasarle el animal a otra persona que use TrazAgro, con toda su trazabilidad. Mientras tanto, envíale la ficha como mensaje.</Txt>
+                  <Txt w="bold" size={15}>¿Pasa a otra de tus fincas?</Txt>
+                  <Txt size={12} color={colors.textMuted}>Se mueve con todo su historial</Txt>
                 </View>
-              </View>
-              {onMoveFarm ? (
-                <Tap accessibilityRole="button" accessibilityLabel="Pasar a otra de mis fincas" onPress={onMoveFarm} style={s.move}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Txt w="bold" size={15}>¿Pasa a otra de tus fincas?</Txt>
-                    <Txt size={12} color={colors.textMuted}>Se mueve con todo su historial</Txt>
-                  </View>
-                  <Txt w="bold" size={14} color={colors.selva}>Pasar ›</Txt>
-                </Tap>
-              ) : null}
+                <Txt w="bold" size={14} color={colors.selva}>Pasar ›</Txt>
+              </Tap>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ gap: 10 }}>
+            <View accessibilityLabel="Qué incluir en el PDF" style={s.parts}>
+              {PARTS.map(([k, label], i) => {
+                const on = inc.has(k);
+                return (
+                  <Tap key={k} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => toggle(k)}
+                    style={[s.part, i < PARTS.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EAE6DC" }]}>
+                    <Txt w="semibold" size={14} style={{ flex: 1 }}>{label}</Txt>
+                    <View style={[s.box, on && { backgroundColor: colors.selva, borderWidth: 0 }]}>{on ? <Icon name="check" color={colors.onDark} size={14} width={3} /> : null}</View>
+                  </Tap>
+                );
+              })}
             </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              <View accessibilityLabel="Qué incluir" style={s.parts}>
-                {PARTS.map(([k, label], i) => {
-                  const on = inc.has(k);
-                  return (
-                    <Tap key={k} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => toggle(k)}
-                      style={[s.part, i < PARTS.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EAE6DC" }]}>
-                      <Txt w="semibold" size={14} style={{ flex: 1 }}>{label}</Txt>
-                      <View style={[s.box, on && { backgroundColor: colors.selva, borderWidth: 0 }]}>{on ? <Icon name="check" color={colors.onDark} size={14} width={3} /> : null}</View>
-                    </Tap>
-                  );
-                })}
-              </View>
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                <FlexTap accessibilityRole="button" accessibilityLabel="Enviar ficha" disabled={!inc.size} style={[s.btn, { backgroundColor: colors.selva }]}
-                  onPress={async () => { const r = await onShare(inc).catch(() => "cancelled" as const); if (r !== "cancelled") setDone(r); }}>
-                  <Txt w="bold" size={15} color={colors.onDark}>Enviar ficha</Txt>
-                </FlexTap>
-              </View>
-              <Txt size={12} color={colors.textMuted}>Sale como texto por WhatsApp, correo o la app que elijas. En un computador se descarga como archivo.</Txt>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <FlexTap accessibilityRole="button" accessibilityLabel="Descargar PDF" disabled={!inc.size || !!busy} onPress={pdf} style={[s.btn, { backgroundColor: colors.selva }]}>
+                <Icon name="report" color={colors.lima} size={18} />
+                <Txt w="bold" size={15} color={colors.onDark}>{busy === "pdf" ? "Creando…" : "Descargar PDF"}</Txt>
+              </FlexTap>
+              <FlexTap accessibilityRole="button" accessibilityLabel="Copiar enlace" disabled={!!busy} onPress={copyLink} style={[s.btn, { backgroundColor: colors.limaSoft }]}>
+                <Icon name={link?.copied ? "check" : "share"} color={colors.selva} size={18} />
+                <Txt w="bold" size={15} color={colors.selva}>{busy === "link" ? "Creando…" : link?.copied ? "Copiado" : "Copiar enlace"}</Txt>
+              </FlexTap>
             </View>
-          )}
-        </View>
-      )}
+            {pdfDone ? (
+              <View style={s.ok}><Icon name="check" color={colors.selva} size={18} /><Txt size={13} color={colors.selva} style={{ flex: 1 }}>
+                {pdfDone === "shared" ? "PDF listo. Envíalo por WhatsApp, correo o guárdalo." : "Se abrió la impresión: elige “Guardar como PDF”."}
+              </Txt></View>
+            ) : null}
+            {link ? (
+              <View style={s.linkBox}>
+                <Txt size={13} color={colors.textMuted}>{`Enlace de solo lectura, válido hasta el ${until}:`}</Txt>
+                <Txt w="bold" size={13} numberOfLines={2}>{link.url}</Txt>
+                {Platform.OS !== "web" ? (
+                  <Tap accessibilityRole="button" accessibilityLabel="Enviar enlace" onPress={() => shareText(title, link.url).catch(() => {})} style={{ minHeight: 40, justifyContent: "center", alignSelf: "flex-start" }}>
+                    <Txt w="bold" size={14} color={colors.link}>Enviar enlace ›</Txt>
+                  </Tap>
+                ) : null}
+              </View>
+            ) : null}
+            {error ? <View style={s.err}><Icon name="alert" color={colors.danger} size={18} /><Txt size={13} color={colors.danger} style={{ flex: 1 }}>{error}</Txt></View> : null}
+            <Txt size={12} color={colors.textMuted}>
+              El PDF lleva la ficha completa con lo que marques. El enlace abre la misma ficha en cualquier celular o computador, sin instalar nada.
+            </Txt>
+          </View>
+        )}
+      </View>
     </Sheet>
   );
 }
 
 const s = StyleSheet.create({
-  doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  btn: { height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
-  soon: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.tint },
+  btn: { height: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 10 },
+  soon: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.tint },
   soonIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   move: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, borderWidth: 2, borderColor: colors.line },
   parts: { backgroundColor: colors.crema, borderRadius: 20, paddingVertical: 2, paddingHorizontal: 14 },
   part: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  ok: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.limaSoft },
+  err: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.dangerSoft },
+  linkBox: { gap: 4, padding: 12, borderRadius: 16, backgroundColor: colors.crema },
 });

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pendón TrazAgro · Opción 3 — Campo</title>
+<!-- Roll-up 80 × 200 cm, diseñado a 1 px = 1 mm (800 × 2000). Exportar: node docs/feria/generar.mjs pendon=3 -->
+<link rel="stylesheet" href="feria.css">
+<style>
+  @page { size: 800mm 2000mm; margin: 0; }
+  @media print { body { zoom: 3.7795; } }
+  .p { position: relative; width: 800px; height: 2000px; overflow: hidden; background: var(--selva); }
+  .cielo { position: absolute; inset: 0 0 auto 0; height: 1300px; background: linear-gradient(180deg, #FBF6E9 0%, #F5F1E3 45%, #E6F1D6 100%); }
+  .sol { position: absolute; left: 590px; top: 34px; width: 180px; height: 180px; border-radius: 50%;
+    background: radial-gradient(circle, #FFE082 0 58%, rgba(255,224,130,.35) 59% 72%, rgba(255,224,130,0) 73%); }
+
+  .arriba { position: absolute; left: 56px; right: 56px; top: 60px; }
+  .arriba .logo { font-size: 64px; }
+  .lema { margin-top: 10px; font-weight: 600; font-size: 14.5px; letter-spacing: 5.4px; color: var(--selva); }
+  h1 { margin-top: 70px; font-weight: 800; font-size: 118px; line-height: .93; letter-spacing: -4px; color: var(--tierra); }
+  h1 span { color: var(--selva); display: block; }
+  .bajada { margin-top: 24px; width: 600px; font-weight: 500; font-size: 30px; line-height: 1.28; color: var(--texto-suave); }
+  .bajada b { color: var(--texto); }
+
+  .colinas { position: absolute; left: 0; width: 800px; }
+  .escena { position: absolute; inset: 0 0 auto 0; height: 1250px; overflow: hidden; }
+  .arete-volando { position: absolute; filter: drop-shadow(0 10px 14px rgba(0,0,0,.25)); }
+  .arete-volando::before { content: ""; position: absolute; left: 50%; top: -60px; width: 2px; height: 64px; background: rgba(78,52,46,.35); }
+
+  .pasos { position: absolute; left: 56px; right: 56px; top: 1296px; }
+  .pasos .kicker { font-weight: 700; font-size: 17px; letter-spacing: 5px; color: var(--lima); }
+  .pasos h2 { margin-top: 6px; font-weight: 800; font-size: 54px; letter-spacing: -1.6px; color: #fff; line-height: 1; }
+  .paso { display: flex; align-items: center; gap: 20px; margin-top: 22px; }
+  .paso .n { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--lima); color: var(--selva); font-weight: 800; font-size: 32px; display: flex; align-items: center; justify-content: center; }
+  .paso h3 { font-weight: 800; font-size: 30px; color: #fff; line-height: 1.05; letter-spacing: -.5px; }
+  .paso p { margin-top: 3px; font-weight: 500; font-size: 19px; color: var(--sobre-oscuro); }
+
+  .piloto { position: absolute; left: 36px; right: 36px; top: 1660px; height: 236px; background: var(--tierra); border-radius: 38px; display: flex; align-items: center; gap: 28px; padding: 22px; box-shadow: 0 20px 44px rgba(0,0,0,.3); }
+  .piloto .qr { width: 192px; height: 192px; flex: none; background: #fff; border-radius: 22px; padding: 12px; }
+  .piloto .chip { background: var(--lima); color: var(--selva); font-size: 17px; padding: 6px 15px; }
+  .piloto h2 { margin-top: 10px; font-weight: 800; font-size: 45px; line-height: 1; letter-spacing: -1.2px; color: #fff; }
+  .piloto p { margin-top: 6px; font-weight: 500; font-size: 20px; color: var(--tierra-soft); }
+  .piloto .wa { margin-top: 12px; font-size: 39px; color: #fff; }
+  .pie { position: absolute; left: 0; right: 0; bottom: 42px; text-align: center; font-weight: 600; font-size: 19px; color: var(--sobre-oscuro); }
+  .pie b { color: #fff; }
+</style>
+</head>
+<body>
+<div class="p">
+  <div class="cielo"></div>
+  <div class="sol"></div>
+
+  <!-- montañas del fondo -->
+  <svg class="colinas" style="top: 700px; height: 560px" viewBox="0 0 800 420" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 210 L 120 120 L 200 170 L 330 60 L 440 150 L 520 110 L 640 190 L 720 130 L 800 170 L 800 420 L 0 420 Z" fill="#C9DDB7"/>
+    <path d="M0 280 C 140 200, 260 220, 380 260 S 640 200, 800 240 L 800 420 L 0 420 Z" fill="#AED581"/>
+    <path d="M0 340 C 160 280, 320 300, 470 330 S 700 300, 800 310 L 800 420 L 0 420 Z" fill="#7CB342"/>
+  </svg>
+
+  <section class="arriba">
+    <div class="logo"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+    <div class="lema">TRAZABILIDAD GANADERA INTELIGENTE</div>
+    <h1>Del potrero<span>al celular.</span></h1>
+    <p class="bajada">Vacunas, pesajes, partos y leche de cada animal, <b>aunque no haya señal.</b></p>
+  </section>
+
+  <div class="arete-volando" style="left: 44px; top: 700px; width: 78px; transform: rotate(-12deg)"><span class="arete" data-n="098" data-c="#2E7D32" style="width: 78px"></span></div>
+  <div class="arete-volando" style="left: 680px; top: 610px; width: 70px; transform: rotate(10deg)"><span class="arete" data-n="125" data-c="#FBC02D" data-t="#4A3500" style="width: 70px"></span></div>
+
+  <div class="escena">
+    <div class="cel" style="--w: 250px; left: 146px; top: 740px; transform: rotate(-6deg)"><div class="pantalla"><img src="img/app-animales.png" alt=""></div></div>
+    <div class="cel" style="--w: 250px; left: 408px; top: 790px; transform: rotate(6deg)"><div class="pantalla"><img src="img/app-escanear.png" alt=""></div></div>
+  </div>
+
+  <div class="flota" style="left: 476px; top: 742px; font-size: 18px">
+    <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="escanear"></i></span>
+    <span><b>Arete leído ✓</b><small>Rosa #098 · Holstein</small></span>
+  </div>
+
+  <!-- colina del frente: tapa la base de los celulares -->
+  <svg class="colinas" style="top: 1110px; height: 220px" viewBox="0 0 800 220" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 C 150 10, 330 20, 470 60 S 700 70, 800 30 L 800 220 L 0 220 Z" fill="#2E7D32"/>
+    <path d="M0 120 C 180 70, 360 80, 520 112 S 720 110, 800 90 L 800 220 L 0 220 Z" fill="#1B5E20"/>
+  </svg>
+
+  <section class="pasos">
+    <div class="kicker">ASÍ DE FÁCIL</div>
+    <h2>3 pasos y listo</h2>
+    <div class="paso"><div class="n">1</div><div><h3>Ponle arete a cada animal</h3><p>Visual o RFID: su ficha queda en el celular.</p></div></div>
+    <div class="paso"><div class="n">2</div><div><h3>Registra en el potrero</h3><p>Vacunas, pesajes y partos, sin internet.</p></div></div>
+    <div class="paso"><div class="n">3</div><div><h3>Decide con datos</h3><p>Alertas, días de retiro, ICA y costos.</p></div></div>
+  </section>
+
+  <section class="piloto">
+    <div class="qr"><img src="img/qr.svg" alt="QR de WhatsApp"></div>
+    <div>
+      <span class="chip">PILOTO GRATIS</span>
+      <h2>Inscribe tu finca</h2>
+      <p>Escanea el código o escríbenos</p>
+      <div class="wa"><svg class="logo-wa"></svg><span class="num-wa">324 827 6377</span></div>
+    </div>
+  </section>
+  <p class="pie">Hecho en el <b>Huila</b> para pequeños y medianos ganaderos</p>
+</div>
+<script src="iconos.js"></script>
+</body>
+</html>

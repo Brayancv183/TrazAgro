@@ -12,7 +12,7 @@ const GROUPS = (lots: Lot[]) => [
   { id: "sexo", title: "Sexo", chips: [["h", "Hembras"], ["m", "Machos"]] },
   ...(lots.length ? [{ id: "lote", title: "Lote", chips: lots.map((l) => [`lot:${l.id}`, shortLot(l)!]) }] : []),
   { id: "estado", title: "Estado", chips: [["pre", "Preñadas"], ["esp", "Días de espera"], ["vac", "Vacuna pendiente"], ["pes", "Pesaje pendiente"]] },
-  { id: "id", title: "Identificación", chips: [["rfid", "Arete RFID"], ["norfid", "Sin RFID"], ["sin", "Sin arete"]] },
+  { id: "id", title: "Identificación", chips: [["rfid", "Con chip"], ["norfid", "Sin chip"], ["sin", "Sin arete"]] },
 ] as { id: string; title: string; chips: [string, string][] }[];
 
 function test(r: HerdRow, k: FilterKey): boolean {

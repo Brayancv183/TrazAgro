@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { animalLabel, colors, plural, shadow, todayDay, type Animal, type Lot } from "@trazagro/shared";
-import { daysInLot } from "../db/finca";
+import { animalLabel, colors, lotRotation, plural, shadow, todayDay, type Animal, type Lot } from "@trazagro/shared";
 import { listAnimals, listFarmEvents, listLots, moveAnimals, saveLot } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -39,8 +38,8 @@ export default function LotesScreen() {
   const loose = animals.filter((a) => !a.lotId);
   const lotName = (a: Animal) => lots.find((l) => l.id === a.lotId)?.name.split(" · ")[0] ?? "Sin lote";
 
-  async function saveEditing(name: string, purpose: string) {
-    await saveLot(db, { id: editing?.id, farmId, name, purpose });
+  async function saveEditing(name: string, purpose: string, maxDays?: number, restDays?: number) {
+    await saveLot(db, { id: editing?.id, farmId, name, purpose, maxDays, restDays });
     setEditing(undefined);
     reload();
   }
@@ -56,7 +55,7 @@ export default function LotesScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <GreenHeader back waveHeight={40} title="Lotes y potreros"
           kicker={data ? `${plural(lots.length, "lote", "lotes")} · ${plural(animals.length, "animal", "animales")}`.toUpperCase() : "CARGANDO…"}
@@ -68,9 +67,10 @@ export default function LotesScreen() {
 
           {lots.map((l, i) => {
             const inLot = animals.filter((a) => a.lotId === l.id);
-            const days = daysInLot(l.name, inLot, data?.events ?? [], today);
+            const rot = lotRotation(l, animals, data?.events ?? [], today);
             const females = inLot.filter((a) => a.sex === "hembra").length;
-            const rest = !inLot.length;
+            const rest = rot.state === "descanso";
+            const pct = rot.limit && rot.days !== undefined ? Math.min(100, (rot.days / rot.limit) * 100) : 0;
             return (
               <Rise key={l.id} index={i + 1}>
                 <View style={s.card}>
@@ -85,8 +85,26 @@ export default function LotesScreen() {
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     <StatBox value={inLot.length} label={inLot.length === 1 ? "animal" : "animales"} />
                     <StatBox value={females} label={females === 1 ? "hembra" : "hembras"} />
-                    <StatBox value={days ?? "—"} label="días en el lote" />
+                    <StatBox value={rot.days ?? "—"} label={rest ? "días en descanso" : "días con ganado"} />
                   </View>
+                  {rot.limit && rot.days === undefined ? (
+                    <Txt size={13} color={colors.textMuted}>{`Aviso a los ${rot.limit} días ${rest ? "de descanso" : "con ganado"}. La cuenta empieza cuando muevas ganado ${rest ? "fuera de" : "a"} este lote.`}</Txt>
+                  ) : rot.limit ? (
+                    <View style={{ gap: 6 }} accessibilityLabel={`${rest ? "Descansando" : "Ocupado"} ${rot.days ?? 0} de ${rot.limit} días${rot.due ? ". Ya se cumplió" : ""}`}>
+                      <View style={s.rotHead}>
+                        <Txt w="bold" size={13} color={rot.due ? (rest ? colors.selva : colors.warn) : colors.textMuted}>
+                          {rot.due ? (rest ? "Listo para volver a usarse" : "Toca rotar el ganado") : `${rest ? "Descansando" : "Ocupado"} ${rot.days ?? 0} de ${rot.limit} días`}
+                        </Txt>
+                        {!rot.due && rot.days !== undefined ? <Txt size={12} color={colors.textMuted}>{`faltan ${rot.limit - rot.days}`}</Txt> : null}
+                      </View>
+                      <View style={s.track}><View style={[s.fill, { width: `${pct}%`, backgroundColor: rot.due ? (rest ? colors.link : colors.warn) : rest ? colors.tierra : colors.pasto }]} /></View>
+                    </View>
+                  ) : can("lots") ? (
+                    <Tap accessibilityRole="button" accessibilityLabel={`Activar aviso de rotación para ${l.name}`} onPress={() => setEditing(l)} style={s.rotSet}>
+                      <Icon name="bell" color={colors.link} size={16} />
+                      <Txt w="bold" size={13} color={colors.link}>Avisarme cuándo rotar</Txt>
+                    </Tap>
+                  ) : null}
                   <View style={s.actions}>
                     <View style={{ flex: 1 }}>
                       <Tap accessibilityRole="button" accessibilityLabel={`Ver animales de ${l.name}`} onPress={() => setViewing(l)} style={[s.action, { backgroundColor: colors.sand }]}>
@@ -163,14 +181,27 @@ export default function LotesScreen() {
   );
 }
 
-function LotForm({ lot, onSave }: { lot: Partial<Lot>; onSave: (name: string, purpose: string) => void }) {
+function LotForm({ lot, onSave }: { lot: Partial<Lot>; onSave: (name: string, purpose: string, maxDays?: number, restDays?: number) => void }) {
   const [name, setName] = useState(lot.name ?? "");
   const [purpose, setPurpose] = useState(lot.purpose ?? "");
+  const [maxDays, setMaxDays] = useState(lot.maxDays ? String(lot.maxDays) : "");
+  const [restDays, setRestDays] = useState(lot.restDays ? String(lot.restDays) : "");
+  const days = (t: string) => Math.min(365, Number(t) || 0) || undefined;
   return (
     <View style={{ gap: 12 }}>
       <FField label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Lote 2 · Levante" autoCapitalize="sentences" />
       <FField label="Potrero o uso (opcional)" value={purpose} onChangeText={setPurpose} placeholder="Ej: Potrero Alto, ordeño, ceba" />
-      <Button label="Guardar" disabled={!name.trim()} onPress={() => onSave(name.trim(), purpose.trim())} />
+      <Txt w="extrabold" size={15} style={{ marginTop: 4 }}>Rotación (opcional)</Txt>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <FField label="Avisar a los … días con ganado" value={maxDays} onChangeText={(t) => setMaxDays(t.replace(/\D/g, "").slice(0, 3))} keyboardType="number-pad" placeholder="Ej: 5" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <FField label="Días de descanso del potrero" value={restDays} onChangeText={(t) => setRestDays(t.replace(/\D/g, "").slice(0, 3))} keyboardType="number-pad" placeholder="Ej: 30" />
+        </View>
+      </View>
+      <Txt size={12} color={colors.textMuted}>Te avisamos en Alertas e Inicio cuando toque sacar el ganado y cuando el potrero ya haya descansado. Déjalos vacíos si no quieres aviso.</Txt>
+      <Button label="Guardar" disabled={!name.trim()} onPress={() => onSave(name.trim(), purpose.trim(), days(maxDays), days(restDays))} />
     </View>
   );
 }
@@ -183,6 +214,10 @@ const s = StyleSheet.create({
   actions: { flexDirection: "row", gap: 8 },
   action: { height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   edit: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
+  rotHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  track: { height: 8, borderRadius: 4, backgroundColor: colors.sand, overflow: "hidden" },
+  fill: { height: 8, borderRadius: 4 },
+  rotSet: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, alignSelf: "flex-start" },
   add: { height: 56, borderRadius: 28, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9C2B3", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.line },
   rowOn: { borderColor: colors.selva },

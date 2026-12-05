@@ -1,8 +1,14 @@
 import { useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, fonts } from "@trazagro/shared";
+import { useSQLiteContext } from "expo-sqlite";
+import { colors, fonts, todayDay } from "@trazagro/shared";
+import { getPref, setPref } from "../db/repo";
+import { effectivePlan, getPlanState } from "../lib/plan";
+import { useDbQuery } from "../lib/useDb";
+import { CercaPanel, ConsultaPanel } from "../ui/vet/Panels";
+import { Segmented } from "../ui/finca/parts";
 import { api, ApiError } from "../lib/api";
 import { loadSession } from "../lib/session";
 import { Icon } from "../ui/Icon";
@@ -18,7 +24,10 @@ const SUGGESTIONS = [
   "¿Qué hago si un parto no avanza?",
 ];
 
-/** Chat with the VetConecta assistant (VetConecta.dc + AsistenteIA.dc). It orients; urgent cases always go to a veterinarian. */
+/**
+ * VetConecta, three services: the AI agro assistant (questions per month by plan), a remote consult with the
+ * TrazAgro technician (by plan, never prescribing) and "Veterinarios cerca", the directory of verified vets of the zone.
+ */
 export default function VetConectaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -27,12 +36,21 @@ export default function VetConectaScreen() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; login?: boolean }>();
+  const [tab, setTab] = useState<"ia" | "consulta" | "cerca">("ia");
+  const db = useSQLiteContext();
+  const month = todayDay().slice(0, 7);
+  const { data: quota, reload: reloadQuota } = useDbQuery(async (d) => ({
+    plan: effectivePlan(await getPlanState(d)),
+    used: Number((await getPref(d, `ia:${month}`)) ?? "0"),
+  }), [month]);
+  const left = quota && quota.plan.aiQuota !== null ? Math.max(0, quota.plan.aiQuota - quota.used) : undefined;
 
   async function send(question = text) {
     const q = question.trim();
     if (!q || busy) return;
     const session = await loadSession();
     if (!session) return setError({ text: "Inicia sesión para usar VetConecta.", login: true });
+    if (left === 0) return setError({ text: `Usaste las ${quota!.plan.aiQuota} preguntas de este mes de tu plan ${quota!.plan.name}. Se renuevan el mes que viene, o pasa a un plan con más preguntas.` });
     const next: Msg[] = [...messages, { role: "user", content: q }];
     setMessages(next);
     setText("");
@@ -42,6 +60,8 @@ export default function VetConectaScreen() {
     try {
       const { answer } = await api.vetAsk(session.token, next);
       setMessages([...next, { role: "assistant", content: answer }]);
+      await setPref(db, `ia:${month}`, String((quota?.used ?? 0) + 1));
+      reloadQuota();
     } catch (e) {
       setMessages(messages);
       setText(q);
@@ -55,7 +75,7 @@ export default function VetConectaScreen() {
   const canSend = !!text.trim() && !busy;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior="padding">
       <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
         <CuentaHeader right={<View style={s.beta}><Txt w="extrabold" size={12} color={colors.tierraDeep}>Beta · necesita internet</Txt></View>}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -65,10 +85,22 @@ export default function VetConectaScreen() {
               <Txt w="extrabold" size={26} color={colors.onDark} style={{ letterSpacing: -0.5, lineHeight: 28 }}>VetConecta</Txt>
             </View>
           </View>
-          <Txt size={14} color={colors.onDarkMuted} style={{ lineHeight: 20 }}>Pregunta sobre la salud de tus animales al asistente veterinario.</Txt>
+          <Segmented style={{ marginTop: 6 }} fontSize={12} value={tab} onChange={setTab}
+            options={[{ id: "ia", label: "Asistente IA" }, { id: "consulta", label: "Consulta" }, { id: "cerca", label: "Veterinarios cerca" }]} />
         </CuentaHeader>
 
+        {tab !== "ia" ? (
+          <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+            {tab === "consulta" && quota ? <ConsultaPanel plan={quota.plan} /> : null}
+            {tab === "cerca" ? <CercaPanel /> : null}
+          </View>
+        ) : (
         <View style={{ paddingHorizontal: 16, gap: 10 }} accessibilityLiveRegion="polite">
+          {quota ? (
+            <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>
+              {left === undefined ? `Asistente agropecuario · preguntas ilimitadas en tu plan ${quota.plan.name}` : `Asistente agropecuario · te quedan ${left} de ${quota.plan.aiQuota} preguntas este mes (plan ${quota.plan.name})`}
+            </Txt>
+          ) : null}
           <Rise index={0}>
             <View style={s.alarm}>
               <Txt w="bold" size={13} color={colors.urgentText}>Orienta, no reemplaza al veterinario.</Txt>
@@ -115,8 +147,10 @@ export default function VetConectaScreen() {
             </View>
           ) : null}
         </View>
+        )}
       </ScrollView>
 
+      {tab === "ia" ? (
       <View style={[s.dock, { paddingBottom: 12 + insets.bottom }]}>
         {!messages.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 14 }} keyboardShouldPersistTaps="handled">
@@ -128,7 +162,7 @@ export default function VetConectaScreen() {
           </ScrollView>
         ) : null}
         <View style={s.composer}>
-          <TextInput value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor="#9AA39D" multiline
+          <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor="#9AA39D" multiline
             accessibilityLabel="Tu pregunta" onSubmitEditing={() => send()}
             style={[s.input, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
           <Tap accessibilityRole="button" accessibilityLabel="Enviar" disabled={!canSend} onPress={() => send()} style={s.send}>
@@ -137,6 +171,7 @@ export default function VetConectaScreen() {
         </View>
         <Txt size={11} color={colors.textMuted} style={{ textAlign: "center", paddingHorizontal: 14 }}>No receta dosis: eso lo decide un veterinario. Necesita internet.</Txt>
       </View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -7,6 +7,8 @@ import { animalLabel, categoryOf, colors, monthsBetween, shadow, shortDate, toda
 import { countActive, shortLot } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
 import { createAnimal, DuplicateTagError, listAnimals, listLots } from "../../db/repo";
+import { checkNewAnimal } from "../../lib/plan";
+import { PlanSheet } from "../../ui/PlanSheet";
 import { useFarm, useFarmId } from "../../lib/farm";
 import { RequireWrite } from "../../ui/NoPermission";
 import { useDbQuery } from "../../lib/useDb";
@@ -48,6 +50,7 @@ function NuevoAnimalScreen() {
   const [f, setF] = useState<Form>(() => ({
     ...blank(), motherId, tag: tag && /^\d+$/.test(tag) ? tag : "", rfid: tag && !/^\d+$/.test(tag) ? tag : "",
   }));
+  const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string }>();
   const set = (patch: Partial<Form>) => { setError(undefined); setF((o) => ({ ...o, ...patch })); };
 
   const { data } = useDbQuery(async (d) => ({ animals: await listAnimals(d, farmId), lots: await listLots(d, farmId) }), [farmId]);
@@ -77,6 +80,9 @@ function NuevoAnimalScreen() {
     if (problem) return setError(problem);
     if (step < 3) return setStep(step + 1);
     try {
+      const allowed = await checkNewAnimal(db, farmId);
+      if (!allowed.ok) return setPlanMsg({ kind: "limit", title: allowed.title, text: allowed.text });
+      if (allowed.notice) setPlanMsg({ kind: "gift", ...allowed.notice });
       const animal = await createAnimal(db, {
         farmId, lotId: f.lotId ?? (f.origin === "nacido" ? mother?.lotId : undefined),
         tagVisual: f.noTag ? undefined : f.tag.trim(), rfid: f.noTag ? undefined : f.rfid.trim() || undefined,
@@ -117,7 +123,7 @@ function NuevoAnimalScreen() {
               <Icon name="report" color={colors.warn} size={22} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt w="extrabold" size={15} color={colors.signalText}>{f.origin === "nacido" ? "Recuerda reportar el nacimiento al ICA" : "Recuerda reportar el ingreso al ICA"}</Txt>
-                <Txt size={14} color={colors.signalText}>Quedó en tu lista para SINIGAN</Txt>
+                <Txt size={14} color={colors.signalText}>Quedó en tu lista de reporte al ICA</Txt>
               </View>
               <Txt w="bold" size={14} color={colors.signalText}>Ver ›</Txt>
             </Tap></View>
@@ -131,12 +137,13 @@ function NuevoAnimalScreen() {
           <BarGhost label="Salir" onPress={() => router.back()} />
           <BarMain label="Registrar otro" onPress={() => { setSaved(undefined); setStep(0); setF(blank()); }} />
         </BottomBar>
+        {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} /> : null}
       </View>
     );
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
         <WizardHeader kicker={`NUEVO ANIMAL · PASO ${step + 1} DE 4`} closeLabel="Cancelar" onClose={() => router.back()} steps={STEPS} step={step} />
 
@@ -149,7 +156,7 @@ function NuevoAnimalScreen() {
                 <View style={s.readerIcon}><Icon name="scan" color={colors.selva} size={26} /></View>
                 <View style={{ flex: 1 }}>
                   <Txt w="extrabold" size={18} color={colors.onDark}>Leer el arete con el lector</Txt>
-                  <Txt size={14} color={colors.onDarkMuted}>Conecta el lector Bluetooth y acércalo al chip</Txt>
+                  <Txt size={14} color={colors.onDarkMuted}>Conecta el lector Bluetooth y acércalo al chip del arete</Txt>
                 </View>
               </Tap>
               {f.rfid.trim().length >= 8 ? (
@@ -157,7 +164,7 @@ function NuevoAnimalScreen() {
               ) : null}
               <WizField label="O escribe el número visible del arete" value={f.tag} onChangeText={(t) => set({ tag: t.replace(/\D/g, ""), noTag: false })}
                 keyboardType="number-pad" placeholder="Ej: 00127" editable={!f.noTag} />
-              <WizField inputRef={rfidRef} label="Código RFID del chip (opcional)" value={f.rfid} onChangeText={(t) => set({ rfid: t })} keyboardType="number-pad"
+              <WizField inputRef={rfidRef} label="Código del chip del arete (opcional)" value={f.rfid} onChangeText={(t) => set({ rfid: t })} keyboardType="number-pad"
                 placeholder="Ej: 985 2024 00127" editable={!f.noTag} />
               <CheckCard title="Todavía no tiene arete" text="Te recordamos ponérselo, como lo exige el ICA." on={f.noTag} onPress={() => set({ noTag: !f.noTag, tag: "", rfid: "" })} />
             </>
@@ -243,6 +250,7 @@ function NuevoAnimalScreen() {
         <BarGhost label="Atrás" disabled={step === 0} onPress={() => setStep(step - 1)} />
         <BarMain label={step === 3 ? "Guardar animal" : "Siguiente"} onPress={next} />
       </BottomBar>
+      {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} /> : null}
     </KeyboardAvoidingView>
   );
 }

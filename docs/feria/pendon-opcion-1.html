@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pendón TrazAgro · Opción 1 — Verde clásico</title>
+<!-- Roll-up 80 × 200 cm, diseñado a 1 px = 1 mm (800 × 2000). Exportar: node docs/feria/generar.mjs pendon=1 -->
+<link rel="stylesheet" href="feria.css">
+<style>
+  @page { size: 800mm 2000mm; margin: 0; }
+  @media print { body { zoom: 3.7795; } }
+  .p { position: relative; width: 800px; height: 2000px; overflow: hidden; background: var(--selva); }
+
+  .arriba { position: absolute; inset: 0 0 auto 0; height: 700px; background: var(--crema); text-align: center; padding-top: 58px; }
+  .topo { position: absolute; inset: 0; width: 800px; height: 700px; }
+  .arriba > *:not(.topo) { position: relative; }
+  .arriba .logo { font-size: 88px; }
+  .lema { margin-top: 14px; font-weight: 600; font-size: 18px; letter-spacing: 7.4px; color: var(--selva); }
+  h1 { margin-top: 40px; font-weight: 800; font-size: 108px; line-height: .96; letter-spacing: -3.5px; color: var(--selva); }
+  h1 span { color: var(--pasto); }
+  .bajada { margin: 20px auto 0; width: 640px; font-weight: 500; font-size: 31px; line-height: 1.25; color: var(--texto-suave); }
+  .bajada b { color: var(--texto); }
+
+  .onda { position: absolute; left: 0; top: 588px; width: 800px; height: 120px; }
+  .orbita { position: absolute; left: 60px; top: 690px; width: 680px; height: 680px; }
+
+  .beneficios { position: absolute; left: 36px; right: 36px; top: 1364px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .ben { display: flex; gap: 16px; align-items: center; background: rgba(255,255,255,.08); border: 1.5px solid rgba(255,255,255,.18); border-radius: 26px; padding: 15px 16px; }
+  .ben .ico { width: 64px; height: 64px; border-radius: 50%; background: var(--lima); color: var(--selva); display: flex; align-items: center; justify-content: center; font-size: 32px; flex: none; }
+  .ben h3 { font-weight: 800; font-size: 24px; line-height: 1.02; color: #fff; letter-spacing: -.4px; }
+  .ben p { margin-top: 4px; font-weight: 500; font-size: 16.5px; line-height: 1.25; color: var(--sobre-oscuro); }
+
+  .piloto { position: absolute; left: 36px; right: 36px; top: 1680px; height: 218px; background: #fff; border-radius: 36px; display: flex; align-items: center; gap: 28px; padding: 22px; box-shadow: 0 20px 44px rgba(0,0,0,.3); }
+  .piloto .qr { width: 184px; height: 184px; flex: none; }
+  .piloto .chip { background: var(--lima); color: var(--selva); font-size: 18px; padding: 6px 15px; }
+  .piloto h2 { margin-top: 10px; font-weight: 800; font-size: 44px; line-height: 1; letter-spacing: -1.2px; color: var(--selva); }
+  .piloto p { margin-top: 6px; font-weight: 500; font-size: 20px; color: var(--texto-suave); }
+  .piloto .wa { margin-top: 10px; font-size: 38px; color: var(--texto); }
+
+  .colinas { position: absolute; left: 0; bottom: 0; width: 800px; height: 110px; }
+  .pie { position: absolute; left: 0; right: 0; bottom: 30px; text-align: center; font-weight: 700; font-size: 20px; color: #fff; letter-spacing: .5px; }
+</style>
+</head>
+<body>
+<div class="p">
+  <section class="arriba">
+    <!-- curvas de nivel suaves como textura del potrero -->
+    <svg class="topo" viewBox="0 0 800 700" fill="none" stroke="#DCEDC8" stroke-width="2" aria-hidden="true">
+      <g transform="translate(-60 120)">
+        <ellipse cx="0" cy="0" rx="190" ry="120" transform="rotate(-18)"/><ellipse cx="0" cy="0" rx="150" ry="92" transform="rotate(-14)"/>
+        <ellipse cx="6" cy="4" rx="110" ry="66" transform="rotate(-10)"/><ellipse cx="10" cy="6" rx="70" ry="40" transform="rotate(-6)"/>
+      </g>
+      <g transform="translate(860 420)">
+        <ellipse cx="0" cy="0" rx="230" ry="150" transform="rotate(20)"/><ellipse cx="-6" cy="0" rx="185" ry="118" transform="rotate(16)"/>
+        <ellipse cx="-10" cy="2" rx="140" ry="88" transform="rotate(12)"/><ellipse cx="-14" cy="4" rx="96" ry="58" transform="rotate(8)"/><ellipse cx="-16" cy="5" rx="54" ry="30" transform="rotate(4)"/>
+      </g>
+    </svg>
+    <div class="logo"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+    <div class="lema">TRAZABILIDAD GANADERA INTELIGENTE</div>
+    <h1>Tu ganado,<br><span>conectado.</span></h1>
+    <p class="bajada">Registra vacunas, pesajes y partos desde el potrero, <b>aunque no haya señal.</b></p>
+  </section>
+
+  <svg class="onda" viewBox="0 0 800 120" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 44 C 180 112, 330 112, 470 76 S 700 22, 800 56 L 800 120 L 0 120 Z" fill="#7CB342"/>
+    <path d="M0 66 C 180 134, 330 134, 470 98 S 700 44, 800 78 L 800 120 L 0 120 Z" fill="#1B5E20"/>
+    <path d="M0 0 L 800 0 L 800 34 C 700 2, 600 44, 470 62 S 180 98, 0 34 Z" fill="#F7F5EF"/>
+  </svg>
+
+  <svg class="orbita" viewBox="0 0 680 680" aria-hidden="true">
+    <circle cx="340" cy="340" r="320" fill="none" stroke="#7CB342" stroke-width="5" stroke-dasharray="1450 560" stroke-linecap="round" transform="rotate(-70 340 340)" opacity=".8"/>
+    <circle cx="340" cy="340" r="250" fill="none" stroke="#AED581" stroke-width="2" opacity=".18"/>
+    <circle cx="58" cy="226" r="14" fill="#AED581"/><circle cx="470" cy="47" r="14" fill="#AED581"/><circle cx="640" cy="420" r="11" fill="#7CB342"/>
+  </svg>
+
+  <div class="cel" style="--w: 210px; left: 34px; top: 812px; transform: rotate(-10deg)"><div class="pantalla"><img src="img/app-alertas.png" alt=""></div></div>
+  <div class="cel" style="--w: 210px; left: 556px; top: 812px; transform: rotate(10deg)"><div class="pantalla"><img src="img/app-leche.png" alt=""></div></div>
+  <div class="cel" style="--w: 268px; left: 266px; top: 722px;"><div class="pantalla"><img src="img/app-animales.png" alt=""></div></div>
+
+  <div class="flota" style="left: 470px; top: 736px; font-size: 18px">
+    <span class="arete" data-n="125" data-c="#D32F2F" style="width: 2.2em"></span>
+    <span><b>Estrella · días de retiro</b><small>No vender carne hasta el 10 dic</small></span>
+  </div>
+  <div class="flota" style="left: 22px; top: 1172px; font-size: 18px">
+    <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="vacuna"></i></span>
+    <span><b>Vacuna aplicada ✓</b><small>Rosa #098 · Aftosa</small></span>
+  </div>
+  <div class="flota" style="left: 486px; top: 1250px; font-size: 18px">
+    <span class="burbuja" style="background: var(--senal); color: #4A3500"><i class="ic" data-i="sinsenal"></i></span>
+    <span><b>Sin señal</b><small>Guardado en el celular</small></span>
+  </div>
+
+  <section class="beneficios">
+    <div class="ben"><div class="ico"><i class="ic" data-i="sinsenal"></i></div><div><h3>Funciona sin internet</h3><p>Se sincroniza sola cuando vuelve la señal.</p></div></div>
+    <div class="ben"><div class="ico"><i class="ic" data-i="arete"></i></div><div><h3>Cada animal por su arete</h3><p>Visual o RFID, con su historia completa.</p></div></div>
+    <div class="ben"><div class="ico"><i class="ic" data-i="ica"></i></div><div><h3>Al día con el ICA</h3><p>Días de retiro y novedades de SINIGAN.</p></div></div>
+    <div class="ben"><div class="ico"><i class="ic" data-i="costos"></i></div><div><h3>Los números de tu finca</h3><p>Costos, leche y utilidad por animal.</p></div></div>
+  </section>
+
+  <section class="piloto">
+    <div class="qr"><img src="img/qr.svg" alt="QR de WhatsApp"></div>
+    <div>
+      <span class="chip">PILOTO GRATIS</span>
+      <h2>Inscribe tu finca</h2>
+      <p>Escanea el código y escríbenos por WhatsApp</p>
+      <div class="wa"><svg class="logo-wa"></svg><span class="num-wa">324 827 6377</span></div>
+    </div>
+  </section>
+
+  <svg class="colinas" viewBox="0 0 800 110" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 60 C 150 20, 300 30, 430 70 S 680 40, 800 50 L 800 110 L 0 110 Z" fill="#2E7D32"/>
+    <path d="M0 90 C 200 55, 380 60, 520 88 S 720 80, 800 76 L 800 110 L 0 110 Z" fill="#0C3010"/>
+  </svg>
+  <p class="pie">Hecho en el Huila para pequeños y medianos ganaderos</p>
+</div>
+<script src="iconos.js"></script>
+</body>
+</html>

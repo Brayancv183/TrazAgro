@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Folleto TrazAgro · Opción 6 — Para jugar</title>
+<!-- Tríptico carta horizontal. Página 1 = exterior, página 2 = interior. Exportar: node docs/feria/generar.mjs folleto=6 -->
+<link rel="stylesheet" href="feria.css">
+<link rel="stylesheet" href="folleto.css">
+<style>
+  .topo { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .colgados { position: absolute; left: 0; right: 0; top: 520px; height: 150px; }
+  .colgado { position: absolute; top: 0; filter: drop-shadow(0 6px 8px rgba(0,0,0,.18)); }
+  .colgado::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 1.5px; height: 70px; background: rgba(78,52,46,.3); }
+  .solucion { position: absolute; left: 22px; right: 22px; bottom: 28px; background: var(--selva); border-radius: 20px; padding: 17px 18px; }
+  .solucion p { font-weight: 600; font-size: 14px; line-height: 1.35; color: var(--sobre-oscuro); }
+  .solucion p b { color: #fff; font-weight: 800; }
+  .solucion .mas { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 12px; color: var(--lima); }
+
+  .contra { background: var(--selva); text-align: center; padding: 40px 24px 0; }
+  .contra .tit { font-size: 32px; }
+  .contra .parrafo { margin: 8px auto 0; }
+  .cupon { position: relative; margin: 20px auto 0; width: 290px; background: #fff; border-radius: 24px; padding: 20px 20px 18px; box-shadow: 0 14px 32px rgba(0,0,0,.3); }
+  .cupon::before, .cupon::after { content: ""; position: absolute; top: 244px; width: 26px; height: 26px; border-radius: 50%; background: var(--selva); }
+  .cupon::before { left: -13px; } .cupon::after { right: -13px; }
+  .cupon .qr { width: 210px; height: 210px; margin: 0 auto; }
+  .cupon .corte { margin: 22px -4px 14px; border-top: 2.5px dashed #D4DCCB; }
+  .cupon .chip { background: var(--tierra); color: #fff; font-size: 9.5px; padding: 4px 10px; }
+  .cupon h3 { margin-top: 8px; font-weight: 800; font-size: 22px; color: var(--selva); letter-spacing: -.4px; }
+  .cupon .wa { margin-top: 6px; font-size: 25px; color: var(--texto); }
+  .mini { margin-top: 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .mini div { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 10px 4px 9px; }
+  .mini i.ic { font-size: 22px; color: var(--lima); }
+  .mini span { display: block; margin-top: 4px; font-weight: 700; font-size: 10.5px; line-height: 1.15; color: #fff; }
+  .firma { position: absolute; left: 0; right: 0; bottom: 26px; text-align: center; }
+  .firma .logo { font-size: 26px; }
+  .firma p { margin-top: 6px; font-weight: 600; font-size: 10px; color: var(--sobre-oscuro); }
+
+  .portada .arriba { position: relative; text-align: center; padding-top: 34px; }
+  .portada .logo { font-size: 32px; }
+  .portada .lema { margin-top: 7px; font-weight: 600; font-size: 7.4px; letter-spacing: 2.2px; color: var(--selva); }
+  .portada h1 { margin-top: 26px; font-weight: 800; font-size: 46px; line-height: .96; letter-spacing: -1.5px; color: var(--selva); }
+  .portada h1 span { color: var(--pasto); }
+  .portada .bajada { margin: 11px auto 0; width: 280px; font-weight: 500; font-size: 13.5px; line-height: 1.3; color: var(--texto-suave); }
+  .portada .bajada b { color: var(--texto); }
+  .portada .verde { position: absolute; inset: 330px 0 0 0; background: var(--selva); }
+  .onda { position: absolute; left: 0; width: 353px; height: 62px; top: 290px; }
+
+  .para-quien { margin-top: 14px; background: #fff; border-radius: 16px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(27,94,32,.06), 0 6px 16px rgba(27,94,32,.07); border-left: 5px solid var(--pasto); }
+  .para-quien h4 { font-weight: 800; font-size: 13px; color: var(--selva); }
+  .para-quien p { margin-top: 3px; font-weight: 500; font-size: 11.3px; line-height: 1.38; color: var(--texto-suave); }
+
+  .modulo { padding: 11px 4px 9px; }
+  .plan { padding: 9px 11px; margin-bottom: 7px; }
+  .ben { margin-bottom: 15px; }
+  .cuantos { margin-top: 14px; display: flex; align-items: center; gap: 12px; background: var(--lima); border-radius: 18px; padding: 12px 16px; }
+  .cuantos .n { font-weight: 800; font-size: 38px; letter-spacing: -1.4px; color: var(--selva-deep); white-space: nowrap; line-height: 1; }
+  .cuantos b { display: block; font-weight: 800; font-size: 14px; color: var(--selva-deep); }
+  .cuantos span { display: block; margin-top: 2px; font-weight: 600; font-size: 10.5px; color: var(--selva); }
+  .baldosas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .baldosas > div { border-radius: 18px; padding: 15px 14px; height: 168px; display: flex; flex-direction: column; }
+  .baldosas i.ic { font-size: 26px; margin-bottom: auto; }
+  .baldosas b { font-weight: 800; font-size: 15px; line-height: 1.05; }
+  .baldosas span { margin-top: 3px; font-weight: 500; font-size: 10.5px; line-height: 1.25; }
+  .b-verde { background: var(--selva); color: #fff; } .b-verde i.ic { color: var(--lima); } .b-verde span { color: var(--sobre-oscuro); }
+  .b-tierra { background: var(--tierra); color: #fff; } .b-tierra span { color: var(--tierra-soft); }
+  .b-blanca { background: #fff; color: var(--texto); box-shadow: 0 1px 2px rgba(27,94,32,.06), 0 6px 16px rgba(27,94,32,.08); } .b-blanca i.ic { color: var(--hoja); } .b-blanca span { color: var(--texto-suave); }
+  .b-lima { background: var(--lima-soft); color: var(--selva-deep); } .b-lima i.ic { color: var(--selva); } .b-lima span { color: var(--selva); }
+  .equipo { position: absolute; left: 28px; right: 28px; bottom: 26px; display: flex; gap: 12px; align-items: center; background: var(--selva-deep); border-radius: 18px; padding: 13px 14px; }
+  .equipo .ico { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--lima); color: var(--selva); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .equipo b { display: block; font-weight: 800; font-size: 13.5px; color: #fff; }
+  .roles { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .roles span { font-weight: 700; font-size: 9.5px; color: var(--selva-deep); background: var(--lima-soft); border-radius: 99px; padding: 2px 7px; }
+  .centro-noche { background:
+      radial-gradient(circle at 50% 36%, rgba(124,179,66,.4) 0, rgba(124,179,66,.1) 140px, transparent 230px),
+      radial-gradient(circle at 0 100%, rgba(46,125,50,.55) 0, transparent 260px),
+      linear-gradient(180deg, #0C3010, #08240C); }
+  .pasos3 { position: absolute; left: 16px; right: 16px; top: 536px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .pasos3 .c { width: 50px; height: 50px; margin: 0 auto; border-radius: 50%; border: 2px solid var(--lima); background: rgba(174,213,129,.14); color: var(--lima); font-weight: 800; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  .pasos3 b { display: block; margin-top: 9px; font-weight: 800; font-size: 15px; color: #fff; }
+  .pasos3 span { display: block; margin-top: 4px; font-weight: 500; font-size: 10.5px; line-height: 1.3; color: var(--sobre-oscuro); }
+  .cta-lima { position: absolute; left: 28px; right: 28px; bottom: 28px; background: var(--lima); color: var(--selva-deep); border-radius: 99px; padding: 13px 16px; display: flex; justify-content: center; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; box-shadow: 0 0 34px rgba(174,213,129,.35); }
+  .pronto { position: absolute; left: 22px; right: 22px; bottom: 26px; background: var(--selva); border-radius: 18px; padding: 13px 15px; display: flex; gap: 12px; align-items: center; }
+  .pronto .ico { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--lima); color: var(--selva); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .pronto b { display: block; font-weight: 800; font-size: 12.5px; color: #fff; }
+  .pronto span { display: block; margin-top: 2px; font-weight: 500; font-size: 10.5px; line-height: 1.3; color: var(--sobre-oscuro); }
+
+  /* ---------- Variante 6: interactiva y divertida ---------- */
+  .manuscrita { font-family: 'Segoe Print', 'Comic Sans MS', cursive; font-weight: 700; }
+  .sticker { position: absolute; z-index: 20; display: flex; align-items: center; justify-content: center; text-align: center;
+    font-weight: 800; line-height: 1.05; box-shadow: 0 8px 18px rgba(0,0,0,.25); }
+  .estrella { position: absolute; z-index: 20; }
+  .estrella span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; line-height: 1; color: var(--selva-deep); }
+  .marca-aqui .tit { font-size: 28px; }
+  .instruccion { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tierra); }
+  .dolor { padding: 8px 11px; margin-bottom: 7px; }
+  .dolor .x { background: #fff; border: 2.5px solid var(--selva); border-radius: 7px; width: 25px; height: 25px; }
+  .dolor .x i { display: none; }
+  .dolor p { font-size: 11.8px; }
+  .veredicto { position: absolute; left: 34px; top: 548px; width: 214px; background: var(--senal); color: #4A3500; border-radius: 16px; padding: 12px 14px; transform: rotate(-4deg); box-shadow: 0 10px 20px rgba(0,0,0,.18); z-index: 5; }
+  .veredicto b { display: block; font-weight: 800; font-size: 15px; line-height: 1.1; }
+  .veredicto span { display: block; margin-top: 3px; font-weight: 600; font-size: 11px; }
+  .veredicto::before { content: ""; position: absolute; top: -9px; left: 50%; width: 58px; height: 18px; margin-left: -29px; background: rgba(255,255,255,.55); transform: rotate(3deg); }
+  .flecha-mano { position: absolute; z-index: 6; }
+
+  .cupon { outline: 2.5px dashed var(--lima); outline-offset: 9px; }
+  .tijera { position: absolute; z-index: 21; color: var(--lima); font-size: 26px; transform: rotate(-90deg); }
+  .recorta { margin-top: 22px; font-size: 12px; color: var(--lima); display: flex; align-items: center; justify-content: center; gap: 6px; }
+
+  .reto { margin-top: 12px; background: #fff; border-radius: 18px; padding: 13px 14px 12px; box-shadow: 0 1px 2px rgba(27,94,32,.06), 0 6px 16px rgba(27,94,32,.08); border: 2px dashed var(--pasto); }
+  .reto .k { font-weight: 800; font-size: 9.5px; letter-spacing: 2px; color: var(--tierra); }
+  .reto h4 { margin-top: 3px; font-weight: 800; font-size: 14px; line-height: 1.15; color: var(--selva); }
+  .reto .ops { margin-top: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+  .reto .ops .arete { width: 48px; }
+  .reto .ops b { display: block; margin-top: 4px; font-weight: 800; font-size: 11.5px; color: var(--texto); }
+  .reto .ops small { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 3px; font-weight: 700; font-size: 10px; color: var(--texto-suave); }
+  .reto .ops small i { width: 13px; height: 13px; border: 2px solid var(--selva); border-radius: 50%; display: inline-block; }
+  .reto .resp { margin-top: 10px; transform: rotate(180deg); font-weight: 600; font-size: 9.5px; color: var(--texto-suave); text-align: center; }
+  .reto .resp b { color: var(--selva); }
+  .baldosas > div { height: 112px; padding: 12px 13px; }
+  .baldosas i.ic { font-size: 22px; }
+  .baldosas b { font-size: 14px; }
+
+  .flecha-paso { position: absolute; z-index: 4; }
+  .tu-plan { margin-top: 14px; background: var(--tierra-soft); border-radius: 16px; padding: 11px 13px; }
+  .tu-plan b { display: block; font-weight: 800; font-size: 13px; color: var(--tierra-deep); }
+  .tu-plan .linea { margin-top: 8px; display: flex; align-items: flex-end; gap: 6px; font-weight: 700; font-size: 11px; color: var(--tierra); }
+  .tu-plan .linea i { flex: 1; border-bottom: 2px solid var(--tierra); height: 16px; }
+  .tu-plan .pista { margin-top: 6px; font-size: 10px; color: var(--tierra); line-height: 1.35; }
+</style>
+</head>
+<body>
+
+<!-- =============================== EXTERIOR =============================== -->
+<div class="hoja">
+  <!-- 1. Solapa (se ve al abrir la portada) -->
+  <section class="cara solapa pad">
+    <svg class="topo" viewBox="0 0 350 816" fill="none" stroke="#E4EED9" stroke-width="1.6" aria-hidden="true">
+      <g transform="translate(330 70)"><ellipse rx="120" ry="78" transform="rotate(18)"/><ellipse rx="88" ry="56" transform="rotate(14)"/><ellipse rx="56" ry="34" transform="rotate(10)"/></g>
+      <g transform="translate(20 600)"><ellipse rx="130" ry="84" transform="rotate(-16)"/><ellipse rx="96" ry="60" transform="rotate(-12)"/><ellipse rx="62" ry="38" transform="rotate(-8)"/></g>
+    </svg>
+    <div style="position: relative">
+      <div class="marca-aqui">
+      <div class="kicker">EN LA FINCA</div>
+      <div class="tit">¿Te ha <span>pasado?</span></div>
+      <div class="instruccion manuscrita">Marca con ✓ las que sí</div>
+      </div>
+      <div style="margin-top: 12px">
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>El cuaderno se moja, se pierde o nadie le entiende la letra.</p></div>
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>No te acuerdas cuándo vacunaste o desparasitaste.</p></div>
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>Casi vendes un animal que estaba en días de retiro.</p></div>
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>Reportar las novedades al ICA es un enredo.</p></div>
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>No sabes cuánto te cuesta cada animal o cada litro.</p></div>
+        <div class="dolor"><span class="x"><i class="ic" data-i="x" data-w="3"></i></span><p>Las apps piden internet, y en el potrero no hay señal.</p></div>
+      </div>
+    </div>
+    <div class="veredicto">
+      <b>¿Marcaste 2 o más?</b>
+      <span>TrazAgro es para ti. 👇</span>
+    </div>
+    <span class="colgado" style="position: absolute; left: 272px; top: 560px; transform: rotate(10deg); z-index: 4"><span class="arete" data-n="125" data-c="#FBC02D" data-t="#4A3500" style="width: 50px"></span></span>
+    <svg class="flecha-mano" style="left: 210px; top: 618px; width: 70px; height: 70px" viewBox="0 0 70 70" fill="none" stroke="#6D4C41" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 6 C 50 10, 62 34, 40 58"/><path d="M30 52 L 40 60 L 46 47"/>
+    </svg>
+    <div class="solucion">
+      <p><b>TrazAgro</b> lo resuelve desde tu celular, <b>aunque no haya señal.</b></p>
+      <div class="mas">Abre el folleto y mira cómo <i class="ic" data-i="flecha" data-w="2.6"></i></div>
+    </div>
+  </section>
+
+  <!-- 2. Contraportada -->
+  <section class="cara ancha contra oscuro">
+    <div class="kicker">PARA LAS PRIMERAS FINCAS</div>
+    <div class="tit">Inscribe <span>tu finca</span></div>
+    <p class="parrafo">Buscamos fincas del Huila que quieran usar TrazAgro <b>gratis</b> y ayudarnos a mejorarla.</p>
+    <div class="tijera"><i class="ic" data-i="tijera"></i></div>
+    <div class="cupon">
+      <div class="sticker manuscrita" style="right: -30px; top: -6px; width: 92px; height: 40px; border-radius: 10px; background: var(--senal); color: #4A3500; font-size: 13px; transform: rotate(12deg)">¡Escanéame!</div>
+      <div class="qr"><img src="img/qr.svg" alt="QR de WhatsApp"></div>
+      <div class="corte"></div>
+      <span class="chip">CUPÓN · PILOTO GRATIS</span>
+      <h3>Escanea o escríbenos</h3>
+      <div class="wa"><svg class="logo-wa"></svg><span class="num-wa">324 827 6377</span></div>
+    </div>
+    <p class="recorta manuscrita"><i class="ic" data-i="tijera" data-w="2"></i> Recórtalo y muéstralo en el stand</p>
+    <div class="mini">
+      <div><i class="ic" data-i="sinsenal"></i><span>Sin señal</span></div>
+      <div><i class="ic" data-i="arete"></i><span>Arete y RFID</span></div>
+      <div><i class="ic" data-i="ica"></i><span>Listo para el ICA</span></div>
+    </div>
+    <div class="firma">
+      <div class="logo sobre-oscuro"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+      <p>Hecho en el Huila para pequeños y medianos ganaderos</p>
+    </div>
+  </section>
+
+  <!-- 3. Portada -->
+  <section class="cara ancha portada">
+    <div class="verde"></div>
+    <svg class="onda" viewBox="0 0 353 62" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 22 C 80 58, 146 58, 207 40 S 309 10, 353 28 L 353 62 L 0 62 Z" fill="#7CB342"/>
+      <path d="M0 34 C 80 70, 146 70, 207 52 S 309 22, 353 40 L 353 62 L 0 62 Z" fill="#1B5E20"/>
+      <path d="M0 0 L 353 0 L 353 16 C 309 0, 265 22, 207 31 S 80 50, 0 16 Z" fill="#F7F5EF"/>
+    </svg>
+    <div class="arriba">
+      <div class="logo"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+      <div class="lema">TRAZABILIDAD GANADERA INTELIGENTE</div>
+      <h1>Tu ganado,<br><span>conectado.</span></h1>
+      <p class="bajada">Cada animal de tu finca en el celular, <b>aunque no haya señal.</b></p>
+    </div>
+    <svg style="position: absolute; left: 6px; top: 360px; width: 340px; height: 340px" viewBox="0 0 340 340" aria-hidden="true">
+      <circle cx="170" cy="170" r="152" fill="none" stroke="#7CB342" stroke-width="3" stroke-dasharray="660 300" stroke-linecap="round" transform="rotate(-70 170 170)" opacity=".85"/>
+      <circle cx="26" cy="118" r="7" fill="#AED581"/><circle cx="232" cy="26" r="7" fill="#AED581"/>
+    </svg>
+    <div class="cel" style="--w: 118px; left: 8px; top: 432px; transform: rotate(-11deg)"><div class="pantalla"><img src="img/app-alertas.png" alt=""></div></div>
+    <div class="cel" style="--w: 118px; left: 227px; top: 432px; transform: rotate(11deg)"><div class="pantalla"><img src="img/app-leche.png" alt=""></div></div>
+    <div class="cel" style="--w: 150px; left: 101px; top: 376px;"><div class="pantalla"><img src="img/app-animales.png" alt=""></div></div>
+    <svg class="estrella" style="left: 236px; top: 302px; width: 108px; height: 108px; transform: rotate(-12deg)" viewBox="0 0 100 100" aria-hidden="true">
+      <polygon fill="#FFE082" stroke="#fff" stroke-width="3" points="50,2 59,20 79,12 77,33 97,40 82,54 93,72 72,74 70,95 52,85 36,98 30,78 9,78 17,59 2,46 20,36 14,16 35,20"/>
+    </svg>
+    <div class="estrella" style="left: 236px; top: 302px; width: 108px; height: 108px; transform: rotate(-12deg)"><span style="font-size: 13px">¡Sin señal<br>también!</span></div>
+    <div class="flota" style="left: 70px; top: 730px">
+      <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="vacuna"></i></span>
+      <span><b>Vacuna aplicada ✓</b><small>Rosa #098 · guardado sin señal</small></span>
+    </div>
+  </section>
+
+  <div class="guia" style="left: 350px"></div><div class="guia" style="left: 703px"></div>
+</div>
+
+<!-- =============================== INTERIOR =============================== -->
+<div class="hoja">
+  <!-- 4. Izquierda: corto y en bloques -->
+  <section class="cara ancha pad">
+    <div class="kicker">EL EMPRENDIMIENTO</div>
+    <div class="tit">¿Qué es <span>TrazAgro?</span></div>
+    <p class="parrafo" style="font-size: 13px">Un emprendimiento del <b>Huila</b> que pone <b>la historia de cada animal en tu celular.</b></p>
+    <div class="cuantos">
+      <div class="n">20–500</div>
+      <div><b>cabezas por finca</b><span>Carne, leche o doble propósito</span></div>
+    </div>
+    <div class="sub" style="margin-top: 14px">Lo que nos hace diferentes</div>
+    <div class="baldosas">
+      <div class="b-verde"><i class="ic" data-i="sinsenal"></i><b>Sin internet</b><span>Registra en el potrero</span></div>
+      <div class="b-tierra"><i class="ic" data-i="ica"></i><b>Listo para el ICA</b><span>Retiros y SINIGAN</span></div>
+      <div class="b-blanca"><i class="ic" data-i="arete"></i><b>Arete o RFID</b><span>Lo encuentras en segundos</span></div>
+      <div class="b-lima"><i class="ic" data-i="costos"></i><b>Números claros</b><span>Costos y utilidad</span></div>
+    </div>
+    <div class="reto">
+      <div class="k">MINI RETO</div>
+      <h4>¿Cuál de estas vacas NO puedes vender hoy?</h4>
+      <div class="ops">
+        <div><span class="arete" data-n="098" data-c="#2E7D32"></span><b>Rosa</b><small><i></i>A</small></div>
+        <div><span class="arete" data-n="125" data-c="#6D4C41"></span><b>Estrella</b><small><i></i>B</small></div>
+        <div><span class="arete" data-n="129" data-c="#1B5E20"></span><b>Perla</b><small><i></i>C</small></div>
+      </div>
+      <p class="resp">Respuesta: <b>B, Estrella</b>. Está en días de retiro y TrazAgro te avisa solo.</p>
+    </div>
+  </section>
+
+  <!-- 5. Centro: estilo del pendón 2 (noche, brillo y tarjetas flotantes) -->
+  <section class="cara ancha centro-noche">
+    <div style="text-align: center; padding-top: 32px; position: relative; z-index: 3">
+      <div class="kicker" style="color: var(--lima)">PASO A PASO</div>
+      <div class="tit" style="color: #fff">¿Cómo <span style="color: var(--lima)">funciona?</span></div>
+    </div>
+    <svg style="position: absolute; left: 6px; top: 116px; width: 340px; height: 340px" viewBox="0 0 340 340" fill="none" aria-hidden="true">
+      <circle cx="170" cy="170" r="164" stroke="#AED581" stroke-width="1.5" opacity=".18"/>
+      <circle cx="170" cy="170" r="132" stroke="#7CB342" stroke-width="3" stroke-dasharray="580 250" stroke-linecap="round" transform="rotate(-80 170 170)" opacity=".8"/>
+      <circle cx="170" cy="170" r="100" stroke="#AED581" stroke-width="1.5" opacity=".2"/>
+      <circle cx="48" cy="118" r="6" fill="#AED581"/><circle cx="255" cy="52" r="6" fill="#AED581"/>
+    </svg>
+    <div class="cel" style="--w: 146px; left: 103px; top: 124px"><div class="pantalla"><img src="img/app-inicio.png" alt=""></div></div>
+    <div class="flota" style="left: 8px; top: 150px">
+      <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="vacuna"></i></span>
+      <span><b>Vacuna aplicada ✓</b><small>Rosa #098</small></span>
+    </div>
+    <div class="flota" style="left: 194px; top: 226px">
+      <span class="arete" data-n="125" data-c="#D32F2F" style="width: 2.1em"></span>
+      <span><b>Días de retiro</b><small>Estrella</small></span>
+    </div>
+    <div class="flota" style="left: 6px; top: 320px">
+      <span class="burbuja" style="background: var(--senal); color: #4A3500"><i class="ic" data-i="sinsenal"></i></span>
+      <span><b>Sin señal</b><small>Guardado ✓</small></span>
+    </div>
+    <div class="flota" style="left: 196px; top: 400px">
+      <span class="burbuja" style="background: #FCE8EC; color: #9C1C3B"><i class="ic" data-i="parto"></i></span>
+      <span><b>Parto esperado</b><small>Canela · 3 dic</small></span>
+    </div>
+    <div class="sticker manuscrita" style="left: 236px; top: 92px; width: 96px; height: 36px; border-radius: 10px; background: var(--lima); color: var(--selva-deep); font-size: 12px; transform: rotate(8deg)">¡Así de fácil!</div>
+    <svg class="flecha-paso" style="left: 82px; top: 512px; width: 80px; height: 30px" viewBox="0 0 80 30" fill="none" stroke="#AED581" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5" aria-hidden="true"><path d="M4 24 C 24 4, 52 4, 72 20"/><path d="M64 20 L 73 21 L 72 12" stroke-dasharray="0"/></svg>
+    <svg class="flecha-paso" style="left: 193px; top: 512px; width: 80px; height: 30px" viewBox="0 0 80 30" fill="none" stroke="#AED581" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5" aria-hidden="true"><path d="M4 24 C 24 4, 52 4, 72 20"/><path d="M64 20 L 73 21 L 72 12" stroke-dasharray="0"/></svg>
+    <div class="pasos3">
+      <div><div class="c">1</div><b>Identifica</b><span>Arete y ficha para cada animal.</span></div>
+      <div><div class="c">2</div><b>Registra</b><span>Vacunas, pesajes y partos sin señal.</span></div>
+      <div><div class="c">3</div><b>Decide</b><span>Alertas, retiros, ICA y costos.</span></div>
+    </div>
+    <div class="cta-lima">Pruébala gratis en el piloto <i class="ic" data-i="flecha" data-w="2.6"></i></div>
+  </section>
+
+  <!-- 6. Derecha -->
+  <section class="cara solapa pad">
+    <div class="kicker">MÓDULOS</div>
+    <div class="tit">Todo en <span>una sola app</span></div>
+    <div class="modulos">
+      <div class="modulo"><i class="ic" data-i="arete"></i><span>Fichas por animal</span></div>
+      <div class="modulo"><i class="ic" data-i="vacuna"></i><span>Vacunas y salud</span></div>
+      <div class="modulo"><i class="ic" data-i="alerta"></i><span>Días de retiro</span></div>
+      <div class="modulo"><i class="ic" data-i="parto"></i><span>Reproducción y partos</span></div>
+      <div class="modulo"><i class="ic" data-i="peso"></i><span>Pesajes</span></div>
+      <div class="modulo"><i class="ic" data-i="leche"></i><span>Control de leche</span></div>
+      <div class="modulo"><i class="ic" data-i="lotes"></i><span>Lotes</span></div>
+      <div class="modulo"><i class="ic" data-i="agenda"></i><span>Agenda sanitaria</span></div>
+      <div class="modulo"><i class="ic" data-i="inventario"></i><span>Inventario</span></div>
+      <div class="modulo"><i class="ic" data-i="costos"></i><span>Costos y métricas</span></div>
+      <div class="modulo"><i class="ic" data-i="ica"></i><span>Reporte ICA</span></div>
+      <div class="modulo"><i class="ic" data-i="equipo"></i><span>Equipo y permisos</span></div>
+    </div>
+    <div class="sub">Planes</div>
+    <div class="plan destacado" style="position: relative"><svg class="estrella" style="left: 62px; top: -18px; width: 46px; height: 46px; transform: rotate(14deg)" viewBox="0 0 100 100" aria-hidden="true"><polygon fill="#FFE082" stroke="#fff" stroke-width="4" points="50,2 59,20 79,12 77,33 97,40 82,54 93,72 72,74 70,95 52,85 36,98 30,78 9,78 17,59 2,46 20,36 14,16 35,20"/></svg><div class="estrella" style="left: 62px; top: -18px; width: 46px; height: 46px; transform: rotate(14deg)"><span style="font-size: 8.5px">¡YA!</span></div><div><h4>Piloto</h4><p>Primeras fincas que nos ayuden a mejorar.</p></div><div class="precio">Gratis</div></div>
+    <div class="plan"><div><h4>Esencial</h4><p>Hasta 50 animales, RFID, salud y ICA.</p></div><div class="precio">$49.000<small>al mes</small></div></div>
+    <div class="plan"><div><h4>Pro</h4><p>Todo + collares GPS, mapa y geocerca.</p></div><div class="precio">$149.000<small>al mes</small></div></div>
+    <div class="plan"><div><h4>Gremio · Multi-finca</h4><p>Varias fincas y métricas del grupo.</p></div><div class="precio">$299.000<small>al mes</small></div></div>
+    <p class="nota">Pago anual con 2 meses gratis. También vendemos aretes RFID y kits.</p>
+    <div class="tu-plan">
+      <b>¿Qué plan te sirve?</b>
+      <div class="linea manuscrita">Mis animales: <i></i></div>
+      <p class="pista">Hasta 50 → <b style="display: inline; font-size: 10px">Esencial</b> · Con GPS → <b style="display: inline; font-size: 10px">Pro</b> · Varias fincas → <b style="display: inline; font-size: 10px">Gremio</b></p>
+    </div>
+  </section>
+
+  <div class="guia" style="left: 353px"></div><div class="guia" style="left: 706px"></div>
+</div>
+<script src="iconos.js"></script>
+</body>
+</html>

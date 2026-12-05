@@ -1,5 +1,19 @@
 import type { Member, MyFarm, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
 
+/** A veterinarian of "Veterinarios cerca" (server: apps/backend/src/vets.ts). */
+export interface VetListing {
+  id: string; name: string; license: string; phone: string; municipality: string; department: string; services: string[]; verified: boolean; mine?: boolean;
+}
+
+/** A photo stored in the cloud, without the image (server: apps/backend/src/photos.ts). */
+export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; note?: string; createdAt: string; mime: string }
+
+/** An animal another user wants to pass to this person (server: apps/backend/src/transfers.ts). */
+export interface IncomingTransfer {
+  id: string; fromFarm: string; events: number; price?: number; createdAt: string;
+  animal: { name?: string; tagVisual?: string; sex?: string; breed?: string; birthDate?: string };
+}
+
 /** Server address. Set EXPO_PUBLIC_API_URL for a phone on the same Wi-Fi or for the deployed server. */
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -36,8 +50,23 @@ export const api = {
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members`, { method: "POST", token, body: JSON.stringify({ phone, role, fullName }) }),
   changeRole: (token: string, farmId: string, userId: string, role: Role) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members/${userId}`, { method: "PATCH", token, body: JSON.stringify({ role }) }),
+  vets: (token: string, municipality?: string, department?: string) =>
+    call<VetListing[]>(`/vets?municipality=${encodeURIComponent(municipality ?? "")}&department=${encodeURIComponent(department ?? "")}`, { token }),
+  registerVet: (token: string, vet: { name: string; license: string; phone: string; municipality: string; department: string; services: string[] }) =>
+    call<{ ok: true }>("/vets", { method: "POST", token, body: JSON.stringify(vet) }),
+  shareAnimal: (token: string, farmId: string, animalId: string) =>
+    call<{ url: string; expiresAt: string }>("/share/animal", { method: "POST", token, body: JSON.stringify({ farmId, animalId }) }),
   vetAsk: (token: string, messages: { role: "user" | "assistant"; content: string }[]) =>
     call<{ answer: string }>("/vet/ask", { method: "POST", token, body: JSON.stringify({ messages }) }),
+  uploadPhoto: (token: string, p: CloudPhoto & { base64: string }) => call<{ ok: true }>("/photos", { method: "POST", token, body: JSON.stringify(p) }),
+  farmPhotos: (token: string, farmId: string) => call<CloudPhoto[]>(`/farms/${encodeURIComponent(farmId)}/photos`, { token }),
+  photo: (token: string, id: string) => call<{ mime: string; base64: string }>(`/photos/${encodeURIComponent(id)}`, { token }),
+  transfer: (token: string, farmId: string, animalId: string, toPhone: string, price?: number) =>
+    call<{ id: string }>("/transfers", { method: "POST", token, body: JSON.stringify({ farmId, animalId, toPhone, price }) }),
+  incomingTransfers: (token: string) => call<IncomingTransfer[]>("/transfers/incoming", { token }),
+  acceptTransfer: (token: string, id: string, farmId: string) =>
+    call<{ animalId: string }>(`/transfers/${encodeURIComponent(id)}/accept`, { method: "POST", token, body: JSON.stringify({ farmId }) }),
+  rejectTransfer: (token: string, id: string) => call<{ ok: true }>(`/transfers/${encodeURIComponent(id)}/reject`, { method: "POST", token }),
   removeMember: (token: string, farmId: string, userId: string) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members/${userId}`, { method: "DELETE", token }),
 };

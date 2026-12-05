@@ -78,4 +78,56 @@ export async function migrate(db: Db) {
   await db.query("CREATE INDEX IF NOT EXISTS records_farm_seq ON records (farm_id, seq)");
   // Device that sent the current version, so its own pull can skip it (it already has it).
   await db.query("ALTER TABLE records ADD COLUMN IF NOT EXISTS origin text");
+  // Veterinarians listed in "Veterinarios cerca" (vets.ts). One listing per user; visible once verified.
+  await db.query(`CREATE TABLE IF NOT EXISTS vets (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid UNIQUE NOT NULL REFERENCES users(id),
+    name text NOT NULL,
+    license text NOT NULL,
+    phone text NOT NULL,
+    municipality text NOT NULL,
+    department text NOT NULL,
+    services jsonb NOT NULL DEFAULT '[]',
+    verified boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  // Photos backed up from the phones (photos.ts). Base64 in the database for the pilot.
+  await db.query(`CREATE TABLE IF NOT EXISTS photos (
+    id text PRIMARY KEY,
+    farm_id text NOT NULL,
+    animal_id text,
+    event_id text,
+    product_id text,
+    note text,
+    created_at text NOT NULL,
+    mime text NOT NULL DEFAULT 'image/jpeg',
+    data text NOT NULL,
+    uploaded_by uuid REFERENCES users(id),
+    received_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS photos_farm ON photos (farm_id)");
+  // Animals passed to another user when sold (transfers.ts).
+  await db.query(`CREATE TABLE IF NOT EXISTS transfers (
+    id uuid PRIMARY KEY,
+    from_user uuid NOT NULL REFERENCES users(id),
+    from_farm text NOT NULL,
+    from_farm_name text NOT NULL,
+    animal_id text NOT NULL,
+    to_phone text NOT NULL,
+    price integer,
+    payload jsonb NOT NULL,
+    status text NOT NULL DEFAULT 'pendiente',
+    accepted_farm text,
+    accepted_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  // Read-only links to an animal's ficha (share.ts).
+  await db.query(`CREATE TABLE IF NOT EXISTS share_links (
+    token text PRIMARY KEY,
+    farm_id text NOT NULL,
+    animal_id text NOT NULL,
+    created_by uuid NOT NULL REFERENCES users(id),
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`);
 }

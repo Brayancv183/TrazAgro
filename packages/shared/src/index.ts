@@ -5,3 +5,8 @@ export * from "./roles";
 export * from "./rules";
 export * from "./sync";
 export * from "./tokens";
+export * from "./ficha";
+export * from "./plans";
+export * from "./cycles";
+export * from "./reminders";
+export * from "./document";

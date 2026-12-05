@@ -228,3 +228,113 @@ describe("sin eco de los propios cambios", () => {
     expect(back.changes.map((c) => c.payload.name)).toEqual(["Lola María"]);
   });
 });
+
+describe("ficha por enlace", () => {
+  it("a member creates a read-only link that anyone can open; others can't create one", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Rosa", "2026-10-30T10:00:00Z"), event("e1", "f1", "Cojea de la pata trasera")]);
+    const res = await app.inject({ method: "POST", url: "/share/animal", headers: { authorization: `Bearer ${owner}` }, payload: { farmId: "f1", animalId: "a1" } });
+    expect(res.statusCode).toBe(200);
+    const path = new URL(res.json().url).pathname;
+    const page = await app.inject({ method: "GET", url: path });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["content-type"]).toContain("text/html");
+    expect(page.body).toContain("Rosa");
+    expect(page.body).toContain("Cojea de la pata trasera");
+    expect(page.body).toContain("Finca Prueba");
+
+    const stranger = await login("3001112233");
+    const denied = await app.inject({ method: "POST", url: "/share/animal", headers: { authorization: `Bearer ${stranger}` }, payload: { farmId: "f1", animalId: "a1" } });
+    expect(denied.statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/f/no-existe" })).statusCode).toBe(404);
+  });
+});
+
+describe("veterinarios cerca", () => {
+  it("a vet registers; farmers see only verified vets, nearest first", async () => {
+    const vet = await login("3105556677");
+    const reg = await app.inject({ method: "POST", url: "/vets", headers: { authorization: `Bearer ${vet}` },
+      payload: { name: "Dra. Ana Pérez", license: "TP-12345", phone: "3105556677", municipality: "Pitalito", department: "Huila", services: ["Reproducción"] } });
+    expect(reg.statusCode).toBe(200);
+    const farmer = await login("3154440099");
+    const get = (token: string) => app.inject({ method: "GET", url: "/vets?municipality=Pitalito&department=Huila", headers: { authorization: `Bearer ${token}` } });
+    expect((await get(farmer)).json()).toEqual([]);
+    expect((await get(vet)).json()[0].mine).toBe(true);
+    await db.query("UPDATE vets SET verified = true");
+    const list = (await get(farmer)).json();
+    expect(list[0].name).toBe("Dra. Ana Pérez");
+    expect(list[0].phone).toBe("+573105556677");
+  });
+});
+
+describe("conflictos entre celulares", () => {
+  it("returns the newer copy when an older, different edit arrives", async () => {
+    const token = await login("3154440099");
+    await push(token, [farm("f1"), animal("a1", "f1", "Miel nueva", "2026-10-30T11:00:00Z")]);
+    const res = (await push(token, [animal("a1", "f1", "Miel vieja", "2026-10-30T09:00:00Z")])).json<PushResponse>();
+    expect(res.accepted).toEqual(["a1"]);
+    expect(res.conflicts).toHaveLength(1);
+    expect(res.conflicts![0]!.server.name).toBe("Miel nueva");
+    expect(res.conflicts![0]!.mine.name).toBe("Miel vieja");
+    // The same version sent twice is not a conflict.
+    expect((await push(token, [animal("a1", "f1", "Miel nueva", "2026-10-30T11:00:00Z")])).json<PushResponse>().conflicts).toBeUndefined();
+  });
+
+  it("stores edits of records without a save time (lots, products)", async () => {
+    const token = await login("3154440099");
+    const product = (stock: number): SyncChange => ({ table: "products", id: "p1", payload: { id: "p1", farmId: "f1", name: "Ivermectina", kind: "medicamento", unit: "ml", stock, withdrawalMilkDays: 0, withdrawalMeatDays: 0 } });
+    await push(token, [farm("f1"), product(10)]);
+    await push(token, [product(4)]);
+    const p = (await pull(token)).json<PullResponse>().changes.find((c) => c.id === "p1");
+    expect(p!.payload.stock).toBe(4);
+  });
+});
+
+describe("fotos en la nube", () => {
+  it("uploads a photo and lets the farm download it, but not other people", async () => {
+    const token = await login("3154440099");
+    await push(token, [farm("f1")]);
+    const auth = { authorization: `Bearer ${token}` };
+    const up = await app.inject({ method: "POST", url: "/photos", headers: auth, payload: { id: "ph1", farmId: "f1", animalId: "a1", createdAt: "2026-11-01T10:00:00Z", mime: "image/jpeg", base64: "aGVsbG8gZm90bw==" } });
+    expect(up.statusCode).toBe(200);
+    const list = (await app.inject({ method: "GET", url: "/farms/f1/photos", headers: auth })).json();
+    expect(list).toEqual([{ id: "ph1", farmId: "f1", animalId: "a1", createdAt: "2026-11-01T10:00:00Z", mime: "image/jpeg" }]);
+    expect((await app.inject({ method: "GET", url: "/photos/ph1", headers: auth })).json().base64).toBe("aGVsbG8gZm90bw==");
+    const other = { authorization: `Bearer ${await login("3105550000")}` };
+    expect((await app.inject({ method: "GET", url: "/photos/ph1", headers: other })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/photos", headers: other, payload: { id: "ph2", farmId: "f1", createdAt: "x", base64: "aGVsbG8gZm90bw==" } })).statusCode).toBe(403);
+  });
+});
+
+describe("pasar un animal a otro usuario", () => {
+  it("the buyer accepts it with its history and the seller's animal is sold", async () => {
+    const seller = await login("3154440099");
+    await push(seller, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z"), event("e1", "f1", "vacuna aftosa")]);
+    const sellerAuth = { authorization: `Bearer ${seller}` };
+    const offer = await app.inject({ method: "POST", url: "/transfers", headers: sellerAuth, payload: { farmId: "f1", animalId: "a1", toPhone: "310 555 0000", price: 2500000 } });
+    expect(offer.statusCode).toBe(200);
+
+    const buyer = await login("3105550000");
+    const buyerAuth = { authorization: `Bearer ${buyer}` };
+    await push(buyer, [farm("f2")]);
+    const incoming = (await app.inject({ method: "GET", url: "/transfers/incoming", headers: buyerAuth })).json();
+    expect(incoming).toHaveLength(1);
+    expect(incoming[0]).toMatchObject({ fromFarm: "Finca Prueba", events: 1, price: 2500000, animal: { name: "Miel" } });
+    // Nobody else can accept it.
+    const stranger = { authorization: `Bearer ${await login("3209990000")}` };
+    expect((await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: stranger, payload: { farmId: "f2" } })).statusCode).toBe(403);
+
+    const acc = await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: buyerAuth, payload: { farmId: "f2" } });
+    expect(acc.statusCode).toBe(200);
+    const mine = (await pull(buyer)).json<PullResponse>().changes;
+    const got = mine.find((c) => c.table === "animals");
+    expect(got!.payload).toMatchObject({ name: "Miel", farmId: "f2", origin: "comprado", status: "activo" });
+    expect(mine.filter((c) => c.table === "events").map((c) => c.payload.notes)).toEqual(expect.arrayContaining(["vacuna aftosa"]));
+
+    const theirs = (await pull(seller)).json<PullResponse>().changes;
+    expect(theirs.find((c) => c.id === "a1")!.payload.status).toBe("vendido");
+    expect(theirs.some((c) => c.table === "events" && c.payload.type === "baja")).toBe(true);
+    // Already accepted: a second time is refused.
+    expect((await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: buyerAuth, payload: { farmId: "f2" } })).statusCode).toBe(409);
+  });
+});

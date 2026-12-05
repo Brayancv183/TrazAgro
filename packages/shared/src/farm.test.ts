@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Animal, AnimalEvent, Movement, Product } from "./domain";
-import { farmAlerts, monthName, monthSummary, noveltiesFor, shiftMonth } from "./farm";
+import { farmAlerts, lotRotation, monthName, monthSummary, noveltiesFor, shiftMonth } from "./farm";
 
 const TODAY = "2026-10-30";
 const FARM = { createdAt: "2026-01-10T12:00:00Z" };
@@ -75,5 +75,33 @@ describe("monthSummary", () => {
     expect(shiftMonth("2026-01", -1)).toBe("2025-12");
     expect(shiftMonth("2026-12", 1)).toBe("2027-01");
     expect(monthName("2026-10")).toBe("octubre 2026");
+  });
+});
+
+describe("lotRotation", () => {
+  const lot = { id: "L1", farmId: "f", name: "Potrero Alto", maxDays: 5, restDays: 30 };
+  const move = (animalId: string, notes: string, date: string) => ev({ animalId, type: "traslado", notes, date });
+
+  it("counts days with cattle from the first arrival and warns at maxDays", () => {
+    const animals = [animal({ id: "a", lotId: "L1" }), animal({ id: "b", lotId: "L1" })];
+    const events = [move("a", "Potrero Alto", "2026-10-24"), move("b", "Potrero Alto", "2026-10-27")];
+    expect(lotRotation(lot, animals, events, TODAY)).toEqual({ state: "ocupado", days: 6, limit: 5, due: true });
+    expect(lotRotation({ ...lot, maxDays: 10 }, animals, events, TODAY).due).toBe(false);
+  });
+
+  it("counts rest from the last animal that left and says when it is ready", () => {
+    const animals = [animal({ id: "a", lotId: "L2" })];
+    const events = [move("a", "Potrero Alto", "2026-09-01"), move("a", "Lote 2", "2026-09-20")];
+    expect(lotRotation(lot, animals, events, TODAY)).toEqual({ state: "descanso", days: 40, limit: 30, due: true });
+    const alerts = farmAlerts(animals, events, [], [], TODAY, [lot]);
+    expect(alerts.find((x) => x.lotId === "L1")?.title).toBe("Potrero Alto ya descansó");
+  });
+});
+
+describe("stock mínimo", () => {
+  it("warns when a product reaches its minimum, and only once it is set", () => {
+    const low = farmAlerts([], [], [product({ stock: 4, minStock: 5, withdrawalMilkDays: 0, withdrawalMeatDays: 0 })], [], TODAY);
+    expect(low.find((a) => a.id === "minimo:p")?.title).toBe("Quedan pocas: Oxi");
+    expect(farmAlerts([], [], [product({ stock: 4 })], [], TODAY).some((a) => a.id === "minimo:p")).toBe(false);
   });
 });

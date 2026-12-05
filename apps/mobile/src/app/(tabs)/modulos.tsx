@@ -1,6 +1,7 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
-import { canSeeMoney, colors, shadow } from "@trazagro/shared";
+import { canSeeMoney, colors, fonts, shadow } from "@trazagro/shared";
 import { useFarm } from "../../lib/farm";
 import { Icon, type IconName } from "../../ui/Icon";
 import { GreenHeader, Txt } from "../../ui/kit";
@@ -15,7 +16,7 @@ const QUICK: { icon: IconName; label: string; href: Href }[] = [
   { icon: "syringe", label: "Registrar", href: "/evento/nuevo" },
   { icon: "scan", label: "Leer arete", href: "/escanear" },
   { icon: "scale", label: "Pesar", href: "/pesajes" },
-  { icon: "map", label: "Mapa", href: "/mapa" },
+  { icon: "store", label: "Tienda", href: "/tienda" },
 ];
 
 const GROUPS: { title: string; items: Item[] }[] = [
@@ -32,6 +33,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: "Revisar mi hato",
     items: [
       { icon: "drop", label: "Salud y retiros", href: "/salud", tint: "g" },
+      { icon: "scale", label: "Pesajes y crecimiento", href: "/pesajes", tint: "b" },
+      { icon: "camera", label: "Fotos documen\u00ADtales", href: "/fotos", tint: "e" },
       { icon: "calendar", label: "Agenda", href: "/agenda", tint: "y" },
       { icon: "chart", label: "Métricas", href: "/metricas", tint: "b", money: true },
       { icon: "note", label: "Reporte ICA", href: "/ica", tint: "y" },
@@ -49,7 +52,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { icon: "money", label: "Costos", href: "/costos", tint: "y", money: true },
       { icon: "box", label: "Inventario", href: "/inventario", tint: "e" },
-      { icon: "store", label: "Tienda", href: "/tienda", tint: "g", badge: "Pronto" },
+      { icon: "store", label: "Tienda y ofertas", href: "/tienda", tint: "g" },
       { icon: "report", label: "Reportes", href: "/reportes", tint: "b" },
     ],
   },
@@ -66,13 +69,35 @@ const GROUPS: { title: string; items: Item[] }[] = [
   },
 ];
 
+/** Extra words people may type to find a module ("ordeño" finds Leche). */
+const KEYS: Record<string, string> = {
+  "Vacuna o tratamiento": "vacunar medicina desparasitar retiro", Pesaje: "peso kilos bascula cinta", "Parto o servicio": "reproduccion cria monta inseminacion palpar",
+  Leche: "ordeño litros venta", "Salud y retiros": "dias de espera vacunas tratamientos aftosa brucelosis", "Pesajes y crecimiento": "peso ganancia",
+  "Fotos documentales": "evidencia imagenes", Agenda: "calendario tareas recordatorios", Métricas: "rentabilidad indicadores natalidad",
+  "Reporte ICA": "novedades sinigan", "Mapa GPS": "ubicacion collares", Lotes: "potreros rotacion", Costos: "gastos ingresos plata dinero",
+  Inventario: "insumos bodega medicinas herramientas", "Tienda y ofertas": "comprar aretes lector pedido", Reportes: "pdf excel exportar",
+  "Mis fincas": "finca", Usuarios: "equipo mayordomo vaquero permisos roles", Suscripción: "plan pago precio", "Cuenta y respaldo": "nube sesion copia",
+  VetConecta: "veterinario consulta asistente ia", Ajustes: "datos excel importar soporte ayuda",
+};
+const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
 export default function ModulosScreen() {
   const router = useRouter();
   const { role } = useFarm();
   const money = canSeeMoney(role);
+  const [q, setQ] = useState("");
+  const needle = norm(q.trim());
+  const match = (i: Item, group: string) => !needle || norm(`${i.label} ${KEYS[i.label] ?? ""} ${group}`).includes(needle);
+  const found = GROUPS.reduce((n, g) => n + g.items.filter((i) => (money || !i.money) && match(i, g.title)).length, 0);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 8 }}>
       <GreenHeader kicker="MÓDULOS" title="¿Qué quieres hacer?" waveHeight={40}>
+        <View style={s.search}>
+          <Icon name="search" color={colors.textMuted} size={20} />
+          <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Buscar módulo: leche, vacunas, costos…" placeholderTextColor="#9AA39D"
+            accessibilityLabel="Buscar módulo" returnKeyType="search" style={[s.searchInput, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
+          {q ? <Tap accessibilityRole="button" accessibilityLabel="Borrar búsqueda" onPress={() => setQ("")} hitSlop={8}><Icon name="x" color={colors.textMuted} size={18} width={2.4} /></Tap> : null}
+        </View>
         <View style={s.quick}>
           {QUICK.map((q) => (
             <View key={q.label} style={{ flex: 1 }}><Tap accessibilityRole="button" accessibilityLabel={q.label} onPress={() => router.push(q.href)} style={s.quickItem}>
@@ -84,17 +109,18 @@ export default function ModulosScreen() {
       </GreenHeader>
 
       <View style={s.main}>
-        <Rise index={0}>
+        {needle && !found ? <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", padding: 16 }}>{`No encontramos «${q.trim()}». Prueba con otra palabra.`}</Txt> : null}
+        {needle ? null : <Rise index={0}>
           <View style={s.theme}>
             <Txt w="bold" size={15} style={{ flex: 1 }}>Apariencia</Txt>
             {/* Only the light theme exists today: "Noche" is shown as coming soon. */}
             <Segmented variant="tint" height={38} fontSize={14} style={{ width: 190 }} value="claro" onChange={() => {}}
               options={[{ id: "claro", label: "Claro" }, { id: "noche", label: "Noche", a11y: "Noche (pronto)", disabled: true }]} />
           </View>
-        </Rise>
+        </Rise>}
 
         {GROUPS.map((g, gi) => {
-          const items = g.items.filter((i) => money || !i.money);
+          const items = g.items.filter((i) => (money || !i.money) && match(i, g.title));
           if (!items.length) return null;
           return (
             <Rise key={g.title} index={gi + 1} style={{ gap: 8 }}>
@@ -118,6 +144,8 @@ export default function ModulosScreen() {
 
 const s = StyleSheet.create({
   quick: { flexDirection: "row", gap: 8, marginTop: 14 },
+  search: { flexDirection: "row", alignItems: "center", gap: 10, height: 50, marginTop: 12, paddingHorizontal: 16, backgroundColor: colors.card, borderRadius: 25 },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.text, height: 48 },
   quickItem: { alignItems: "center", gap: 6 },
   quickIcon: { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   main: { paddingHorizontal: 16, gap: 14 },

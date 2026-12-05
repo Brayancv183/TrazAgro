@@ -1,4 +1,4 @@
-import { Image, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
@@ -11,6 +11,7 @@ import { Tap } from "../motion";
 import { FlexTap } from "./parts";
 import { pickPhoto } from "./photo";
 import { statusOf } from "./status";
+import { ZoomImage } from "../ZoomImage";
 
 /** Mini profile that opens from a row of the herd list (SheetAnimal.dc). */
 export function AnimalSheet({ row, onClose, canEdit, onChanged }: { row?: HerdRow; onClose: () => void; canEdit: boolean; onChanged: () => void }) {
@@ -43,7 +44,7 @@ export function AnimalSheet({ row, onClose, canEdit, onChanged }: { row?: HerdRo
           </View>
 
           <View style={s.photo} accessibilityLabel={r.photo ? `Foto de ${label}` : `${label} todavía no tiene foto`}>
-            {r.photo ? <Image source={{ uri: r.photo.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : (
+            {r.photo ? <ZoomImage uri={r.photo.uri} style={StyleSheet.absoluteFill} caption={`Foto de ${label}`} /> : (
               <>
                 <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
                   <Defs><RadialGradient id="g" cx="60%" cy="55%" r="75%"><Stop offset="0" stopColor={colors.hoja} /><Stop offset="1" stopColor={colors.selva} /></RadialGradient></Defs>
@@ -110,7 +111,7 @@ function Mini({ k, v }: { k: string; v: string }) {
 
 const s = StyleSheet.create({
   status: { backgroundColor: colors.limaSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  photo: { height: 150, borderRadius: 22, overflow: "hidden", backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
+  photo: { width: "100%", aspectRatio: 16 / 10, maxHeight: 260, borderRadius: 22, overflow: "hidden", backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   photoRing: { width: 56, height: 56, borderRadius: 28, backgroundColor: "rgba(174,213,129,0.18)", borderWidth: 2, borderStyle: "dashed", borderColor: colors.lima, alignItems: "center", justifyContent: "center" },
   photoBtn: { height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.92)", flexDirection: "row", alignItems: "center", gap: 6 },
   mini: { flex: 1, backgroundColor: colors.crema, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 8 },

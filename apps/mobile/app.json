@@ -52,7 +52,22 @@
           "photosPermission": "TrazAgro usa tus fotos para documentar a tus animales.",
           "cameraPermission": "TrazAgro usa la cámara para tomar fotos de tus animales y escanear códigos."
         }
-      ]
+      ],
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TrazAgro usa la cámara para leer el código QR del arete de tus animales y tomar fotos.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1B5E20"
+        }
+      ],
+      "expo-asset"
     ]
   }
 }

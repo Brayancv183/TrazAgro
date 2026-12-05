@@ -81,7 +81,7 @@ export function parseAnimalsCsv(text: string): { rows: ImportRow[]; problems: Im
     const [tag = "", rfid = "", name = "", sexRaw = "", breed = "", birthRaw = "", originRaw = ""] = c;
     const tagVisual = tag.replace(/\s+/g, "") || undefined;
     const chip = rfid.replace(/\s+/g, "") || undefined;
-    if (!tagVisual && !chip && !name) return problems.push({ line, text: "Falta el arete, el RFID o el nombre." });
+    if (!tagVisual && !chip && !name) return problems.push({ line, text: "Falta el arete, el chip o el nombre." });
     const sex = parseSex(sexRaw);
     if (!sex) return problems.push({ line, text: `Sexo “${sexRaw || "vacío"}”: escribe hembra o macho.` });
     const birthDate = parseBirth(birthRaw);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AnimalEvent, Product } from "./domain";
 import { isNewer } from "./sync";
-import { addDays, ageText, categoryOf, doseAmount, exitCheck, inWithdrawal, money, normalizePhone, num, plural, shortDate, weightSummary, withdrawalFor, withdrawalPreview } from "./rules";
+import { addDays, ageText, categoryOf, doseAmount, exitCheck, inWithdrawal, money, normalizePhone, num, plural, shortDate, weightSummary, withdrawalFor, withdrawalPreview , weightFromTape } from "./rules";
 
 const ev = (over: Partial<AnimalEvent>): AnimalEvent => ({
   id: Math.random().toString(36), farmId: "f", animalId: "a", type: "nota", date: "2026-10-01", createdAt: "2026-10-01T10:00:00Z", ...over,
@@ -148,5 +148,15 @@ describe("isNewer (last write wins)", () => {
     expect(isNewer({ updatedAt: "2026-10-30T09:00:00Z" }, { updatedAt: "2026-10-30T10:00:00Z" })).toBe(false);
     expect(isNewer({ updatedAt: "2026-10-30T10:00:00Z" }, { updatedAt: "2026-10-30T10:00:00Z" })).toBe(false);
     expect(isNewer({ createdAt: "2026-10-30T10:00:00Z" }, undefined)).toBe(true);
+    expect(isNewer({ stock: 3 }, { stock: 5 })).toBe(true);
+  });
+});
+
+describe("peso con cinta", () => {
+  it("estima los kilos con el perímetro torácico, y mejor con el largo", () => {
+    expect(weightFromTape(180)).toBe(496);
+    expect(weightFromTape(150)).toBe(287);
+    expect(weightFromTape(180, 160)).toBe(478);
+    expect(weightFromTape(30)).toBeUndefined();
   });
 });

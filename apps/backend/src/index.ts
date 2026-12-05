@@ -16,7 +16,7 @@ await migrate(db);
 // Development runs many logins from localhost (tests, several tabs): only production uses the strict limits.
 const limits = process.env.NODE_ENV === "production" ? DEFAULT_LIMITS
   : { otpRequest: { max: 500, windowMs: 15 * 60_000 }, otpVerify: { max: 1000, windowMs: 15 * 60_000 } };
-const app = await buildApp({ db, sms: consoleSms, jwtSecret: secret, logger: true, limits, trustProxy: process.env.TRUST_PROXY === "1" });
+const app = await buildApp({ db, sms: consoleSms, jwtSecret: secret, logger: true, limits, trustProxy: process.env.TRUST_PROXY === "1", publicUrl: process.env.PUBLIC_URL });
 const port = Number(process.env.PORT ?? 4000);
 
 try {

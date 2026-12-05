@@ -14,6 +14,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Banner, Button, Chip, EarTag, Empty, Field, GreenHeader, Sheet, Txt, tagTone } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { Badge, Bar, HeaderAction, Segmented, SectionLabel } from "../ui/campo/parts";
+import { OfferNudge } from "../ui/OfferNudge";
 
 const STATE_TONE: Record<ReproState, { bg: string; fg: string }> = {
   prenada: { bg: colors.limaSoft, fg: colors.selva },
@@ -131,6 +132,7 @@ export default function ReproduccionScreen() {
           right={canEdit ? <HeaderAction label="Servicio o parto" onPress={() => { setSaved(undefined); setPicking(true); }} /> : undefined} />
 
         <View style={s.main}>
+          <OfferNudge where="reproduccion" />
           {saved ? <Banner icon="check" tone="ok" title={saved} /> : null}
           <Rise index={0} style={{ flexDirection: "row", gap: 10 }}>
             <View style={[s.stat, { backgroundColor: colors.selva }]}>
@@ -200,34 +202,35 @@ export default function ReproduccionScreen() {
         </View>
       </ScrollView>
 
-      <Sheet open={picking} onClose={() => setPicking(false)} title="¿De cuál hembra?">
-        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 8 }}>
-          {cows.map((c) => (
-            <Tap key={c.cow.id} accessibilityRole="button" accessibilityLabel={`Elegir a ${animalLabel(c.cow)}`} onPress={() => { setPicking(false); setTarget(c); }} style={s.pickRow}>
-              <EarTag code={c.cow.tagVisual} size={32} tone={tagTone(c.cow.sex)} />
-              <Txt w="bold" size={16} style={{ flex: 1 }}>{animalLabel(c.cow)}</Txt>
-              <Txt w="bold" size={12} color={STATE_TONE[c.status.state].fg}>{REPRO_LABEL[c.status.state]}</Txt>
-            </Tap>
-          ))}
-        </ScrollView>
-      </Sheet>
-
-      <Sheet open={!!target && !action} onClose={() => setTarget(undefined)} title={target ? `${animalLabel(target.cow)}: ¿qué pasó?` : ""}>
-        <View style={{ gap: 10 }}>
-          {canEdit ? (
-            <>
-              <Option icon="heart" label="Servicio: monta o inseminación" onPress={() => setAction("servicio")} />
-              {target?.status.lastService ? <Option icon="vet" label="Palpación: preñada o vacía" onPress={() => setAction("diagnostico")} /> : null}
-              {target?.status.state === "prenada" && !target.status.dried ? <Option icon="milk" label="Secado" onPress={() => setAction("secado")} /> : null}
-              <Option icon="tag" label="Parto: registrar la cría" onPress={() => { const id = target!.cow.id; setTarget(undefined); router.push({ pathname: "/animal/nuevo", params: { motherId: id } }); }} />
-            </>
-          ) : null}
-          <Option icon="cow" label="Ver ficha" onPress={() => { const id = target!.cow.id; setTarget(undefined); router.push({ pathname: "/animal/[id]", params: { id } }); }} />
-        </View>
-      </Sheet>
-
-      <Sheet open={!!target && !!action} onClose={() => setAction(undefined)} title={{ servicio: "Servicio", diagnostico: "Palpación", secado: "Secado" }[action ?? "servicio"]}>
-        {target && action ? (
+      {/*
+        One sheet that changes its content (pick the cow → what happened → form). Closing one Modal while opening
+        another froze the screen on phones (an invisible layer kept the touches), so the steps share one Modal.
+      */}
+      <Sheet open={picking || !!target} onClose={() => { setPicking(false); setTarget(undefined); setAction(undefined); }}
+        title={!target ? "¿De cuál hembra?" : action ? { servicio: "Servicio", diagnostico: "Palpación", secado: "Secado" }[action] : `${animalLabel(target.cow)}: ¿qué pasó?`}>
+        {!target ? (
+          <View style={{ gap: 8 }}>
+            {cows.map((c) => (
+              <Tap key={c.cow.id} accessibilityRole="button" accessibilityLabel={`Elegir a ${animalLabel(c.cow)}`} onPress={() => { setTarget(c); setPicking(false); }} style={s.pickRow}>
+                <EarTag code={c.cow.tagVisual} size={32} tone={tagTone(c.cow.sex)} />
+                <Txt w="bold" size={16} style={{ flex: 1 }}>{animalLabel(c.cow)}</Txt>
+                <Txt w="bold" size={12} color={STATE_TONE[c.status.state].fg}>{REPRO_LABEL[c.status.state]}</Txt>
+              </Tap>
+            ))}
+          </View>
+        ) : !action ? (
+          <View style={{ gap: 10 }}>
+            {canEdit ? (
+              <>
+                <Option icon="heart" label="Servicio: monta o inseminación" onPress={() => setAction("servicio")} />
+                {target.status.lastService ? <Option icon="vet" label="Palpación: preñada o vacía" onPress={() => setAction("diagnostico")} /> : null}
+                {target.status.state === "prenada" && !target.status.dried ? <Option icon="milk" label="Secado" onPress={() => setAction("secado")} /> : null}
+                <Option icon="tag" label="Parto: registrar la cría" onPress={() => { const id = target.cow.id; setTarget(undefined); router.push({ pathname: "/animal/nuevo", params: { motherId: id } }); }} />
+              </>
+            ) : null}
+            <Option icon="cow" label="Ver ficha" onPress={() => { const id = target.cow.id; setTarget(undefined); router.push({ pathname: "/animal/[id]", params: { id } }); }} />
+          </View>
+        ) : (
           <ReproForm action={action} after={action === "diagnostico" ? target.status.lastService : undefined} onSave={async (date, notes) => {
             await recordSimple(db, farmId, [target.cow.id], action, date, notes);
             setSaved(`Guardado para ${animalLabel(target.cow)}`);
@@ -235,7 +238,7 @@ export default function ReproduccionScreen() {
             setTarget(undefined);
             reload();
           }} />
-        ) : null}
+        )}
       </Sheet>
     </View>
   );

@@ -244,12 +244,12 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
   }
 
   return (
-    <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+    <View style={{ gap: 12 }}>
       <Segmented variant="tint" height={36} fontSize={14} pillColor={accent} value={kind} onChange={onKind}
         options={[{ id: "gasto", label: "Gasto" }, { id: "ingreso", label: "Ingreso" }]} />
       <View style={s.amount}>
         <Txt w="extrabold" size={26} color={colors.textMuted}>$</Txt>
-        <TextInput value={amount.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => { setError(undefined); setAmount(t.replace(/\D/g, "")); }}
+        <TextInput maxFontSizeMultiplier={1.2} value={amount.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => { setError(undefined); setAmount(t.replace(/\D/g, "")); }}
           keyboardType="number-pad" placeholder="Ej: 320000" placeholderTextColor="#9AA39D" accessibilityLabel="Valor"
           style={[s.amountInput, { fontFamily: fonts.extrabold }]} />
       </View>
@@ -264,7 +264,7 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
           );
         })}
       </View>
-      <TextInput value={description} onChangeText={setDescription} accessibilityLabel="Detalle (opcional)" placeholderTextColor="#9AA39D"
+      <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Detalle (opcional)" placeholderTextColor="#9AA39D"
         placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos" : "Ej: Leche de la quincena"} style={[s.detail, { fontFamily: fonts.regular }]} />
       <DateField label="Fecha" value={date} onChange={(v) => { setError(undefined); setDate(v); }} />
       <View style={s.photo} accessibilityLabel="Foto del recibo: muy pronto">
@@ -276,7 +276,7 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
       </View>
       {error ? <Txt w="semibold" size={14} color={colors.danger}>{error}</Txt> : null}
       <Button kind={kind === "gasto" ? "danger" : "primary"} label={kind === "gasto" ? "Guardar gasto" : "Guardar ingreso"} onPress={save} style={{ backgroundColor: accent }} />
-    </ScrollView>
+    </View>
   );
 }
 

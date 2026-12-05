@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, money } from "@trazagro/shared";
+import { colors, money, PLAN_LIST, shortDate, todayDay } from "@trazagro/shared";
+import { effectivePlan, getPlanState } from "../lib/plan";
+import { useDbQuery } from "../lib/useDb";
 import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
 import { Icon } from "../ui/Icon";
@@ -10,16 +12,16 @@ import { Rise, Tap } from "../ui/motion";
 import { CuentaHeader, StatusCard } from "../ui/cuenta/parts";
 import { CATALOG } from "../ui/cuenta/catalog";
 
-const PLANS = [
-  { id: "esencial", name: "Esencial", month: 49000, from: false, desc: "Hasta 50 animales · fichas, salud y alertas · reportes ICA · lector RFID" },
-  { id: "pro", name: "Pro", month: 149000, from: false, desc: "Todo lo Esencial + animales ilimitados · GPS LoRa, mapa y geocerca · equipo con roles" },
-  { id: "gremio", name: "Gremio / Multi-finca", month: 299000, from: true, desc: "Varias fincas y métricas agregadas · acompañamiento del gremio" },
-];
+const PLANS = PLAN_LIST.filter((p) => p.month > 0);
 
 /** Plans (Suscripcion.dc). During the pilot everything is free; payments (PSE, Nequi) are connected in phase 2. */
 export default function SuscripcionScreen() {
   const router = useRouter();
   const { farm } = useFarm();
+  const today = todayDay();
+  const { data: state } = useDbQuery((d) => getPlanState(d), []);
+  const current = state ? effectivePlan(state, today) : undefined;
+  const onTrial = !!state?.trial && state.trial.until >= today;
   const [yearly, setYearly] = useState(false);
   const [asked, setAsked] = useState<string>();
   const price = (m: number) => money(yearly ? m * 10 : m);
@@ -54,11 +56,15 @@ export default function SuscripcionScreen() {
         <Rise index={0}>
           <View style={[s.card, s.current]}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Txt w="extrabold" size={18} color={colors.onDark}>Piloto gratis</Txt>
+              <Txt w="extrabold" size={18} color={colors.onDark}>{current ? `${current.name}${onTrial ? " · prueba gratis" : ""}` : "…"}</Txt>
               <View style={s.badge}><Txt w="extrabold" size={11} color={colors.selva}>Tu plan actual</Txt></View>
             </View>
-            <Txt w="extrabold" size={24} color={colors.onDark} style={{ letterSpacing: -0.5 }}>$0 <Txt w="bold" size={14} color={colors.onDarkMuted}>mientras dura el piloto</Txt></Txt>
-            <Txt size={13} color="#DDE7DE" style={{ lineHeight: 19 }}>Usas todo sin pagar. Cuando termine el piloto eliges uno de estos planes.</Txt>
+            <Txt w="extrabold" size={24} color={colors.onDark} style={{ letterSpacing: -0.5 }}>
+              {onTrial ? "$0 " : current && current.month ? `${price(current.month)} ` : "$0 "}<Txt w="bold" size={14} color={colors.onDarkMuted}>{onTrial ? `hasta el ${shortDate(state!.trial!.until)}` : current && current.month ? per : "para siempre"}</Txt>
+            </Txt>
+            <Txt size={13} color="#DDE7DE" style={{ lineHeight: 19 }}>
+              {current ? `${current.animals === null ? "Animales ilimitados" : `Hasta ${current.animals} animales`} · ${current.farms === null ? "fincas ilimitadas" : `hasta ${current.farms} fincas`}${current.storeDiscount ? ` · ${current.storeDiscount} % en la Tienda` : ""}. Si pasas el tope, tus datos nunca se bloquean.` : ""}
+            </Txt>
           </View>
         </Rise>
 
@@ -87,12 +93,12 @@ export default function SuscripcionScreen() {
             <View style={s.shopIcon}><Icon name="tag" color="#FFFFFF" size={22} /></View>
             <View style={{ flex: 1, gap: 2 }}>
               <Txt w="extrabold" size={15} color={colors.tierraDeep}>Aretes y GPS para tu finca</Txt>
-              <Txt size={13} color={colors.tierraDeep}>{`Kit RFID ${money(rfid.price)} · Orejera GPS ${money(gps.price)}`}</Txt>
+              <Txt size={13} color={colors.tierraDeep}>{`Kit de aretes ${money(rfid.price)} · Orejera GPS ${money(gps.price)}`}</Txt>
             </View>
             <Icon name="chevron" color={colors.tierraDeep} size={18} width={2.4} />
           </Tap>
         </Rise>
-        <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>Durante el piloto no se cobra nada · Pago con PSE y Nequi llega en la fase 2</Txt>
+        <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>Durante el piloto no se cobra nada · Pago con PSE y Nequi llega en la fase 2 · La prueba gratis se da una vez</Txt>
       </View>
     </ScrollView>
   );

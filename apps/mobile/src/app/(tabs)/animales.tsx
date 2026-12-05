@@ -12,6 +12,8 @@ import { Rise, Tap } from "../../ui/motion";
 import { TAB_BAR_SPACE } from "../../ui/TabBar";
 import { AnimalSheet } from "../../ui/animales/AnimalSheet";
 import { FiltersSheet, passes, type FilterKey } from "../../ui/animales/FiltersSheet";
+import { OfferNudge } from "../../ui/OfferNudge";
+import { useBrandRefresh } from "../../ui/BrandRefresh";
 
 type Quick = "todos" | "hembras" | "machos" | "alerta" | "prenadas";
 const QUICK: { id: Quick; label: string }[] = [
@@ -31,6 +33,7 @@ export default function AnimalesScreen() {
   const [filtering, setFiltering] = useState(false);
   const [openId, setOpenId] = useState<string>();
   const { data, reload } = useDbQuery((db) => loadHerd(db, id), [id]);
+  const { refreshControl, banner } = useBrandRefresh(async () => reload());
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const lots = data?.lots ?? [];
 
@@ -48,6 +51,7 @@ export default function AnimalesScreen() {
 
   const header = (
     <>
+      {banner}
       <View style={[s.header, { paddingTop: insets.top + 20 }]}>
         <View style={s.headTop}>
           <View style={{ gap: 4, flex: 1 }}>
@@ -57,15 +61,15 @@ export default function AnimalesScreen() {
             </Txt>
           </View>
           {canEdit ? (
-            <Tap accessibilityRole="link" accessibilityLabel="Importar animales" onPress={() => router.push("/ajustes")} style={s.import}>
-              <Txt w="semibold" size={13} color={colors.onDark}>Importar</Txt>
+            <Tap accessibilityRole="link" accessibilityLabel="Agregar varios animales" onPress={() => router.push("/animal/rapido")} style={s.import}>
+              <Txt w="semibold" size={13} color={colors.onDark}>Agregar varios</Txt>
             </Tap>
           ) : null}
         </View>
         <View style={s.searchRow}>
           <View style={s.search}>
             <Icon name="search" color={colors.textMuted} size={20} />
-            <TextInput value={q} onChangeText={setQ} placeholder="Nombre, arete o RFID" placeholderTextColor="#8A938D"
+            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Nombre, arete o chip" placeholderTextColor="#8A938D"
               style={s.searchInput} accessibilityLabel="Buscar animal" />
           </View>
           <Tap accessibilityRole="button" accessibilityLabel={on.size ? `Más filtros, ${on.size} activos` : "Más filtros"} onPress={() => setFiltering(true)} style={s.filterBtn}>
@@ -80,6 +84,7 @@ export default function AnimalesScreen() {
           <Chip key={f.id} label={f.label} active={quick === f.id && !(f.id === "todos" && on.size > 0)} onPress={() => { setQuick(f.id); if (f.id === "todos") setOn(new Set()); }} />
         ))}
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}><OfferNudge where="animales" /></View>
     </>
   );
 
@@ -90,6 +95,7 @@ export default function AnimalesScreen() {
         keyExtractor={(r) => r.a.id}
         contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }}
         keyboardShouldPersistTaps="handled"
+        refreshControl={refreshControl}
         ListHeaderComponent={header}
         ListEmptyComponent={data ? <Empty title="No hay animales" text={q || quick !== "todos" || on.size ? "Prueba con otra búsqueda o filtro." : "Registra el primero con el botón Nuevo."} /> : undefined}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
@@ -115,7 +121,7 @@ function Row({ r, index, onPress }: { r: HerdRow; index: number; onPress: () => 
           <Txt size={13} color={colors.textMuted} numberOfLines={1}>{[a.breed ?? r.category.charAt(0).toUpperCase() + r.category.slice(1), r.lotShort ?? "Sin lote"].join(" · ")}</Txt>
         </View>
         <View style={{ alignItems: "flex-end", gap: 6 }}>
-          {a.rfid ? <Pill label="RFID" tone="earth" /> : <Pill label="Sin RFID" tone="muted" />}
+          {a.rfid ? <Pill label="Con chip" tone="earth" /> : <Pill label="Sin chip" tone="muted" />}
           {alert ? <Pill label={alert.label} tone={alert.tone} /> : null}
         </View>
       </Tap>

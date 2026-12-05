@@ -24,7 +24,7 @@ const QUESTIONS: Question[] = [
   { key: "hato", q: "¿Cuántos animales tienes?", h: "Un número aproximado está bien.", multi: false, opts: [
     ["s", "Menos de 20", "", "cow", "g"], ["m", "Entre 20 y 100", "", "cow", "g"], ["l", "Entre 100 y 500", "", "cow", "g"], ["xl", "Más de 500", "Te contacta un asesor", "cow", "g"]] },
   { key: "ident", q: "¿Cómo identificas a tus animales?", h: "Puedes marcar varias.", multi: true, opts: [
-    ["visual", "Arete de número", "Arete plástico visual", "tag", "e"], ["rfid", "Arete RFID", "Electrónico, norma ICA", "scan", "g"], ["gps", "Orejera GPS", "Ubicación en el mapa", "map", "b"], ["nada", "Todavía no", "Te ayudamos a empezar", "store", "y"]] },
+    ["visual", "Arete de número", "Arete plástico visual", "tag", "e"], ["rfid", "Arete con chip", "Electrónico, norma ICA", "scan", "g"], ["gps", "Orejera GPS", "Ubicación en el mapa", "map", "b"], ["nada", "Todavía no", "Te ayudamos a empezar", "store", "y"]] },
   { key: "meta", q: "¿Qué quieres controlar primero?", h: "Puedes marcar varias.", multi: true, opts: [
     ["vac", "Vacunas y salud", "", "syringe", "g"], ["leche", "Producción de leche", "", "drop", "b"], ["peso", "Peso y crecimiento", "", "scale", "e"], ["partos", "Partos y preñeces", "", "heart", "r"], ["mapa", "Dónde está el ganado", "", "map", "b"], ["plata", "Costos y ganancias", "", "money", "y"]] },
 ];

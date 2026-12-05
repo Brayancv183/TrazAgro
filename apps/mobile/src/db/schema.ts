@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { seedDemo, seedDemoV5 } from "./seed";
 
-const DATABASE_VERSION = 7;
+const DATABASE_VERSION = 12;
 
 /** Runs before the app renders (SQLiteProvider onInit). Each block upgrades one version. */
 export async function migrate(db: SQLiteDatabase) {
@@ -170,6 +170,43 @@ CREATE TABLE IF NOT EXISTS photos (
 CREATE INDEX IF NOT EXISTS photos_animal ON photos(animal_id, created_at);
 `);
     version = 7;
+  }
+
+  if (version === 7) {
+    // Free labels per animal (JSON array) and editable milkings (correction date + tombstone).
+    await db.execAsync(`
+ALTER TABLE animals ADD COLUMN tags TEXT;
+ALTER TABLE milk ADD COLUMN updated_at TEXT;
+ALTER TABLE milk ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+`);
+    version = 8;
+  }
+
+  if (version === 8) {
+    // Pasture rotation: warn after N days with cattle, and after N days of rest.
+    await db.execAsync(`
+ALTER TABLE lots ADD COLUMN max_days INTEGER;
+ALTER TABLE lots ADD COLUMN rest_days INTEGER;
+`);
+    version = 9;
+  }
+
+  if (version === 9) {
+    // Optional minimum stock per product, to warn before it runs out.
+    await db.execAsync("ALTER TABLE products ADD COLUMN min_stock REAL;");
+    version = 10;
+  }
+
+  if (version === 10) {
+    // Photo of each inventory product (the bottle, the bag, its label). Local only, like the other photos.
+    await db.execAsync("ALTER TABLE photos ADD COLUMN product_id TEXT;");
+    version = 11;
+  }
+
+  if (version === 11) {
+    // Photos backed up in the cloud: 1 once this phone uploaded it (or it came down from the cloud).
+    await db.execAsync("ALTER TABLE photos ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;");
+    version = 12;
   }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);

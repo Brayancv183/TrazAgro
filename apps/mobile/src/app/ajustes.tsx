@@ -4,16 +4,23 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { canWrite, colors, fonts, plural, shortDate } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
-import { importAnimals, IMPORT_TEMPLATE, parseAnimalsCsv, type ImportProblem, type ImportRow } from "../db/cuenta";
+import { importAnimals, parseAnimalsCsv, type ImportProblem, type ImportRow } from "../db/cuenta";
 import { API_URL } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession } from "../lib/session";
-import { shareText } from "../lib/share";
+import { saveFile } from "../lib/files";
+import { buildFullReport, reportHtml } from "../lib/reports";
+import { FAQ, openEmail, openWhatsApp, SUPPORT } from "../lib/support";
+import { refreshReminders } from "../lib/notify";
+import { checkNewAnimal } from "../lib/plan";
 import { syncStatus, type SyncStatus } from "../sync/engine";
 import { Icon, type IconName } from "../ui/Icon";
-import { Pill, Txt } from "../ui/kit";
+import { Banner, Pill, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { CuentaHeader, ListRow, Segmented, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
+import { appQr, logoDataUri } from "../lib/brand";
+import { animalsTemplateXlsx, reportXlsx, xlsxToCsv } from "../lib/excel";
+import { File } from "expo-file-system";
 
 /**
  * Settings + data import/export (Datos.dc): backup state, CSV import of animals into the current farm,
@@ -22,7 +29,11 @@ import { CuentaHeader, ListRow, Segmented, SectionKicker, SoftCard, StatusCard }
 export default function AjustesScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
-  const { farm, farms, role, refresh } = useFarm();
+  const { farm, farms, role, refresh, can } = useFarm();
+  const [exporting, setExporting] = useState<"csv" | "pdf">();
+  const [exported, setExported] = useState<string>();
+  const [help, setHelp] = useState(false);
+  const [reminders, setReminders] = useState(true);
   const [hideDemo, setHideDemo] = useState(false);
   const [consent, setConsent] = useState<string>();
   const [sync, setSync] = useState<{ status: SyncStatus; logged: boolean }>();
@@ -30,6 +41,7 @@ export default function AjustesScreen() {
 
   useFocusEffect(useCallback(() => {
     getPref(db, "hide_demo").then((v) => setHideDemo(v === "1"));
+    getPref(db, "reminders").then((v) => setReminders(v !== "0"));
     getPref(db, "consent_1581").then(setConsent);
     (async () => setSync({ status: await syncStatus(db), logged: !!(await loadSession()) }))();
   }, [db]));
@@ -41,9 +53,27 @@ export default function AjustesScreen() {
     await refresh();
   }
 
+  /** "Todo en Excel" (CSV) or "Copia completa" (PDF): every report with the whole history, downloaded to the phone. */
+  async function exportAll(kind: "csv" | "pdf") {
+    if (!farm) return;
+    setExporting(kind);
+    setExported(undefined);
+    try {
+      const r = await buildFullReport(db, farm.id, can("movements"));
+      if (!r) return;
+      const res = await saveFile(kind === "csv" ? { kind: "xlsx", name: `${r.fileBase.replace("Copia_completa", "Todo_en_Excel")}.xlsx`, base64: reportXlsx(r) } : { kind, name: `${r.fileBase}.pdf`, html: reportHtml(r, { logo: await logoDataUri(), qrApp: await appQr() }) }, r.title);
+      if (res !== "cancelled") setExported(kind === "csv" ? "Todo en Excel: descargado" : "Copia completa en PDF: lista");
+    } catch {
+      setExported("No se pudo preparar el archivo. Intenta de nuevo.");
+    } finally {
+      setExporting(undefined);
+    }
+  }
+
   const last = sync?.status.lastSync ? new Date(sync.status.lastSync).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : undefined;
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView style={{ backgroundColor: colors.crema }} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <CuentaHeader kicker="TRAZAGRO" title="Ajustes y datos" />
       <View style={{ paddingHorizontal: 16, paddingTop: 4, gap: 14 }}>
@@ -55,7 +85,7 @@ export default function AjustesScreen() {
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt w="extrabold" size={15}>{!sync.logged ? "Sin copia en la nube" : sync.status.pending ? `${plural(sync.status.pending, "cambio", "cambios")} sin subir` : "Todo está respaldado"}</Txt>
-                <Txt size={13} color={colors.textMuted}>{!sync.logged ? "Inicia sesión para respaldar tus fincas" : last ? `Última copia en la nube: ${last}` : "Todavía no se ha sincronizado"}</Txt>
+                <Txt size={13} color={colors.textMuted}>{!sync.logged ? "Inicia sesión para respaldar tus fincas" : last ? `Última copia en la nube: ${last}` : "Todavía no se ha guardado en la nube"}</Txt>
               </View>
               <Tap accessibilityRole="link" accessibilityLabel={sync.logged ? "Subir cambios" : "Iniciar sesión"} onPress={() => router.push("/cuenta")} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 4 }}>
                 <Txt w="extrabold" size={13} color={colors.link}>{sync.logged ? "Subir" : "Entrar"}</Txt>
@@ -71,9 +101,11 @@ export default function AjustesScreen() {
         <Rise index={2} style={{ gap: 8 }}>
           <SectionKicker>SACAR MIS DATOS</SectionKicker>
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <BigLink icon="report" label="Reportes en Excel" onPress={() => router.push("/reportes")} />
-            <BigLink icon="sync" label="Copia en la nube" onPress={() => router.push("/cuenta")} />
+            <BigLink icon="report" label={exporting === "csv" ? "Preparando…" : "Todo en Excel"} onPress={() => exportAll("csv")} />
+            <BigLink icon="download" label={exporting === "pdf" ? "Preparando…" : "Copia completa"} onPress={() => exportAll("pdf")} />
           </View>
+          {exported ? <Banner icon={exported.startsWith("No") ? "alert" : "check"} tone={exported.startsWith("No") ? "danger" : "ok"} title={exported} /> : null}
+          <Txt size={12} color={colors.textMuted}>Todo en Excel: animales, salud, leche, pesajes, reproducción, inventario y costos en un archivo para editar. Copia completa: lo mismo en PDF con el logo. Para un reporte por periodo usa Reportes.</Txt>
         </Rise>
 
         <Rise index={3} style={{ gap: 8 }}>
@@ -94,6 +126,25 @@ export default function AjustesScreen() {
               </View>
               <Pill label="Pronto" tone="muted" />
             </ListRow>
+            <ListRow style={{ flexDirection: "column", alignItems: "stretch", gap: 8, paddingVertical: 12 }}>
+              <View style={{ gap: 2 }}>
+                <Txt w="bold" size={15}>Recordatorios en el celular</Txt>
+                <Txt size={12} color={colors.textMuted}>«Mañana toca palpar a Miel», «Hoy termina el retiro de Canela», «Esta semana vence la vacuna». Funcionan sin internet.</Txt>
+              </View>
+              <Segmented label="Recordatorios en el celular" track={colors.card} value={reminders ? "si" : "no"}
+                onChange={async (v) => { setReminders(v === "si"); await setPref(db, "reminders", v === "si" ? "1" : "0"); await refreshReminders(db, v === "si"); }}
+                options={[{ id: "si", label: "Activados" }, { id: "no", label: "Apagados" }]} />
+            </ListRow>
+            <Tap accessibilityRole="button" accessibilityLabel="Servicio al cliente" onPress={() => setHelp(true)}>
+              <ListRow>
+                <View style={[s.round, { backgroundColor: colors.greenSoft }]}><Icon name="chat" color={colors.selva} size={20} /></View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt w="bold" size={15}>Servicio al cliente</Txt>
+                  <Txt size={12} color={colors.textMuted}>WhatsApp, correo y preguntas frecuentes</Txt>
+                </View>
+                <Icon name="chevron" color={colors.textMuted} size={18} />
+              </ListRow>
+            </Tap>
             <ListRow style={{ flexDirection: "column", alignItems: "stretch", gap: 6, paddingVertical: 12 }}>
               <Txt w="bold" size={15}>Privacidad y datos personales</Txt>
               <Txt size={12} color={colors.textMuted}>
@@ -120,6 +171,27 @@ export default function AjustesScreen() {
         <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>{`TrazAgro 1.0 · piloto · Servidor: ${API_URL}`}</Txt>
       </View>
     </ScrollView>
+      <Sheet open={help} onClose={() => setHelp(false)} title="Servicio al cliente">
+        <View style={{ gap: 12 }}>
+          <Txt size={14} color={colors.textMuted}>{`Te ayudamos con la app, tu plan o un pedido de la Tienda. ${SUPPORT.hours}.`}</Txt>
+          <Tap accessibilityRole="button" accessibilityLabel="Escribir por WhatsApp" onPress={() => openWhatsApp(`Hola, necesito ayuda con TrazAgro${farm ? ` (finca ${farm.name})` : ""}.`)} style={[s.helpBtn, { backgroundColor: colors.selva }]}>
+            <Icon name="chat" color={colors.lima} size={20} />
+            <Txt w="bold" size={16} color={colors.onDark}>Escribir por WhatsApp</Txt>
+          </Tap>
+          <Tap accessibilityRole="button" accessibilityLabel="Enviar un correo" onPress={() => openEmail("Ayuda con TrazAgro")} style={[s.helpBtn, { backgroundColor: colors.limaSoft }]}>
+            <Icon name="note" color={colors.selva} size={20} />
+            <Txt w="bold" size={16} color={colors.selva}>{SUPPORT.email}</Txt>
+          </Tap>
+          <Txt w="extrabold" size={16} style={{ marginTop: 4 }}>Preguntas frecuentes</Txt>
+          {FAQ.map(([q, a]) => (
+            <View key={q} style={s.faq}>
+              <Txt w="bold" size={14}>{q}</Txt>
+              <Txt size={13} color={colors.textMuted}>{a}</Txt>
+            </View>
+          ))}
+        </View>
+      </Sheet>
+    </View>
   );
 }
 
@@ -134,19 +206,38 @@ function BigLink({ icon, label, onPress }: { icon: IconName; label: string; onPr
   );
 }
 
-/** Web only: opens the file chooser and reads a .csv/.txt as text. */
-function pickCsvFile(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv,.txt,text/csv,text/plain";
-    input.onchange = () => {
-      const f = input.files?.[0];
-      if (!f) return resolve(undefined);
-      f.text().then(resolve, () => resolve(undefined));
-    };
-    input.click();
-  });
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Opens the file chooser (phone or computer) and reads an Excel (.xlsx) or .csv as ";"-separated text. */
+async function pickSheetFile(): Promise<string | undefined> {
+  if (Platform.OS === "web") {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".xlsx,.csv,.txt,text/csv,text/plain," + XLSX_MIME;
+      input.onchange = async () => {
+        const f = input.files?.[0];
+        if (!f) return resolve(undefined);
+        try {
+          if (/\.xlsx$/i.test(f.name)) {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            let bin = "";
+            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+            resolve(xlsxToCsv(btoa(bin)));
+          } else resolve(await f.text());
+        } catch { resolve(undefined); }
+      };
+      input.click();
+    });
+  }
+  try {
+    const picked = await File.pickFileAsync({ mimeTypes: [XLSX_MIME, "text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel"] });
+    if (picked.canceled) return undefined;
+    const f = picked.result;
+    return /\.xlsx$/i.test(f.name) ? xlsxToCsv(await f.base64()) : await f.text();
+  } catch {
+    return undefined;
+  }
 }
 
 /** "Traer animales desde Excel": template → fill → paste or pick → review → save. */
@@ -161,7 +252,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
   const review = (t: string) => { setText(t); setResult(undefined); setParsed(t.trim() ? parseAnimalsCsv(t) : undefined); };
 
   async function pick() {
-    const t = await pickCsvFile();
+    const t = await pickSheetFile();
     if (t !== undefined) { setPasting(true); review(t); }
   }
 
@@ -169,6 +260,8 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
     if (!parsed?.rows.length) return;
     setBusy(true);
     try {
+      const allowed = await checkNewAnimal(db, farmId);
+      if (!allowed.ok) { setBusy(false); return setResult({ created: 0, problems: [{ line: 0, text: `${allowed.title}. ${allowed.text}` }] }); }
       const r = await importAnimals(db, farmId, parsed.rows);
       setResult({ created: r.created, problems: [...parsed.problems, ...r.problems].sort((a, b) => a.line - b.line) });
       setParsed(undefined);
@@ -192,10 +285,10 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
       <Txt w="extrabold" size={17}>Traer animales desde Excel</Txt>
       <View style={{ gap: 10 }}>
         {step(1, "Descarga la plantilla", true,
-          <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => shareText("Plantilla animales TrazAgro", IMPORT_TEMPLATE, "Plantilla_animales_TrazAgro.csv")} style={s.chipBtn}>
+          <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => saveFile({ kind: "xlsx", name: "Plantilla_animales_TrazAgro.xlsx", base64: animalsTemplateXlsx() }, "Plantilla de animales").catch(() => undefined)} style={s.chipBtn}>
             <Txt w="extrabold" size={12} color={colors.selva}>Plantilla</Txt>
           </Tap>)}
-        {step(2, "Llénala con arete, RFID, nombre, sexo, raza y nacimiento", false)}
+        {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza y nacimiento", false)}
         {step(3, `Pégala o súbela y revisa antes de guardar en ${farmName}`, false)}
       </View>
 
@@ -204,7 +297,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
           <View style={{ flex: 1 }}>
             <Tap accessibilityRole="button" accessibilityLabel="Subir archivo .csv" onPress={pick} style={s.drop}>
               <Icon name="upload" color={colors.selva} size={20} />
-              <Txt w="extrabold" size={14} color={colors.selva}>Subir .csv</Txt>
+              <Txt w="extrabold" size={14} color={colors.selva}>Subir Excel</Txt>
             </Tap>
           </View>
         ) : null}
@@ -217,7 +310,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
       </View>
 
       {pasting ? (
-        <TextInput value={text} onChangeText={review} multiline accessibilityLabel="Texto del Excel"
+        <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={review} multiline accessibilityLabel="Texto del Excel"
           placeholder={"arete;rfid;nombre;sexo;raza;nacimiento\n00201;;Paloma;hembra;Gyr;15/03/2022"} placeholderTextColor="#9AA39D"
           style={[s.paste, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
       ) : null}
@@ -259,6 +352,8 @@ function Problems({ list, title }: { list: ImportProblem[]; title: string }) {
 }
 
 const s = StyleSheet.create({
+  helpBtn: { minHeight: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 16 },
+  faq: { gap: 3, padding: 12, borderRadius: 16, backgroundColor: colors.crema },
   syncCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: colors.card, borderRadius: 20,
     shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", flexShrink: 0 },

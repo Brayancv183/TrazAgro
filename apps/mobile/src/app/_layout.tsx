@@ -7,6 +7,9 @@ import { useFonts, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outf
 import { colors, fonts } from "@trazagro/shared";
 import { migrate } from "../db/schema";
 import { FarmProvider } from "../lib/farm";
+import { setupNotifications } from "../lib/notify";
+
+setupNotifications();
 
 export default function RootLayout() {
   const [dbError, setDbError] = useState<Error>();
@@ -22,8 +25,8 @@ export default function RootLayout() {
     // Most often on web: the database file is locked by another open TrazAgro tab.
     return (
       <View style={{ flex: 1, backgroundColor: colors.crema, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 }}>
-        <Text style={{ fontFamily: fonts.extrabold, fontSize: 22, color: colors.text, textAlign: "center" }}>No se pudo abrir tus datos</Text>
-        <Text style={{ fontFamily: fonts.regular, fontSize: 15, color: colors.textMuted, textAlign: "center" }}>
+        <Text maxFontSizeMultiplier={1.2} style={{ fontFamily: fonts.extrabold, fontSize: 22, color: colors.text, textAlign: "center" }}>No se pudo abrir tus datos</Text>
+        <Text maxFontSizeMultiplier={1.2} style={{ fontFamily: fonts.regular, fontSize: 15, color: colors.textMuted, textAlign: "center" }}>
           Cierra otras ventanas de TrazAgro y vuelve a abrir la app. Tus datos siguen guardados.
         </Text>
       </View>

@@ -28,6 +28,10 @@ export interface Lot {
   farmId: string;
   name: string;
   purpose?: string;
+  /** Rotation: warn when the cattle have been this many days in the lot. */
+  maxDays?: number;
+  /** Rotation: days of rest the pasture needs before cattle come back. */
+  restDays?: number;
 }
 
 export interface Animal {
@@ -47,6 +51,8 @@ export interface Animal {
   fatherId?: string;
   /** Free text when the sire is not in the herd (e.g. semen straw code). */
   sireNote?: string;
+  /** Free labels the farmer chooses ("Para venta", "Buena lechera"…). */
+  tags?: string[];
   status: AnimalStatus;
   createdAt: string;
   updatedAt: string;
@@ -64,7 +70,7 @@ export type EventType =
   | "vacuna" | "tratamiento" | "desparasitacion" | "pesaje" | "parto" | "servicio" | "diagnostico" | "secado"
   | "traslado" | "baja" | "nota" | "reporte_ica";
 
-export type WeightMethod = "bascula" | "foto" | "manual";
+export type WeightMethod = "bascula" | "foto" | "manual" | "cinta";
 
 /** Events are append-only: they are never edited, a correction is a new event. */
 export interface AnimalEvent {
@@ -100,6 +106,8 @@ export interface Product {
   withdrawalMilkDays: number;
   withdrawalMeatDays: number;
   expiresOn?: string;
+  /** Optional: warn when the stock gets down to this amount. */
+  minStock?: number;
 }
 
 /** Milk produced: one cow (`animalId`) or the whole herd's tank (no animal). Append-only. */
@@ -111,6 +119,10 @@ export interface MilkRecord {
   animalId?: string;
   liters: number;
   createdAt: string;
+  /** Set when the liters were corrected or the record was deleted (last write wins). */
+  updatedAt?: string;
+  /** Deleted records stay as a tombstone so the deletion reaches every phone. */
+  deleted?: boolean;
 }
 
 export type MovementKind = "ingreso" | "gasto";

@@ -18,6 +18,9 @@ export interface WaitItem {
   daysLeft: number;
   /** 0..100: how much of the withdrawal has already passed. */
   pct: number;
+  /** Withdrawal days of the product that sets the end date, to explain the count ("+ 28 días de carne"). */
+  milkDays?: number;
+  meatDays?: number;
 }
 
 const APPLIED: readonly AnimalEvent["type"][] = ["vacuna", "tratamiento", "desparasitacion"];
@@ -32,7 +35,7 @@ export function waitingList(animals: Animal[], events: AnimalEvent[], products: 
   for (const a of animals) {
     if (a.status !== "activo") continue;
     let milkUntil: string | undefined, meatUntil: string | undefined;
-    let src: { until: string; applied: string; product: string } | undefined;
+    let src: { until: string; applied: string; product: string; milkDays: number; meatDays: number } | undefined;
     for (const e of events) {
       if (e.animalId !== a.id || !APPLIED.includes(e.type) || !e.productId) continue;
       const p = byId.get(e.productId);
@@ -42,7 +45,7 @@ export function waitingList(animals: Animal[], events: AnimalEvent[], products: 
       if (m && (!milkUntil || m > milkUntil)) milkUntil = m;
       if (c && (!meatUntil || c > meatUntil)) meatUntil = c;
       const end = [m, c].filter((d): d is string => !!d).sort().pop();
-      if (end && (!src || end > src.until)) src = { until: end, applied: e.date, product: p.name };
+      if (end && (!src || end > src.until)) src = { until: end, applied: e.date, product: p.name, milkDays: p.withdrawalMilkDays, meatDays: p.withdrawalMeatDays };
     }
     const milk = !!milkUntil && today <= milkUntil;
     const meat = !!meatUntil && today <= meatUntil;
@@ -51,7 +54,10 @@ export function waitingList(animals: Animal[], events: AnimalEvent[], products: 
     const applied = src?.applied ?? today;
     const total = Math.max(1, daysBetween(applied, until));
     const pct = Math.min(100, Math.max(4, Math.round((daysBetween(applied, today) / total) * 100)));
-    out.push({ animal: a, milk, meat, milkUntil, meatUntil, product: src?.product, applied, until, daysLeft: daysBetween(today, until), pct });
+    out.push({
+      animal: a, milk, meat, milkUntil, meatUntil, product: src?.product, applied, until, daysLeft: daysBetween(today, until), pct,
+      milkDays: src?.milkDays || undefined, meatDays: src?.meatDays || undefined,
+    });
   }
   return out.sort((x, y) => x.until.localeCompare(y.until));
 }

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pendón TrazAgro · Opción 2 — Noche</title>
+<!-- Roll-up 80 × 200 cm, diseñado a 1 px = 1 mm (800 × 2000). Exportar: node docs/feria/generar.mjs pendon=2 -->
+<link rel="stylesheet" href="feria.css">
+<style>
+  @page { size: 800mm 2000mm; margin: 0; }
+  @media print { body { zoom: 3.7795; } }
+  .p { position: relative; width: 800px; height: 2000px; overflow: hidden;
+    background:
+      radial-gradient(circle at 400px 960px, rgba(124,179,66,.42) 0, rgba(124,179,66,.12) 300px, transparent 470px),
+      radial-gradient(circle at 80px 120px, rgba(46,125,50,.55) 0, transparent 380px),
+      radial-gradient(circle at 760px 1900px, rgba(46,125,50,.6) 0, transparent 420px),
+      linear-gradient(180deg, #0C3010 0%, #08240C 55%, #0C3010 100%); }
+
+  .arriba { position: absolute; inset: 0 0 auto 0; text-align: center; padding-top: 64px; }
+  .arriba .logo { font-size: 76px; }
+  .lema { margin-top: 12px; font-weight: 600; font-size: 16px; letter-spacing: 6.6px; color: var(--lima); }
+  h1 { margin-top: 44px; font-weight: 800; font-size: 104px; line-height: .95; letter-spacing: -3.4px; color: #fff; }
+  h1 span { color: var(--lima); }
+  .bajada { margin: 22px auto 0; width: 640px; font-weight: 500; font-size: 29px; line-height: 1.28; color: var(--sobre-oscuro); }
+  .bajada b { color: #fff; }
+
+  .anillos { position: absolute; left: 40px; top: 600px; width: 720px; height: 720px; }
+
+  .beneficios { position: absolute; left: 30px; right: 30px; top: 1372px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; text-align: center; }
+  .ben .ico { width: 86px; height: 86px; margin: 0 auto; border-radius: 50%; background: rgba(174,213,129,.14); border: 2px solid var(--lima); color: var(--lima); display: flex; align-items: center; justify-content: center; font-size: 40px; }
+  .ben h3 { margin-top: 14px; font-weight: 800; font-size: 27px; line-height: 1.02; color: #fff; letter-spacing: -.4px; }
+  .ben p { margin-top: 6px; font-weight: 500; font-size: 17px; line-height: 1.28; color: var(--sobre-oscuro); }
+
+  .piloto { position: absolute; left: 36px; right: 36px; top: 1630px; height: 256px; background: var(--lima); border-radius: 38px; display: flex; align-items: center; gap: 28px; padding: 24px; box-shadow: 0 0 80px rgba(174,213,129,.35); }
+  .piloto .qr { width: 198px; height: 198px; flex: none; background: #fff; border-radius: 22px; padding: 12px; }
+  .piloto .chip { background: var(--selva); color: var(--lima); font-size: 17px; padding: 6px 15px; }
+  .piloto h2 { margin-top: 10px; font-weight: 800; font-size: 46px; line-height: 1; letter-spacing: -1.3px; color: var(--selva-deep); }
+  .piloto p { margin-top: 6px; font-weight: 600; font-size: 20px; color: var(--selva); }
+  .piloto .wa { margin-top: 12px; font-size: 39px; color: var(--selva-deep); }
+  .pie { position: absolute; left: 0; right: 0; bottom: 40px; text-align: center; font-weight: 600; font-size: 19px; color: var(--sobre-oscuro); letter-spacing: .4px; }
+  .pie b { color: #fff; }
+</style>
+</head>
+<body>
+<div class="p">
+  <section class="arriba">
+    <div class="logo sobre-oscuro"><span class="icono"><img src="img/icono.png" alt=""></span><span class="marca"><span class="traz">Traz</span><span class="agro">Agro</span></span></div>
+    <div class="lema">TRAZABILIDAD GANADERA INTELIGENTE</div>
+    <h1>Cada animal,<br><span>en tu bolsillo.</span></h1>
+    <p class="bajada">La historia de tu ganado en el celular, <b>aunque en el potrero no haya señal.</b></p>
+  </section>
+
+  <svg class="anillos" viewBox="0 0 720 720" fill="none" aria-hidden="true">
+    <circle cx="360" cy="360" r="345" stroke="#AED581" stroke-width="2" opacity=".16"/>
+    <circle cx="360" cy="360" r="280" stroke="#7CB342" stroke-width="4" stroke-dasharray="1300 460" stroke-linecap="round" transform="rotate(-80 360 360)" opacity=".75"/>
+    <circle cx="360" cy="360" r="215" stroke="#AED581" stroke-width="2" opacity=".22"/>
+    <circle cx="96" cy="250" r="12" fill="#AED581"/><circle cx="540" cy="110" r="12" fill="#AED581"/><circle cx="635" cy="430" r="9" fill="#7CB342"/>
+  </svg>
+
+  <div class="cel" style="--w: 292px; left: 254px; top: 598px;"><div class="pantalla"><img src="img/app-inicio.png" alt=""></div></div>
+
+  <div class="flota" style="left: 26px; top: 640px; font-size: 18px">
+    <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="vacuna"></i></span>
+    <span><b>Vacuna aplicada ✓</b><small>Rosa #098 · Aftosa</small></span>
+  </div>
+  <div class="flota" style="left: 496px; top: 728px; font-size: 18px">
+    <span class="arete" data-n="125" data-c="#D32F2F" style="width: 2.2em"></span>
+    <span><b>Días de retiro</b><small>Estrella · hasta el 10 dic</small></span>
+  </div>
+  <div class="flota" style="left: 18px; top: 930px; font-size: 18px">
+    <span class="burbuja" style="background: var(--senal); color: #4A3500"><i class="ic" data-i="sinsenal"></i></span>
+    <span><b>Sin señal</b><small>Guardado en el celular</small></span>
+  </div>
+  <div class="flota" style="left: 518px; top: 1010px; font-size: 18px">
+    <span class="burbuja" style="background: #FCE8EC; color: #9C1C3B"><i class="ic" data-i="parto"></i></span>
+    <span><b>Parto esperado</b><small>Canela · 3 de diciembre</small></span>
+  </div>
+  <div class="flota" style="left: 40px; top: 1180px; font-size: 18px">
+    <span class="burbuja" style="background: #E3F0FC; color: #0D47A1"><i class="ic" data-i="ica"></i></span>
+    <span><b>Novedad ICA lista</b><small>1 nacimiento para SINIGAN</small></span>
+  </div>
+  <div class="flota" style="left: 492px; top: 1232px; font-size: 18px">
+    <span class="burbuja" style="background: var(--lima-soft); color: var(--selva)"><i class="ic" data-i="leche"></i></span>
+    <span><b>80 litros hoy</b><small>Promedio 70,3 L/día</small></span>
+  </div>
+
+  <section class="beneficios">
+    <div class="ben"><div class="ico"><i class="ic" data-i="sinsenal"></i></div><h3>Sin internet</h3><p>Registra en el potrero y se sincroniza después.</p></div>
+    <div class="ben"><div class="ico"><i class="ic" data-i="arete"></i></div><h3>Arete y RFID</h3><p>Encuentra cualquier animal en segundos.</p></div>
+    <div class="ben"><div class="ico"><i class="ic" data-i="ica"></i></div><h3>Listo para el ICA</h3><p>Retiros y novedades de SINIGAN al día.</p></div>
+  </section>
+
+  <section class="piloto">
+    <div class="qr"><img src="img/qr.svg" alt="QR de WhatsApp"></div>
+    <div>
+      <span class="chip">PILOTO GRATIS</span>
+      <h2>Inscribe tu finca</h2>
+      <p>Escanea el código o escríbenos</p>
+      <div class="wa"><svg class="logo-wa"></svg><span class="num-wa">324 827 6377</span></div>
+    </div>
+  </section>
+  <p class="pie">Hecho en el <b>Huila</b> para pequeños y medianos ganaderos</p>
+</div>
+<script src="iconos.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { addDays, animalLabel, colors, plural, shadow, shortDate, todayDay, type AnimalEvent } from "@trazagro/shared";
+import { addDays, aftosaCycle, animalLabel, brucelosisCoverage, colors, plural, shadow, shortDate, todayDay, type AnimalEvent } from "@trazagro/shared";
 import { waitingList } from "../db/campo";
 import { listAnimals, listFarmEvents, listProducts } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
@@ -10,6 +10,7 @@ import { Icon } from "../ui/Icon";
 import { Chip, Empty, GreenHeader, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { Badge, Bar, HeaderAction, SectionLabel, Tag } from "../ui/campo/parts";
+import { OfferNudge } from "../ui/OfferNudge";
 
 type HealthType = "vacuna" | "tratamiento" | "desparasitacion";
 const HEALTH: HealthType[] = ["vacuna", "tratamiento", "desparasitacion"];
@@ -40,10 +41,16 @@ export default function SaludScreen() {
   const products = data?.products ?? [];
   const byId = new Map(animals.map((a) => [a.id, a]));
   const waiting = data ? waitingList(animals, events, products, today) : [];
-  const yearAgo = addDays(today, -365);
-  const vaccinated = new Set(events.filter((e) => e.type === "vacuna" && e.date >= yearAgo).map((e) => e.animalId));
-  const covered = animals.filter((a) => vaccinated.has(a.id)).length;
-  const pct = animals.length ? Math.round((covered / animals.length) * 100) : 0;
+  // Medicines applied in the last 90 days whose product says 0 withdrawal days: often a missing value.
+  const since90 = addDays(today, -90);
+  const noDays = [...new Set((data ? events : [])
+    .filter((e) => e.productId && e.date >= since90 && ["tratamiento", "desparasitacion"].includes(e.type))
+    .map((e) => products.find((p) => p.id === e.productId))
+    .filter((p): p is NonNullable<typeof p> => !!p && p.kind === "medicina" && !p.withdrawalMilkDays && !p.withdrawalMeatDays)
+    .map((p) => p.name))];
+  const aftosa = aftosaCycle(animals, events, products, today);
+  const bruce = brucelosisCoverage(animals, events, products, today);
+  const pct = aftosa.total ? Math.round((aftosa.vaccinated / aftosa.total) * 100) : 0;
   const health = events.filter((e) => (HEALTH as string[]).includes(e.type) && byId.has(e.animalId));
   const thisMonth = health.filter((e) => e.date.slice(0, 7) === today.slice(0, 7)).length;
   const recent = groupHistory(health.filter((e) => e.date >= addDays(today, -90) && (filter === "todos" || e.type === filter)));
@@ -54,18 +61,23 @@ export default function SaludScreen() {
         right={canEdit ? <HeaderAction label="Registrar" accessibilityLabel="Registrar vacuna o tratamiento" onPress={() => router.push({ pathname: "/evento/nuevo", params: { kind: "vacuna" } })} /> : undefined} />
 
       <View style={s.main}>
+          <OfferNudge where="salud" />
         <Rise index={0} style={s.card}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-            <Txt w="extrabold" size={15}>Vacunación al día</Txt>
-            <Txt w="extrabold" size={22} color={colors.selva}>{animals.length ? `${pct}%` : "—"}</Txt>
+            <Txt w="extrabold" size={15} style={{ flex: 1 }}>{aftosa.label}</Txt>
+            <Txt w="extrabold" size={20} color={colors.selva}>{`${aftosa.vaccinated} de ${aftosa.total}`}</Txt>
           </View>
-          <View accessibilityRole="progressbar" accessibilityLabel={`Vacunación al día: ${pct} por ciento`}>
+          <View accessibilityRole="progressbar" accessibilityLabel={`${aftosa.label}: ${aftosa.vaccinated} de ${aftosa.total} vacunados`}>
             <Bar pct={pct} color={colors.link} track={colors.greenSoft} height={10} />
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
+            <Txt w="bold" size={14} style={{ flex: 1 }}>{bruce.label}</Txt>
+            <Txt w="extrabold" size={16} color={bruce.vaccinated < bruce.total ? colors.amberText : colors.selva}>{bruce.total ? `${bruce.vaccinated} de ${bruce.total}` : "Ninguna en edad"}</Txt>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Stat value={thisMonth} label="eventos este mes" />
             <Stat value={waiting.length} label="en días de espera" color={waiting.length ? colors.danger : undefined} />
-            <Stat value={animals.length - covered} label="por vacunar (1 año)" color={animals.length - covered ? colors.amberText : undefined} />
+            <Stat value={aftosa.total - aftosa.vaccinated} label="faltan de aftosa" color={aftosa.total - aftosa.vaccinated ? colors.amberText : undefined} />
           </View>
         </Rise>
 
@@ -74,6 +86,22 @@ export default function SaludScreen() {
             <SectionLabel>{`Días de espera · ${plural(waiting.length, "animal", "animales")}`}</SectionLabel>
             <Txt size={13} color={colors.textMuted}>Animales tratados que todavía no pueden venderse para carne o leche.</Txt>
           </View>
+          <View style={s.how}>
+            <Icon name="info" color={colors.selva} size={18} />
+            <Txt size={13} color={colors.text} style={{ flex: 1, lineHeight: 19 }}>
+              <Txt w="bold" size={13}>Se calcula solo: </Txt>
+              {"fecha en que se aplicó + los días de retiro del producto. Esos días los escribes una sola vez al crear el producto en Inventario (vienen en la etiqueta). Si se aplicaron varios, cuenta el que termina más tarde."}
+            </Txt>
+          </View>
+          {noDays.length ? (
+            <Tap accessibilityRole="link" accessibilityLabel="Revisar productos sin días de retiro en Inventario" onPress={() => router.push("/inventario")} style={s.noDays}>
+              <Icon name="alert" color={colors.amberText} size={18} />
+              <Txt size={13} color={colors.amberText} style={{ flex: 1 }}>
+                <Txt w="bold" size={13} color={colors.amberText}>{noDays.join(", ")}</Txt>
+                {` ${noDays.length === 1 ? "tiene" : "tienen"} 0 días de retiro. Si la etiqueta dice otra cosa, corrígelo en Inventario.`}
+              </Txt>
+            </Tap>
+          ) : null}
           <View style={{ flexDirection: "row", gap: 10 }}>
             <View style={[s.tile, { backgroundColor: colors.warnSoft }]}>
               <Icon name="drop" color={colors.amberText} size={22} />
@@ -107,6 +135,11 @@ export default function SaludScreen() {
                     <Txt w="bold" size={13}>{`Libre el ${shortDate(addDays(w.until, 1), today)}`}</Txt>
                   </View>
                   <Bar pct={w.pct} color={red ? colors.urgent : "#F9A825"} />
+                  {w.applied && (w.milkDays || w.meatDays) ? (
+                    <Txt size={12} color={colors.textMuted}>
+                      {`Aplicado el ${shortDate(w.applied, today)} + ${[w.milkDays && `${w.milkDays} días de leche`, w.meatDays && `${w.meatDays} días de carne`].filter(Boolean).join(" y ")}${w.product ? ` (${w.product})` : ""}`}
+                    </Txt>
+                  ) : null}
                   {w.milk && w.meat ? (
                     <Txt size={12} color={colors.textMuted}>{`Leche hasta ${shortDate(w.milkUntil!, today)} · Carne hasta ${shortDate(w.meatUntil!, today)}`}</Txt>
                   ) : null}
@@ -175,6 +208,8 @@ function groupHistory(events: AnimalEvent[]): HistoryGroup[] {
 }
 
 const s = StyleSheet.create({
+  how: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.greenSoft, alignItems: "flex-start" },
+  noDays: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 18 },
   card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
   tile: { flex: 1, borderRadius: 22, padding: 16, gap: 4 },

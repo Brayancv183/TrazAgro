@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -214,7 +214,7 @@ function BajaScreen() {
 function Panel({ children, onBack }: { children: ReactNode; onBack: () => void }) {
   const insets = useSafeAreaInsets();
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior="padding">
       <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(15,25,17,0.55)" }]} />
       <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" onPress={onBack} style={{ minHeight: insets.top + 48, flexGrow: 1 }} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + 24 }]}>

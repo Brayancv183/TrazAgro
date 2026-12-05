@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { canManageTeam, colors, normalizePhone, plural, ROLE_DETAIL, ROLE_LABEL, ROLES, type Member, type Role } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
@@ -34,7 +34,7 @@ export default function EquipoScreen() {
       setMembers(await api.members(s.token, farm.id));
       setError(undefined);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 403 ? "Esta finca todavía no está en la nube. Sincroniza primero desde Cuenta." : e instanceof ApiError ? e.message : "Sin conexión");
+      setError(e instanceof ApiError && e.status === 403 ? "Esta finca todavía no está en la nube. Guárdala en la nube primero desde Cuenta." : e instanceof ApiError ? e.message : "Sin conexión");
     }
   }, [farm]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -57,7 +57,7 @@ export default function EquipoScreen() {
   const openInvite = () => { setMsg(undefined); setSheetErr(undefined); setInvited(undefined); setInviting(true); };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <CuentaHeader kicker={`${members ? `${plural(members.length, "PERSONA", "PERSONAS")} · ` : ""}${farm?.name.toUpperCase() ?? ""}`} title="Usuarios y permisos"
           right={canInvite ? <HeaderPill label="Agregar persona" onPress={openInvite} /> : undefined}>

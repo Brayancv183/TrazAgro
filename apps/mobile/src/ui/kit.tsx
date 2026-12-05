@@ -1,22 +1,40 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Animated, Dimensions, Modal, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { Animated, Dimensions, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { colors, fonts, radius, shadow } from "@trazagro/shared";
 import { Icon, type IconName } from "./Icon";
 import { EASE, Tap } from "./motion";
+import { MAX_FONT_SCALE, useScale } from "./scale";
 
 type Weight = keyof typeof fonts;
 
+/**
+ * App text. Sizes are the mockup sizes for a 390 px phone; `useScale` adapts them to the screen width and to
+ * the phone's font-size setting (capped), together with any lineHeight / letterSpacing / fontSize in `style`,
+ * so big titles don't break words and lines don't get clipped.
+ */
 export function Txt({ children, w = "regular", size = 15, color = colors.text, style, numberOfLines }: {
   children: ReactNode; w?: Weight; size?: number; color?: string; style?: StyleProp<TextStyle>; numberOfLines?: number;
 }) {
-  return <Text numberOfLines={numberOfLines} style={[{ fontFamily: fonts[w], fontSize: size, color }, style]}>{children}</Text>;
+  const k = useScale().text;
+  const flat = StyleSheet.flatten(style) ?? {};
+  const fontSize = (flat.fontSize ?? size) * k;
+  const scaled: TextStyle = {
+    fontSize,
+    ...(typeof flat.lineHeight === "number" ? { lineHeight: Math.max(flat.lineHeight * k, fontSize * 1.05) } : null),
+    ...(typeof flat.letterSpacing === "number" ? { letterSpacing: flat.letterSpacing * k } : null),
+  };
+  return (
+    <Text allowFontScaling={false} numberOfLines={numberOfLines} style={[{ fontFamily: fonts[w], color }, flat, scaled]}>{children}</Text>
+  );
 }
 
+/** Small uppercase label with wide tracking; the tracking tightens on narrow phones so it stays on one line. */
 export function Kicker({ children, color = colors.lima }: { children: ReactNode; color?: string }) {
-  return <Txt w="semibold" size={11} color={color} style={{ letterSpacing: 2.4 }}>{children}</Txt>;
+  const { narrow } = useScale();
+  return <Txt w="semibold" size={11} color={color} style={{ letterSpacing: narrow ? 1.2 : 2.4 }}>{children}</Txt>;
 }
 
 /** The grass wave under every green header: pasto band over the cream page. */
@@ -75,8 +93,10 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 }
 
 /** Ear tag from the mockups: tag silhouette with its hole, last 3 digits in white. Green for females, brown for males. */
-export function EarTag({ code, tone = colors.link, size = 40 }: { code?: string; tone?: string; size?: number }) {
+export function EarTag({ code, tone = colors.link, size: base = 40 }: { code?: string; tone?: string; size?: number }) {
   const label = code ? code.slice(-3) : "-";
+  // Grows and shrinks with the text next to it, so a list row keeps the same proportions on every phone.
+  const size = base * useScale().text;
   const h = size * 1.15;
   return (
     <View style={{ width: size, height: h }} accessibilityLabel={code ? `Arete ${code}` : "Sin arete"}>
@@ -84,7 +104,7 @@ export function EarTag({ code, tone = colors.link, size = 40 }: { code?: string;
         <Path d="M20 2a7 7 0 0 1 7 7v3h7a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4h7V9a7 7 0 0 1 7-7z" fill={tone} />
         <Circle cx={20} cy={9} r={2.6} fill="#FFFFFF" />
       </Svg>
-      <Txt w="extrabold" size={Math.round(size * 0.3)} color={tone === colors.lima ? colors.selva : colors.onDark} style={{ position: "absolute", left: 0, right: 0, top: h * 0.42, textAlign: "center" }}>{label}</Txt>
+      <Txt w="extrabold" size={Math.round(base * 0.3)} color={tone === colors.lima ? colors.selva : colors.onDark} style={{ position: "absolute", left: 0, right: 0, top: h * 0.42, textAlign: "center" }}>{label}</Txt>
     </View>
   );
 }
@@ -137,18 +157,18 @@ export function Button({ label, onPress, kind = "primary", icon, disabled, style
     <Tap accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
       style={[s.btn, { backgroundColor: pal[0] }, style]}>
       {icon ? <Icon name={icon} color={pal[1]} size={20} width={2.4} /> : null}
-      <Txt w="bold" size={16} color={pal[1]}>{label}</Txt>
+      <Txt w="bold" size={16} color={pal[1]} style={{ flexShrink: 1, textAlign: "center" }}>{label}</Txt>
     </Tap>
   );
 }
 
-/** Floating brown action button: round (+) or extended with a label ("Nuevo"). Sits above the tab bar. */
+/** Floating selva action button with a lima "+": round, or extended with a label ("Anotar", "Nuevo"). Sits above the tab bar. */
 export function Fab({ label, accessibilityLabel, onPress, bottom = 98 }: { label?: string; accessibilityLabel: string; onPress: () => void; bottom?: number }) {
   return (
     <Tap accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress}
       style={[s.fab, { bottom }, label ? { paddingLeft: 16, paddingRight: 20 } : { width: 58, height: 58, borderRadius: 29 }]}>
-      <Icon name="plus" color={colors.onDark} size={label ? 22 : 26} width={2.4} />
-      {label ? <Txt w="bold" size={15} color={colors.onDark}>{label}</Txt> : null}
+      <Icon name="plus" color={colors.lima} size={label ? 22 : 26} width={2.8} />
+      {label ? <Txt w="bold" size={16} color={colors.onDark}>{label}</Txt> : null}
     </Tap>
   );
 }
@@ -170,7 +190,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: 6 }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
-      <TextInput placeholderTextColor="#9AA39D" {...props}
+      <TextInput placeholderTextColor="#9AA39D" maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityLabel={label} {...props}
         style={[s.input, { fontFamily: fonts.semibold }, props.style]} />
     </View>
   );
@@ -208,6 +228,8 @@ export function MenuRow({ icon, title, detail, onPress, tone = colors.selva, bad
  */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const { height: screenH } = useWindowDimensions();
   const [mounted, setMounted] = useState(open);
   const v = useState(() => new Animated.Value(0))[0];
   const travel = Dimensions.get("window").height;
@@ -227,7 +249,12 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Cerrar" />
       </Animated.View>
       <Animated.View accessibilityViewIsModal
-        style={[s.sheet, { paddingBottom: insets.bottom + 28, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }) }] }]}>
+        style={[s.sheet, {
+          // With the keyboard open the sheet sits right on top of it and its content scrolls, so the field being typed in stays visible.
+          bottom: keyboard, maxHeight: keyboard ? screenH - keyboard - insets.top - 12 : "92%",
+          paddingBottom: keyboard ? 14 : insets.bottom + 28,
+          transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }) }],
+        }]}>
         <View style={s.grip} />
         <View style={s.sheetHead}>
           <Txt w="extrabold" size={22} style={{ flex: 1 }}>{title}</Txt>
@@ -235,10 +262,25 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             <Icon name="x" color={colors.text} size={18} width={2.4} />
           </Tap>
         </View>
-        {children}
+        {/* Some sheets pull their first line up with a negative margin: the padding keeps it from being clipped. */}
+        <ScrollView style={{ flexShrink: 1, marginTop: -12 }} contentContainerStyle={{ paddingTop: 12 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+          {children}
+        </ScrollView>
       </Animated.View>
     </Modal>
   );
+}
+
+/** Height of the on-screen keyboard (0 when hidden). Android apps are edge-to-edge, so the window does not resize by itself. */
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const ios = Platform.OS === "ios";
+    const show = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (e) => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () => setHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return height;
 }
 
 const s = StyleSheet.create({
@@ -254,8 +296,8 @@ const s = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, ...shadow },
   chip: { height: 38, paddingHorizontal: 16, borderRadius: 19, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   btn: { minHeight: 56, borderRadius: 28, paddingHorizontal: 22, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
-  fab: { position: "absolute", right: 18, height: 56, borderRadius: 28, backgroundColor: colors.tierra, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    shadowColor: "#4D342E", shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
+  fab: { position: "absolute", right: 18, height: 56, borderRadius: 28, backgroundColor: colors.selva, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    borderWidth: 2, borderColor: colors.hoja, shadowColor: colors.selvaDeep, shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
   banner: { flexDirection: "row", gap: 12, padding: 14, borderRadius: radius.md, alignItems: "flex-start" },
   input: { minHeight: 54, borderRadius: radius.pill, paddingHorizontal: 20, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.line, fontSize: 16, color: colors.text },
 });

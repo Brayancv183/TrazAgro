@@ -1,24 +1,25 @@
 import { useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import { animalLabel, colors, fonts, plural, shadow, type Animal } from "@trazagro/shared";
-import { findByTag, listLots } from "../../db/repo";
+import { findByTag, getAnimal, listLots } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { EarTag, Txt, tagTone } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
 import { FlowHeader, Grow, noOutline, RoundButton, Segmented } from "../../ui/campo/parts";
 import { TAB_BAR_SPACE } from "../../ui/TabBar";
+import { parseAnimalCode, QrScanner } from "../../ui/QrScanner";
 
 type Mode = "rfid" | "qr" | "manual";
-const MODES: { id: Mode; label: string }[] = [{ id: "rfid", label: "Arete RFID" }, { id: "qr", label: "Código QR" }, { id: "manual", label: "Manual" }];
+const MODES: { id: Mode; label: string }[] = [{ id: "rfid", label: "Chip del arete" }, { id: "qr", label: "Código QR" }, { id: "manual", label: "Manual" }];
 const HINT: Record<Mode, string> = {
   rfid: "Acerca el lector Bluetooth al arete del animal. El número aparece solo y se busca sin internet.",
-  qr: "La lectura del código QR con la cámara llega en la app instalada. Mientras tanto usa el lector o escribe el número.",
+  qr: "Apunta la cámara al código QR impreso del animal (para los que no tienen chip). Lo encuentra solo.",
   manual: "Escribe el número visible en el arete.",
 };
 const NIGHT = "#101A12";
@@ -46,11 +47,14 @@ export default function EscanearScreen() {
   const { data: lots } = useDbQuery((d) => (farm ? listLots(d, farm.id) : Promise.resolve([])), [farm?.id]);
   const lotName = (a: Animal) => lots?.find((l) => l.id === a.lotId)?.name.split(" · ")[0];
 
-  async function lookup() {
-    const c = code.trim();
+  async function lookup(raw?: string) {
+    const c = (raw ?? code).trim();
     if (!c || !farm) return input.current?.focus();
     setNotFound(undefined);
-    const a = await findByTag(db, farm.id, c);
+    // A TrazAgro QR label carries the animal id; anything else is looked up as an ear tag or chip number.
+    const qr = parseAnimalCode(c);
+    const byId = qr.id ? await getAnimal(db, qr.id) : null;
+    const a = byId && byId.farmId === farm.id ? byId : await findByTag(db, farm.id, qr.tag ?? c);
     setCode("");
     input.current?.focus();
     if (!a || a.status !== "activo") { setFound(undefined); return setNotFound(c); }
@@ -68,26 +72,26 @@ export default function EscanearScreen() {
   }
 
   const reader = (dark: boolean) => (
-    <TextInput ref={input} value={code} onChangeText={(t) => { setNotFound(undefined); setCode(t); }} onSubmitEditing={lookup}
+    <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setNotFound(undefined); setCode(t); }} onSubmitEditing={() => lookup()}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      placeholder="Arete o RFID" placeholderTextColor={dark ? "rgba(221,231,222,0.55)" : "#9AA39D"} autoFocus returnKeyType="search" autoCapitalize="characters"
-      blurOnSubmit={false} accessibilityLabel="Número de arete o RFID"
+      placeholder="Arete o chip" placeholderTextColor={dark ? "rgba(221,231,222,0.55)" : "#9AA39D"} autoFocus returnKeyType="search" autoCapitalize="characters"
+      blurOnSubmit={false} accessibilityLabel="Número del arete o del chip"
       style={[dark ? s.darkInput : s.lightInput, { fontFamily: fonts.extrabold }, noOutline]} />
   );
 
   if (corral) {
     return (
       <Corral batch={batch} last={last} canEdit={canEdit} reader={reader(false)} notFound={notFound} lotName={lotName}
-        onAdd={lookup} hasCode={!!code.trim()}
+        onAdd={() => lookup()} hasCode={!!code.trim()}
         onExit={() => { setCorral(false); setBatch([]); setLast(undefined); setNotFound(undefined); }}
         onRemove={(id) => setBatch((b) => b.filter((x) => x.id !== id))}
-        onRegister={(kind) => router.push({ pathname: "/evento/nuevo", params: { animalIds: batch.map((a) => a.id).join(","), ...(kind ? { kind } : {}) } })}
+        onRegister={() => router.push({ pathname: "/evento/nuevo", params: { animalIds: batch.map((a) => a.id).join(",") } })}
         onNewAnimal={(tag) => router.push({ pathname: "/animal/nuevo", params: { tag } })} />
     );
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: NIGHT }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: NIGHT }} behavior="padding">
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: TAB_BAR_SPACE }} keyboardShouldPersistTaps="handled">
         <Top onClose={() => router.navigate("/")} />
         <Segmented dark options={MODES} value={mode} onChange={(m) => { setMode(m); if (m !== "qr") setTimeout(() => input.current?.focus(), 50); }} style={{ marginHorizontal: 16, marginTop: 8 }} />
@@ -96,16 +100,13 @@ export default function EscanearScreen() {
           <Frame>
             {mode === "rfid" ? <RfidWaves /> : null}
             {mode === "qr" ? (
-              <>
-                <QrMark />
-                <View style={s.soon}><Txt w="bold" size={12} color={colors.signalText}>Pronto</Txt></View>
-              </>
+              <QrScanner size={232} onCode={(t) => lookup(t)} />
             ) : null}
             {mode === "manual" ? <Txt w="bold" size={13} color={colors.onDarkMuted}>Número de arete</Txt> : null}
             {mode !== "qr" ? (
               <View style={{ width: 210, gap: 8 }}>
                 {reader(true)}
-                <Tap accessibilityRole="button" accessibilityLabel="Buscar" onPress={lookup} disabled={!code.trim()} style={s.findBtn}>
+                <Tap accessibilityRole="button" accessibilityLabel="Buscar" onPress={() => lookup()} disabled={!code.trim()} style={s.findBtn}>
                   <Icon name="search" color={colors.selva} size={18} width={2.6} />
                   <Txt w="extrabold" size={15} color={colors.selva}>Buscar</Txt>
                 </Tap>
@@ -226,40 +227,31 @@ function RfidWaves() {
   );
 }
 
-function QrMark() {
-  return (
-    <Svg width={96} height={96} viewBox="0 0 24 24" fill="none" stroke="#A5D6A7" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
-      <Rect x={3} y={3} width={7} height={7} rx={1} /><Rect x={14} y={3} width={7} height={7} rx={1} /><Rect x={3} y={14} width={7} height={7} rx={1} />
-      <Path d="M14 14h3v3h-3z" /><Path d="M17 20h4v-3" />
-    </Svg>
-  );
-}
 
-const ACTIONS: { kind: "vacuna" | "pesaje" | "tratamiento"; label: string; sub: (n: number) => string; icon: IconName; dark: boolean; fg: string; icBg: string }[] = [
-  { kind: "vacuna", label: "Vacunar", sub: (n) => `A ${n === 1 ? "este animal" : `los ${n} del corral`} · descuenta del inventario`, icon: "syringe", dark: true, fg: colors.onDark, icBg: "rgba(255,255,255,0.18)" },
-  { kind: "pesaje", label: "Pesar", sub: (n) => `Escribe el peso de ${n === 1 ? "este animal" : `cada uno de los ${n}`}`, icon: "scale", dark: false, fg: colors.info, icBg: colors.infoSoft },
-  { kind: "tratamiento", label: "Tratar", sub: () => "Tratamiento con días de espera calculados", icon: "drop", dark: false, fg: colors.tierra, icBg: colors.tierraSoft },
-];
-
-/** CorralRapido.dc: the last animal read in the header, big actions for the whole batch, and the reader. */
+/**
+ * Modo corral, kept simple for the manga: read ear tags one after the other (a Bluetooth reader types them and
+ * presses Enter), see the count and the list, then one button registers the same thing for all of them.
+ */
 function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAdd, onExit, onRemove, onRegister, onNewAnimal }: {
   batch: Animal[]; last?: string; canEdit: boolean; reader: React.ReactNode; notFound?: string; lotName: (a: Animal) => string | undefined; hasCode: boolean;
-  onAdd: () => void; onExit: () => void; onRemove: (id: string) => void; onRegister: (kind?: string) => void; onNewAnimal: (tag: string) => void;
+  onAdd: () => void; onExit: () => void; onRemove: (id: string) => void; onRegister: () => void; onNewAnimal: (tag: string) => void;
 }) {
   const insets = useSafeAreaInsets();
   const head = batch[0];
   const n = batch.length;
   const bottom = Math.max(insets.bottom, 16) + 68 + 12;
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: bottom + 90 }} keyboardShouldPersistTaps="handled">
-        <FlowHeader left={<RoundButton icon="x" label="Salir del modo corral" onPress={onExit} />} kicker={`MODO CORRAL · ${plural(n, "ANIMAL", "ANIMALES")}`}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <EarTag code={head?.tagVisual} tone={colors.lima} size={56} />
+        <FlowHeader left={<RoundButton icon="x" label="Salir del modo corral" onPress={onExit} />} kicker="MODO CORRAL">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+            <View style={s.count} accessibilityLabel={`${plural(n, "animal", "animales")} en el corral`}>
+              <Txt w="extrabold" size={34} color={colors.selva} style={{ lineHeight: 38 }}>{n}</Txt>
+            </View>
             <View style={{ flex: 1, gap: 3 }}>
-              <Txt w="extrabold" size={30} color={colors.onDark} style={{ lineHeight: 32 }} numberOfLines={1}>{head ? animalLabel(head) : "Corral vacío"}</Txt>
+              <Txt w="extrabold" size={22} color={colors.onDark} numberOfLines={1}>{n ? (n === 1 ? "animal leído" : "animales leídos") : "Lee el primer arete"}</Txt>
               <Txt size={14} color={colors.onDarkMuted} numberOfLines={2}>
-                {head ? [head.tagVisual && `#${head.tagVisual}`, lotName(head), last].filter(Boolean).join(" · ") : "Lee el primer arete para empezar."}
+                {head ? `Último: ${[animalLabel(head), head.tagVisual && `#${head.tagVisual}`, lotName(head)].filter(Boolean).join(" · ")}${last ? ` · ${last}` : ""}` : "Acerca el lector o escribe el número y presiona Enter."}
               </Txt>
             </View>
           </View>
@@ -284,26 +276,8 @@ function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAd
             </View>
           ) : null}
 
-          {canEdit ? ACTIONS.map((a, i) => (
-            <Rise key={a.kind} index={i + 1}>
-              <Tap accessibilityRole="button" accessibilityLabel={`${a.label}${n ? ` a ${plural(n, "animal", "animales")}` : ""}`} disabled={!n} onPress={() => onRegister(a.kind)}
-                style={[s.action, a.dark ? s.actionDark : s.actionLight]}>
-                <View style={[s.actionIc, { backgroundColor: a.icBg }]}><Icon name={a.icon} color={a.fg} size={34} /></View>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Txt w="extrabold" size={22} color={a.dark ? colors.onDark : colors.text}>{a.label}</Txt>
-                  <Txt w="semibold" size={14} color={a.dark ? colors.limaSoft : colors.textMuted}>{n ? a.sub(n) : "Primero lee un arete"}</Txt>
-                </View>
-              </Tap>
-            </Rise>
-          )) : null}
-          {canEdit && n ? (
-            <Tap accessibilityRole="link" accessibilityLabel={`Registrar a los ${n}`} onPress={() => onRegister()} style={{ alignSelf: "center", minHeight: 44, justifyContent: "center" }}>
-              <Txt w="bold" size={15} color={colors.link}>Más opciones →</Txt>
-            </Tap>
-          ) : null}
-
           {n ? (
-            <Rise index={5} style={s.listCard}>
+            <Rise index={1} style={s.listCard}>
               {batch.map((a, i) => (
                 <View key={a.id} style={[s.listRow, i < n - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
                   <EarTag code={a.tagVisual} size={30} tone={tagTone(a.sex)} />
@@ -322,12 +296,15 @@ function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAd
         </View>
       </ScrollView>
 
-      <View style={[s.nextWrap, { bottom: bottom + 8 }]}>
-        <Tap accessibilityRole="button" accessibilityLabel="Leer siguiente arete" onPress={onAdd} style={s.next}>
-          <View style={s.nextIc}><Icon name="scan" color={colors.selva} size={24} /></View>
-          <Txt w="extrabold" size={19} color={colors.onDark}>{hasCode ? "Agregar este arete" : "Leer siguiente arete"}</Txt>
-        </Tap>
-      </View>
+      {canEdit ? (
+        <View style={[s.nextWrap, { bottom: bottom + 8 }]}>
+          <Tap accessibilityRole="button" accessibilityLabel={n ? `Registrar a ${plural(n, "este animal", "los animales")}` : "Primero lee un arete"} disabled={!n} onPress={onRegister}
+            style={[s.next, !n && { opacity: 0.45 }]}>
+            <View style={s.nextIc}><Icon name="plus" color={colors.selva} size={24} width={2.6} /></View>
+            <Txt w="extrabold" size={19} color={colors.onDark}>{n ? `Registrar a ${n === 1 ? "este animal" : `los ${n}`}` : "Lee un arete para empezar"}</Txt>
+          </Tap>
+        </View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -335,6 +312,7 @@ function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAd
 const s = StyleSheet.create({
   top: { paddingHorizontal: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   glassBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
+  count: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", gap: 22, paddingHorizontal: 24, paddingVertical: 20 },
   frame: { width: 260, height: 260, borderRadius: 28, alignItems: "center", justifyContent: "center", gap: 12 },
   corner: { position: "absolute", width: 48, height: 48, borderColor: BRIGHT },

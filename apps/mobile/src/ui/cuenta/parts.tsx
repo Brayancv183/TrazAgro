@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
-import Svg, { Circle, Ellipse, Path } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { colors, fonts, type Role } from "@trazagro/shared";
@@ -122,7 +122,7 @@ export function PillInput({ prefix, style, height = 56, fill = colors.tint, big,
           <View style={{ width: 1, height: 24, backgroundColor: colors.ring }} />
         </>
       ) : null}
-      <TextInput placeholderTextColor="#9AA39D" {...props}
+      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor="#9AA39D" {...props}
         style={[{ flex: 1, minWidth: 0, height: "100%", fontFamily: big ? fonts.semibold : fonts.regular, fontSize: big ? 18 : 16, color: colors.text, outlineStyle: "none" } as never, style]} />
     </View>
   );
@@ -220,18 +220,6 @@ export function DoneMark({ size = 72, tone = "ok" }: { size?: number; tone?: "ok
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: tone === "ok" ? colors.limaSoft : colors.dangerSoft, alignItems: "center", justifyContent: "center", alignSelf: "center" }}>
       <Icon name={tone === "ok" ? "check" : "x"} color={tone === "ok" ? colors.selva : colors.danger} size={size / 2} width={2.6} />
     </View>
-  );
-}
-
-/** Dotted orbit with three dots (Login, Onboarding done): the brand's "órbita conectada". */
-export function Orbit({ width = 390, height = 300 }: { width?: number; height?: number }) {
-  return (
-    <Svg width={width} height={height} viewBox="0 0 390 300" style={{ position: "absolute", top: 0, left: 0 }} pointerEvents="none">
-      <Ellipse cx={195} cy={130} rx={178} ry={118} fill="none" stroke={colors.ring} strokeWidth={2} strokeDasharray="2 10" strokeLinecap="round" />
-      <Circle cx={30} cy={170} r={6} fill={colors.pasto} />
-      <Circle cx={345} cy={56} r={6} fill={colors.link} />
-      <Circle cx={330} cy={220} r={5} fill={colors.lima} />
-    </Svg>
   );
 }
 

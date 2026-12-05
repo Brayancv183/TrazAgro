@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useSQLiteContext } from "expo-sqlite";
 import { useRouter } from "expo-router";
 import { colors, daysBetween, EXPIRY_WARN_DAYS, money, num, plural, shadow, shortDate, todayDay, type Product, type ProductKind } from "@trazagro/shared";
 import { adjustStock, listProducts, saveProduct } from "../db/repo";
+import { productPhotos, setProductPhoto } from "../db/photos";
+import { pickPhoto } from "../ui/animales/photo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
 import { DateField, splitDay, toDay, type DayParts } from "../ui/DateField";
@@ -11,6 +13,8 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Banner, Button, Chip, Empty, GreenHeader, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { FField, HeaderAction, Segmented, StateChip } from "../ui/finca/parts";
+import { ZoomImage } from "../ui/ZoomImage";
+import { OfferNudge } from "../ui/OfferNudge";
 
 const KIND: Record<ProductKind, { label: string; icon: IconName }> = {
   vacuna: { label: "Vacunas", icon: "syringe" },
@@ -20,8 +24,15 @@ const KIND: Record<ProductKind, { label: string; icon: IconName }> = {
 };
 
 const decimal = (t: string) => Number(t.replace(",", ".")) || 0;
+/** Units that only come whole (dosis, frascos, bultos…): no 11,4 of them. Liquids and weights (ml, L, kg, g) allow decimals. */
+const wholeUnit = (unit: string) => !/^(ml|cc|l|lt|litros?|kg|kilos?|g|gr|gramos?|lb|libras?|m|metros?)$/i.test(unit.trim());
+const wholeError = (unit: string, n: number) => (wholeUnit(unit) && n > 0 && !Number.isInteger(n) ? `En ${unit} solo van números enteros (sin coma).` : undefined);
 
-/** Inventario.dc: category tabs in the header, expiry notice, one card per product with its state chip and actions. */
+/**
+ * Inventario.dc: category tabs in the header, expiry notice and one card per product. Every product has the same
+ * three actions: Pedir (opens the Tienda with it in the order), Agregar (bought, arrived, given…) and Descartar
+ * (damaged, expired, sold, lent…). Tapping the card edits it.
+ */
 export default function InventarioScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
@@ -32,32 +43,37 @@ export default function InventarioScreen() {
   const [editing, setEditing] = useState<Partial<Product>>();
   const [buying, setBuying] = useState<Product>();
   const [discarding, setDiscarding] = useState<Product>();
-  const { data, reload } = useDbQuery((d) => listProducts(d, farmId), [farmId]);
+  const { data: bundle, reload } = useDbQuery(async (d) => ({ products: await listProducts(d, farmId), photos: await productPhotos(d, farmId) }), [farmId]);
+  const data = bundle?.products;
+  const photos = bundle?.photos ?? new Map<string, string>();
   const all = data ?? [];
   // Opens on the first category that has something, like the mockup opens on "Vacunas".
   const kind: ProductKind = tab ?? (Object.keys(KIND) as ProductKind[]).find((k) => all.some((p) => p.kind === k)) ?? "vacuna";
   const products = all.filter((p) => p.kind === kind);
   const isLow = (p: Product) => p.stock <= 0 || (!!p.expiresOn && p.expiresOn < today);
+  const fewLeft = (p: Product) => !!p.minStock && p.stock > 0 && p.stock <= p.minStock;
   const low = all.filter(isLow).length;
   const expiring = all.filter((p) => p.expiresOn && p.expiresOn >= today && daysBetween(today, p.expiresOn) <= EXPIRY_WARN_DAYS && p.stock > 0);
 
   const status = (p: Product) =>
     p.expiresOn && p.expiresOn < today ? { text: "Vencido", bg: colors.dangerSoft, fg: colors.urgentText }
     : p.stock <= 0 ? { text: "Agotado", bg: colors.dangerSoft, fg: colors.urgentText }
+    : fewLeft(p) ? { text: `Quedan pocas · mínimo ${num(p.minStock!)}`, bg: colors.warnSoft, fg: colors.amberText }
     : p.expiresOn && daysBetween(today, p.expiresOn) <= EXPIRY_WARN_DAYS ? { text: `Vence ${shortDate(p.expiresOn, today)}`, bg: colors.warnSoft, fg: colors.amberText }
     : { text: "Disponible", bg: colors.greenSoft, fg: colors.selva };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <GreenHeader back waveHeight={40} title="Inventario de la finca"
           kicker={data ? (low ? plural(low, "producto agotado o vencido", "productos agotados o vencidos") : plural(all.length, "producto", "productos")).toUpperCase() : "CARGANDO…"}
-          right={canEdit ? <HeaderAction lime icon="plus" label="Agregar" onPress={() => setEditing({ kind })} /> : undefined}>
+          right={canEdit ? <HeaderAction lime icon="plus" label="Nuevo" onPress={() => setEditing({ kind })} /> : undefined}>
           <Segmented style={{ marginTop: 10 }} fontSize={12} value={kind} onChange={setTab}
             options={(Object.keys(KIND) as ProductKind[]).map((k) => ({ id: k, label: KIND[k].label }))} />
         </GreenHeader>
 
         <View style={s.main}>
+          <OfferNudge where="inventario" />
           {expiring.length ? (
             <Rise index={0}>
               <Tap accessibilityRole="link" onPress={() => router.push("/alertas")} style={s.expiring}>
@@ -82,8 +98,13 @@ export default function InventarioScreen() {
             return (
               <Rise key={p.id} index={i + 2}>
                 <View style={s.card}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                    <View style={[s.icon, { backgroundColor: bad ? colors.dangerSoft : colors.tierraSoft }]}><Icon name={KIND[p.kind].icon} color={bad ? colors.danger : colors.tierraDeep} size={20} /></View>
+                  <Tap accessibilityRole={canEdit ? "button" : "text"} accessibilityLabel={`${p.name}, ${num(p.stock)} ${p.unit}${canEdit ? ". Toca para editar" : ""}`} disabled={!canEdit}
+                    onPress={() => setEditing(p)} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    {photos.get(p.id) ? (
+                      <ZoomImage uri={photos.get(p.id)!} style={s.thumb} caption={p.name} />
+                    ) : (
+                      <View style={[s.icon, { backgroundColor: bad ? colors.dangerSoft : colors.tierraSoft }]}><Icon name={KIND[p.kind].icon} color={bad ? colors.danger : colors.tierraDeep} size={20} /></View>
+                    )}
                     <View style={{ flex: 1, gap: 2 }}>
                       <Txt w="extrabold" size={15}>{p.name}</Txt>
                       <Txt size={12} color={colors.textMuted}>
@@ -94,24 +115,24 @@ export default function InventarioScreen() {
                       <Txt w="extrabold" size={18} color={p.stock <= 0 ? colors.danger : colors.text}>{num(p.stock)}</Txt>
                       <Txt w="bold" size={11} color={colors.textMuted}>{p.unit}</Txt>
                     </View>
-                  </View>
-                  <View style={s.row2}>
-                    <StateChip label={st.text} bg={st.bg} fg={st.fg} radius={8} />
-                    <View style={{ flex: 1 }} />
-                    {canEdit ? (
-                      <>
-                        <Tap accessibilityRole="button" accessibilityLabel={`Comprar ${p.name}`} hitSlop={6} onPress={() => setBuying(p)} style={[s.small, { backgroundColor: colors.selva }]}>
-                          <Txt w="bold" size={12} color={colors.onDark}>+ Compré</Txt>
-                        </Tap>
-                        <Tap accessibilityRole="button" accessibilityLabel={`Descartar ${p.name}`} hitSlop={6} onPress={() => setDiscarding(p)} style={s.small}>
-                          <Txt w="bold" size={12}>− Descartar</Txt>
-                        </Tap>
-                        <Tap accessibilityRole="button" accessibilityLabel={`Editar ${p.name}`} hitSlop={6} onPress={() => setEditing(p)} style={s.small}>
-                          <Txt w="bold" size={12}>Editar</Txt>
-                        </Tap>
-                      </>
-                    ) : null}
-                  </View>
+                  </Tap>
+                  <View style={{ alignSelf: "flex-start" }}><StateChip label={st.text} bg={st.bg} fg={st.fg} radius={8} /></View>
+                  {canEdit ? (
+                    <View style={s.actions}>
+                      <Tap accessibilityRole="button" accessibilityLabel={`Pedir ${p.name} en la Tienda`} onPress={() => router.push({ pathname: "/tienda", params: { pedir: p.id } })} style={[s.act, { backgroundColor: colors.sand }]}>
+                        <Icon name="store" color={colors.text} size={16} />
+                        <Txt w="bold" size={13}>Pedir</Txt>
+                      </Tap>
+                      <Tap accessibilityRole="button" accessibilityLabel={`Agregar ${p.name}`} onPress={() => setBuying(p)} style={[s.act, { backgroundColor: colors.selva }]}>
+                        <Icon name="plus" color={colors.lima} size={16} width={2.6} />
+                        <Txt w="bold" size={13} color={colors.onDark}>Agregar</Txt>
+                      </Tap>
+                      <Tap accessibilityRole="button" accessibilityLabel={`Descartar ${p.name}`} disabled={p.stock <= 0} onPress={() => setDiscarding(p)} style={[s.act, { backgroundColor: colors.dangerSoft }, p.stock <= 0 && { opacity: 0.45 }]}>
+                        <Icon name="minus" color={colors.danger} size={16} width={2.6} />
+                        <Txt w="bold" size={13} color={colors.danger}>Descartar</Txt>
+                      </Tap>
+                    </View>
+                  ) : null}
                 </View>
               </Rise>
             );
@@ -121,29 +142,28 @@ export default function InventarioScreen() {
 
       <Sheet open={!!editing} onClose={() => setEditing(undefined)} title={editing?.id ? "Editar producto" : "Nuevo producto"}>
         {editing ? (
-          <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
-            <ProductForm product={editing} onSave={async (input, stock, price) => {
-              await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today);
+          <ProductForm product={editing} photo={editing.id ? photos.get(editing.id) : undefined} onSave={async (input, stock, price, photo) => {
+              const id = await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today);
+              if (photo !== (editing.id ? photos.get(editing.id) : undefined)) await setProductPhoto(db, farmId, id, photo);
               setEditing(undefined);
               setTab(input.kind);
               reload();
             }} />
-          </ScrollView>
         ) : null}
       </Sheet>
 
-      <Sheet open={!!buying} onClose={() => setBuying(undefined)} title={`Compré ${buying?.name ?? ""}`}>
-        {buying ? <BuyForm product={buying} onSave={async (qty, price, expires) => {
+      <Sheet open={!!buying} onClose={() => setBuying(undefined)} title={`Agregar ${buying?.name ?? ""}`}>
+        {buying ? <BuyForm product={buying} onSave={async (qty, price, expires, why) => {
           const { stock: _s, ...rest } = buying;
-          await saveProduct(db, { ...rest, expiresOn: expires ?? buying.expiresOn }, qty, price, today);
+          await saveProduct(db, { ...rest, expiresOn: expires ?? buying.expiresOn }, qty, price, today, why);
           setBuying(undefined);
           reload();
         }} /> : null}
       </Sheet>
 
       <Sheet open={!!discarding} onClose={() => setDiscarding(undefined)} title={`Descartar ${discarding?.name ?? ""}`}>
-        {discarding ? <DiscardForm product={discarding} onSave={async (qty) => {
-          await adjustStock(db, discarding, qty);
+        {discarding ? <DiscardForm product={discarding} onSave={async (qty, price) => {
+          await adjustStock(db, discarding, qty, price ? { price, date: today } : undefined);
           setDiscarding(undefined);
           reload();
         }} /> : null}
@@ -152,9 +172,10 @@ export default function InventarioScreen() {
   );
 }
 
-type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string };
+type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string; minStock?: number };
 
-function ProductForm({ product, onSave }: { product: Partial<Product>; onSave: (p: ProductFields, stock: number, price: number) => void }) {
+function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string) => void }) {
+  const [photo, setPhoto] = useState(initialPhoto);
   const [name, setName] = useState(product.name ?? "");
   const [kind, setKind] = useState<ProductKind>(product.kind ?? "medicina");
   const [unit, setUnit] = useState(product.unit ?? (product.kind === "vacuna" ? "dosis" : "ml"));
@@ -164,6 +185,7 @@ function ProductForm({ product, onSave }: { product: Partial<Product>; onSave: (
   const [expires, setExpires] = useState<DayParts>(splitDay(product.expiresOn ?? todayDay()));
   const [stock, setStock] = useState("");
   const [price, setPrice] = useState("");
+  const [minStock, setMinStock] = useState(product.minStock ? String(product.minStock).replace(".", ",") : "");
   const [error, setError] = useState<string>();
   const [unitTouched, setUnitTouched] = useState(!!product.id);
   // A new product suggests the usual unit for its type until the person writes one.
@@ -176,14 +198,30 @@ function ProductForm({ product, onSave }: { product: Partial<Product>; onSave: (
 
   function save() {
     if (!name.trim() || !unit.trim()) return setError("Escribe el nombre y la unidad.");
+    if (!product.id && wholeError(unit, decimal(stock))) return setError(wholeError(unit, decimal(stock))!);
+    if (kind !== "herramienta" && wholeError(unit, decimal(minStock))) return setError(wholeError(unit, decimal(minStock))!);
     const exp = hasExpiry ? toDay(expires) : undefined;
     if (hasExpiry && !exp) return setError("Revisa la fecha de vencimiento.");
-    onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp },
-      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0);
+    onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp, minStock: kind !== "herramienta" ? decimal(minStock) || undefined : undefined },
+      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo);
   }
 
   return (
     <View style={{ gap: 12, paddingBottom: 12 }}>
+      <View style={s.photoRow}>
+        {photo ? <ZoomImage uri={photo} style={s.photoBig} caption="Foto del producto" /> : (
+          <View style={[s.photoBig, s.photoEmpty]}><Icon name="camera" color={colors.textMuted} size={24} /></View>
+        )}
+        <View style={{ flex: 1, gap: 6 }}>
+          <Txt w="bold" size={14}>Foto (opcional)</Txt>
+          <Txt size={12} color={colors.textMuted}>Del frasco o la etiqueta, para reconocerlo y ver el lote.</Txt>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Chip label="Cámara" onPress={async () => setPhoto((await pickPhoto("camera")) ?? photo)} />
+            <Chip label="Galería" onPress={async () => setPhoto((await pickPhoto("library")) ?? photo)} />
+            {photo ? <Chip label="Quitar" onPress={() => setPhoto(undefined)} /> : null}
+          </View>
+        </View>
+      </View>
       <FField label="Nombre" value={name} onChangeText={(t) => { setError(undefined); setName(t); }} placeholder="Ej: Ivermectina 1 %" />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {(Object.keys(KIND) as ProductKind[]).map((k) => <Chip key={k} label={KIND[k].label} active={kind === k} onPress={() => pickKind(k)} />)}
@@ -197,6 +235,12 @@ function ProductForm({ product, onSave }: { product: Partial<Product>; onSave: (
       ) : null}
       <Chip label={hasExpiry ? "Tiene fecha de vencimiento ✓" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
       {hasExpiry ? <DateField label="Vence el" value={expires} onChange={(v) => { setError(undefined); setExpires(v); }} /> : null}
+      {kind !== "herramienta" ? (
+        <View style={{ gap: 4 }}>
+          <FField label={`Stock mínimo (opcional, en ${unit || "unidades"})`} value={minStock} onChangeText={setMinStock} keyboardType="decimal-pad" placeholder="Ej: 20" />
+          <Txt size={12} color={colors.textMuted}>Te avisamos en Alertas cuando queden esas o menos.</Txt>
+        </View>
+      ) : null}
       {product.id ? null : (
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><FField label="Cantidad que tienes" value={stock} onChangeText={setStock} keyboardType="decimal-pad" placeholder="Ej: 100" /></View>
@@ -209,30 +253,56 @@ function ProductForm({ product, onSave }: { product: Partial<Product>; onSave: (
   );
 }
 
-function BuyForm({ product, onSave }: { product: Product; onSave: (qty: number, price: number, expires?: string) => void }) {
+const ADD_WHY = [
+  { id: "compra", label: "La compré", why: "Compra", price: true },
+  { id: "pedido", label: "Me llegó un pedido", why: "Pedido recibido", price: true },
+  { id: "regalo", label: "Me la regalaron", why: "Regalo", price: false },
+  { id: "otro", label: "Otro", why: "Ingreso al inventario", price: false },
+] as const;
+
+/** Agregar: why it came in, how much and (optional) what it cost. A price books the expense in Costos. */
+function BuyForm({ product, onSave }: { product: Product; onSave: (qty: number, price: number, expires: string | undefined, why: string) => void }) {
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
+  const [why, setWhy] = useState<(typeof ADD_WHY)[number]>(ADD_WHY[0]);
   const [expires, setExpires] = useState<DayParts>(splitDay(product.expiresOn ?? todayDay()));
-  const amount = Number(price.replace(/\D/g, "")) || 0;
+  const amount = why.price ? Number(price.replace(/\D/g, "")) || 0 : 0;
   return (
     <View style={{ gap: 12 }}>
-      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType="decimal-pad" placeholder="Ej: 50" />
-      <FField label="Lo que pagaste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" />
+      <Txt w="semibold" size={14} color={colors.textMuted}>¿Por qué entra?</Txt>
+      <View style={s.chips}>{ADD_WHY.map((w) => <Chip key={w.id} label={w.label} active={why.id === w.id} onPress={() => setWhy(w)} />)}</View>
+      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType={wholeUnit(product.unit) ? "number-pad" : "decimal-pad"} placeholder="Ej: 50" />
+      {wholeError(product.unit, decimal(qty)) ? <Txt size={13} color={colors.danger}>{wholeError(product.unit, decimal(qty))}</Txt> : null}
+      {why.price ? <FField label="Lo que pagaste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
       {product.expiresOn ? <DateField label="Vencimiento del lote nuevo" value={expires} onChange={setExpires} /> : null}
       {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como gasto en Costos.</Txt> : null}
-      <Button label="Sumar al inventario" disabled={!(decimal(qty) > 0)} onPress={() => onSave(decimal(qty), amount, product.expiresOn ? toDay(expires) : undefined)} />
+      <Button label="Sumar al inventario" disabled={!(decimal(qty) > 0) || !!wholeError(product.unit, decimal(qty))} onPress={() => onSave(decimal(qty), amount, product.expiresOn ? toDay(expires) : undefined, why.why)} />
     </View>
   );
 }
 
-function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: number) => void }) {
+const OUT_WHY = [
+  { id: "dano", label: "Se dañó" }, { id: "vencio", label: "Se venció" }, { id: "vendi", label: "La vendí" },
+  { id: "preste", label: "La presté" }, { id: "regale", label: "La regalé" }, { id: "otro", label: "Otro" },
+] as const;
+
+/** Descartar: why it goes out and how much. "La vendí" can take a price, booked as income in Costos. */
+function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: number, price?: number) => void }) {
   const [qty, setQty] = useState("");
+  const [why, setWhy] = useState<(typeof OUT_WHY)[number]["id"]>("dano");
+  const [price, setPrice] = useState("");
   const n = decimal(qty);
+  const amount = why === "vendi" ? Number(price.replace(/\D/g, "")) || 0 : 0;
   return (
     <View style={{ gap: 12 }}>
-      <Txt size={14} color={colors.textMuted}>Para lo que se dañó, venció o se perdió. Lo que se aplica a un animal se descuenta solo.</Txt>
-      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType="decimal-pad" placeholder={`Hay ${num(product.stock)}`} />
-      <Button kind="danger" label="Descartar" disabled={!(n > 0 && n <= product.stock)} onPress={() => onSave(n)} />
+      <Txt w="semibold" size={14} color={colors.textMuted}>¿Por qué sale?</Txt>
+      <View style={s.chips}>{OUT_WHY.map((w) => <Chip key={w.id} label={w.label} active={why === w.id} onPress={() => setWhy(w.id)} />)}</View>
+      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType={wholeUnit(product.unit) ? "number-pad" : "decimal-pad"} placeholder={`Hay ${num(product.stock)}`} />
+      {wholeError(product.unit, n) ? <Txt size={13} color={colors.danger}>{wholeError(product.unit, n)}</Txt> : null}
+      {why === "vendi" ? <FField label="En cuánto la vendiste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
+      {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como ingreso en Costos.</Txt> : null}
+      <Txt size={12} color={colors.textMuted}>Lo que aplicas a un animal se descuenta solo; no hace falta descartarlo.</Txt>
+      <Button kind="danger" label="Descartar" disabled={!(n > 0 && n <= product.stock) || !!wholeError(product.unit, n)} onPress={() => onSave(n, amount || undefined)} />
     </View>
   );
 }
@@ -243,6 +313,11 @@ const s = StyleSheet.create({
   auto: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tint },
   card: { backgroundColor: colors.card, borderRadius: 22, padding: 14, gap: 10, ...shadow },
   icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  row2: { flexDirection: "row", alignItems: "center", gap: 6 },
-  small: { height: 32, paddingHorizontal: 11, borderRadius: 16, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row", gap: 8 },
+  thumb: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.sand },
+  photoRow: { flexDirection: "row", gap: 12, alignItems: "center" },
+  photoBig: { width: 84, height: 84, borderRadius: 18, backgroundColor: colors.sand },
+  photoEmpty: { alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.grip },
+  act: { flex: 1, minHeight: 42, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
