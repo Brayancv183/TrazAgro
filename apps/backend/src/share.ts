@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { addDays, fichaHtml, shortDate, todayDay, type Animal, type AnimalEvent, type Lot, type MilkRecord, type Product } from "@trazagro/shared";
+import { addDays, canManageTeam, fichaHtml, shortDate, todayDay, type Animal, type AnimalEvent, type Lot, type MilkRecord, type Product } from "@trazagro/shared";
 import type { Db } from "./db";
 import { farmRoles } from "./sync";
 
@@ -16,7 +16,7 @@ div{background:#fff;border-radius:20px;padding:28px;max-width:420px;text-align:c
 <body><div><h1>${title}</h1><p>${text}</p></div></body></html>`;
 
 /**
- * Read-only links to an animal's ficha. The owner (any member of the farm) creates one from the app; whoever opens
+ * Read-only links to an animal's ficha. The owner or an admin creates one from the app (and can revoke them); whoever opens
  * the link sees the same page as the PDF, built from what the farm has synced. Links expire after SHARE_DAYS.
  */
 export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
@@ -24,7 +24,9 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
     const body = Body.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Faltan datos del animal" });
     const { farmId, animalId } = body.data;
-    if (!(await farmRoles(db, req.user.sub)).has(farmId)) return reply.code(403).send({ error: "No tienes acceso a esta finca" });
+    const role = (await farmRoles(db, req.user.sub)).get(farmId);
+    // A link opens the ficha to anyone who has it: only those who run the farm hand those out.
+    if (!role || !canManageTeam(role)) return reply.code(403).send({ error: "Solo el dueño o un administrador pueden crear enlaces de la finca" });
     const [animal] = await db.query("SELECT 1 FROM records WHERE table_name = 'animals' AND id = $1 AND farm_id = $2", [animalId, farmId]);
     if (!animal) return reply.code(404).send({ error: "Este animal todavía no está en la nube. Sincroniza y vuelve a intentar." });
     const token = randomBytes(18).toString("base64url");
@@ -33,6 +35,17 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
       [token, farmId, animalId, req.user.sub, expires.toISOString()]);
     const base = publicUrl ?? `${req.protocol}://${req.headers.host}`;
     return { url: `${base}/f/${token}`, expiresAt: expires.toISOString() };
+  });
+
+  /** Ends every link of an animal at once (sent to the wrong person, or the deal fell through). */
+  app.delete("/share/animal", { onRequest: [app.authenticate] }, async (req, reply) => {
+    const body = Body.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Faltan datos del animal" });
+    const { farmId, animalId } = body.data;
+    const role = (await farmRoles(db, req.user.sub)).get(farmId);
+    if (!role || !canManageTeam(role)) return reply.code(403).send({ error: "Solo el dueño o un administrador pueden anular enlaces" });
+    const gone = await db.query("DELETE FROM share_links WHERE farm_id = $1 AND animal_id = $2 AND expires_at > now() RETURNING token", [farmId, animalId]);
+    return { revoked: gone.length };
   });
 
   app.get<{ Params: { token: string } }>("/f/:token", async (req, reply) => {

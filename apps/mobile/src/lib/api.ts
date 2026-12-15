@@ -63,6 +63,8 @@ export const api = {
     call<{ ok: true }>("/vets", { method: "POST", token, body: JSON.stringify(vet) }),
   shareAnimal: (token: string, farmId: string, animalId: string) =>
     call<{ url: string; expiresAt: string }>("/share/animal", { method: "POST", token, body: JSON.stringify({ farmId, animalId }) }),
+  revokeLinks: (token: string, farmId: string, animalId: string) =>
+    call<{ revoked: number }>("/share/animal", { method: "DELETE", token, body: JSON.stringify({ farmId, animalId }) }),
   vetAsk: (token: string, messages: { role: "user" | "assistant"; content: string }[]) =>
     call<{ answer: string }>("/vet/ask", { method: "POST", token, body: JSON.stringify({ messages }) }),
   uploadPhoto: (token: string, p: CloudPhoto & { base64: string }) => call<{ ok: true }>("/photos", { method: "POST", token, body: JSON.stringify(p) }),

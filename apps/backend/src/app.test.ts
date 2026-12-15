@@ -549,3 +549,66 @@ describe("cerrar sesión en todos los celulares", () => {
     expect((await app.inject({ method: "GET", url: "/me/farms", headers: { authorization: `Bearer ${fresh}` } })).statusCode).toBe(200);
   });
 });
+
+describe("hallazgos medios", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("refuses records with the wrong shape or too big, keeps good ones", async () => {
+    const owner = await login("3154440099");
+    const bad = animal("a2", "f1", "Mala", "2026-10-30T10:00:00Z");
+    const big = event("e9", "f1", "x".repeat(20_000));
+    const res = (await push(owner, [
+      farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z"),
+      { ...bad, payload: { ...bad.payload, tags: "no es lista" } },
+      { table: "milk", id: "m1", payload: { id: "m1", farmId: "f1", date: "2026-10-30", liters: "muchos" } },
+      big,
+    ])).json() as PushResponse;
+    expect(res.accepted).toEqual(["f1", "a1"]);
+    const why = Object.fromEntries(res.rejected.map((r) => [r.id, r.reason]));
+    expect(Object.keys(why).sort()).toEqual(["a2", "e9", "m1"]);
+    expect(why.a2).toContain("tags");
+    expect(why.m1).toContain("liters");
+    expect(why.e9).toContain("demasiado grande");
+  });
+
+  it("only owner or admin create links; they can revoke them all", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3001112233", role: "vaquero" } });
+    const cowhand = await login("3001112233");
+    const body = { farmId: "f1", animalId: "a1" };
+    expect((await app.inject({ method: "POST", url: "/share/animal", headers: auth(cowhand), payload: body })).statusCode).toBe(403);
+    const one = (await app.inject({ method: "POST", url: "/share/animal", headers: auth(owner), payload: body })).json().url as string;
+    await app.inject({ method: "POST", url: "/share/animal", headers: auth(owner), payload: body });
+    const path = new URL(one).pathname;
+    expect((await app.inject({ method: "GET", url: path })).statusCode).toBe(200);
+    expect((await app.inject({ method: "DELETE", url: "/share/animal", headers: auth(cowhand), payload: body })).statusCode).toBe(403);
+    expect((await app.inject({ method: "DELETE", url: "/share/animal", headers: auth(owner), payload: body })).json()).toEqual({ revoked: 2 });
+    expect((await app.inject({ method: "GET", url: path })).statusCode).toBe(404);
+  });
+
+  it("caps photos per farm by the owner's plan", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1")]);
+    for (let i = 0; i < 150; i++) {
+      await db.query("INSERT INTO photos (id, farm_id, created_at, mime, data) VALUES ($1, 'f1', '2026-10-30', 'image/jpeg', 'x')", [`p${i}`]);
+    }
+    const res = await app.inject({ method: "POST", url: "/photos", headers: auth(owner),
+      payload: { id: "nueva", farmId: "f1", createdAt: "2026-10-30T10:00:00Z", base64: "aGVsbG8gd29ybGQ=" } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toContain("150 fotos");
+  });
+
+  it("general limit per IP, CORS only for the allowed pages, tokens hidden in logs", async () => {
+    const strict = await buildApp({ db, sms, jwtSecret: "test-secret", limits: { otpRequest: { max: 5, windowMs: 60_000 }, otpVerify: { max: 5, windowMs: 60_000 }, perMinute: 3 }, corsOrigins: ["https://trazagro.co"] });
+    for (let i = 0; i < 3; i++) expect((await strict.inject({ method: "GET", url: "/borrar-cuenta" })).statusCode).toBe(200);
+    expect((await strict.inject({ method: "GET", url: "/borrar-cuenta" })).statusCode).toBe(429);
+    expect((await strict.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+    const other = await strict.inject({ method: "OPTIONS", url: "/health", headers: { origin: "https://otro.com", "access-control-request-method": "GET" } });
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
+    await strict.close();
+    const { hideTokens } = await import("./app");
+    expect(hideTokens("/f/AbC123xyz?x=1")).toBe("/f/***?x=1");
+    expect(hideTokens("/farms/f1")).toBe("/farms/f1");
+  });
+});

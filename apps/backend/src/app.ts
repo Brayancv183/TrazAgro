@@ -3,7 +3,7 @@ import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import { authRoutes, type SmsSender } from "./auth";
 import type { Db } from "./db";
-import type { RateLimits } from "./rateLimit";
+import { fixedWindow, type RateLimits } from "./rateLimit";
 import { memberRoutes } from "./members";
 import { vetRoutes, type VetAsk } from "./vet";
 import { shareRoutes } from "./share";
@@ -38,13 +38,25 @@ export interface AppOptions {
   trustProxy?: boolean;
   /** Public address used in shared links (e.g. https://api.trazagro.co). Defaults to the request's host. */
   publicUrl?: string;
+  /**
+   * Web pages allowed to call the API from a browser. The phone app doesn't need CORS; true = any (development).
+   * In production only the addresses in CORS_ORIGINS (e.g. the landing page), or none.
+   */
+  corsOrigins?: string[] | true;
   /** VetConecta answerer (tests pass a fake one); by default Claude when ANTHROPIC_API_KEY is set. */
   vetAsk?: VetAsk;
 }
 
-export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk }: AppOptions) {
-  const app = Fastify({ logger, bodyLimit: 6 * 1024 * 1024, trustProxy });
-  await app.register(cors, { origin: true, methods: ["GET", "POST", "PATCH", "DELETE"] });
+/** "/f/AbC123" → "/f/***": the token of a shared link is a key to the ficha. */
+export const hideTokens = (url: string) => url.replace(/^\/f\/[^/?#]+/, "/f/***");
+
+export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk, corsOrigins = true }: AppOptions) {
+  const app = Fastify({
+    // Shared-link tokens travel in the address: they never go to the logs (whoever reads them could open the ficha).
+    logger: logger && { serializers: { req: (req: { method: string; url: string; ip: string }) => ({ method: req.method, url: hideTokens(req.url), remoteAddress: req.ip }) } },
+    bodyLimit: 6 * 1024 * 1024, trustProxy,
+  });
+  await app.register(cors, { origin: corsOrigins === true ? true : corsOrigins.length ? corsOrigins : false, methods: ["GET", "POST", "PATCH", "DELETE"] });
   await app.register(jwt, { secret: jwtSecret });
   app.decorate("authenticate", async (req: FastifyRequest, reply: FastifyReply) => {
     try {
@@ -56,6 +68,15 @@ export async function buildApp({ db, sms, jwtSecret, logger = false, limits, tru
     const [user] = await db.query<{ token_version: number }>("SELECT token_version FROM users WHERE id = $1", [req.user.sub]);
     if (!user) return reply.code(401).send({ error: "Esta cuenta ya no existe. Entra de nuevo con tu número." });
     if ((req.user.v ?? 0) !== user.token_version) return reply.code(401).send({ error: "Se cerró la sesión en todos los celulares. Entra de nuevo con tu número." });
+  });
+
+  // General ceiling per IP for every route (login has its own stricter limits): stops a script from hammering
+  // the server or filling the database. A phone syncing a big farm uses a few dozen requests a minute.
+  const general = fixedWindow(limits?.perMinute ?? 300, 60_000);
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.url === "/health") return;
+    const wait = general.hit(req.ip);
+    if (wait) return reply.code(429).header("retry-after", String(wait)).send({ error: "Demasiadas peticiones. Espera un momento." });
   });
 
   app.get("/health", async () => ({ status: "ok", service: "trazagro-backend" }));

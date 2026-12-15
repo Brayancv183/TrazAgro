@@ -3,6 +3,7 @@ import { z } from "zod";
 import { APPEND_ONLY, canSeeMoney, canWrite, isNewer, ROLE_LABEL, SYNC_TABLES, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
 import type { Db } from "./db";
 import { roomForAnimal, roomForFarm } from "./plans";
+import { badRecord } from "./records";
 
 const PAGE = 500;
 
@@ -34,6 +35,8 @@ type Applied = string | undefined | { conflict: Record<string, unknown> };
  */
 async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncChange, origin: string | null): Promise<Applied> {
   if (c.payload.id !== c.id) return "El id no coincide con el registro";
+  const bad = badRecord(c.table, c.payload);
+  if (bad) return bad;
   const farmId = c.table === "farms" ? c.id : String(c.payload.farmId ?? "");
   if (!farmId) return "Falta farmId";
 

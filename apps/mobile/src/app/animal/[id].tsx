@@ -125,6 +125,17 @@ export default function FichaScreen() {
     return sharePdf(html, `Ficha de ${label}`);
   }
 
+  /** Ends every link already sent for this animal. */
+  async function revokeLinks() {
+    const s = await loadSession();
+    if (!s) throw new Error("Inicia sesión en Cuenta y respaldo para anular enlaces.");
+    try {
+      return (await api.revokeLinks(s.token, a.farmId, a.id)).revoked;
+    } catch (e) {
+      throw new Error(e instanceof ApiError && e.status === 0 ? "Sin señal: anular enlaces necesita internet." : e instanceof Error ? e.message : "No se pudieron anular.");
+    }
+  }
+
   /** Read-only link on the server. Needs an account and the farm synced (the test farm never leaves the phone). */
   async function createLink() {
     if (farm?.isDemo) throw new Error("La finca de prueba no se comparte por enlace. Registra tu finca para usar esta opción.");
@@ -435,7 +446,7 @@ export default function FichaScreen() {
       ) : null}
 
       <QrModal open={qr} onClose={() => setQr(false)} animal={a} farmName={farm?.name} />
-      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onPdf={sharePdfFicha} onLink={createLink}
+      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onPdf={sharePdfFicha} onLink={canManageTeam(roleOf(a.farmId)) ? createLink : undefined} onRevoke={canManageTeam(roleOf(a.farmId)) ? revokeLinks : undefined}
         onTransfer={editable && canManageTeam(roleOf(a.farmId)) ? transferTo : undefined}
         onMoveFarm={editable && farms.some((f) => f.id !== a.farmId && f.isDemo === farm?.isDemo) ? () => { setSharing(false); router.push({ pathname: "/animal/baja", params: { id: a.id } }); } : undefined} />
       <Sheet open={!!adding} onClose={() => setAdding(undefined)} title="Agregar foto">

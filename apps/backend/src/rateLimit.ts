@@ -36,6 +36,8 @@ export interface RateLimits {
   smsPerPhonePerDay?: number;
   /** Codes sent in 24 hours across the whole service: a ceiling on the SMS bill if someone uses many IPs. */
   smsPerDay?: number;
+  /** Requests per IP per minute on every route. */
+  perMinute?: number;
 }
 
 export const DEFAULT_LIMITS: RateLimits = {
@@ -43,4 +45,5 @@ export const DEFAULT_LIMITS: RateLimits = {
   otpVerify: { max: 30, windowMs: 15 * 60_000 },
   smsPerPhonePerDay: 5,
   smsPerDay: 2000,
+  perMinute: 300,
 };

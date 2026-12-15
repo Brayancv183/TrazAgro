@@ -18,11 +18,14 @@ type Mode = "ficha" | "app";
  * Enlace: a read-only page on the server with the same ficha, valid 30 days (needs an account and the farm synced).
  * A un usuario TrazAgro: the buyer's phone (and price); the buyer accepts it with its whole history and here it stays as sold.
  */
-export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, onTransfer }: {
+export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMoveFarm, onTransfer }: {
   open: boolean; onClose: () => void; title: string;
   onPdf: (parts: Set<SharePart>) => Promise<"shared" | "downloaded" | "cancelled">;
   /** Returns the link, or throws an Error whose message is shown to the person. */
-  onLink: () => Promise<{ url: string; expiresAt: string }>;
+  /** Only the owner or an admin get links (undefined: the button is not shown). */
+  onLink?: () => Promise<{ url: string; expiresAt: string }>;
+  /** Ends every link already sent for this animal; returns how many. */
+  onRevoke?: () => Promise<number>;
   onMoveFarm?: () => void;
   /** Offers the animal to the buyer. Throws an Error whose message is shown. Missing when the person can't sell it. */
   onTransfer?: (phone: string, price?: number) => Promise<void>;
@@ -37,11 +40,12 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, on
   const [link, setLink] = useState<{ url: string; expiresAt: string; copied: boolean }>();
   const [error, setError] = useState<string>();
   const [pdfDone, setPdfDone] = useState<"shared" | "downloaded">();
+  const [revoked, setRevoked] = useState<number>();
   // A new opening starts clean (reset during render when `open` turns true).
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) { setLink(undefined); setError(undefined); setPdfDone(undefined); setBusy(undefined); setSent(false); setBuyer(""); setPrice(""); }
+    if (open) { setLink(undefined); setRevoked(undefined); setError(undefined); setPdfDone(undefined); setBusy(undefined); setSent(false); setBuyer(""); setPrice(""); }
   }
   const toggle = (k: SharePart) => { const n = new Set(inc); if (n.has(k)) n.delete(k); else n.add(k); setInc(n); };
 
@@ -58,7 +62,22 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, on
     }
   }
 
+  async function revoke() {
+    if (!onRevoke) return;
+    setError(undefined);
+    setBusy("link");
+    try {
+      setRevoked(await onRevoke());
+      setLink(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudieron anular los enlaces.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   async function copyLink() {
+    if (!onLink) return;
     setError(undefined);
     setBusy("link");
     try {
@@ -150,10 +169,12 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, on
                 <Icon name="report" color={colors.lima} size={18} />
                 <Txt w="bold" size={15} color={colors.onDark}>{busy === "pdf" ? "Creando…" : "Descargar PDF"}</Txt>
               </FlexTap>
-              <FlexTap accessibilityRole="button" accessibilityLabel="Copiar enlace" disabled={!!busy} onPress={copyLink} style={[s.btn, { backgroundColor: colors.limaSoft }]}>
-                <Icon name={link?.copied ? "check" : "share"} color={colors.selva} size={18} />
-                <Txt w="bold" size={15} color={colors.selva}>{busy === "link" ? "Creando…" : link?.copied ? "Copiado" : "Copiar enlace"}</Txt>
-              </FlexTap>
+              {onLink ? (
+                <FlexTap accessibilityRole="button" accessibilityLabel="Copiar enlace" disabled={!!busy} onPress={copyLink} style={[s.btn, { backgroundColor: colors.limaSoft }]}>
+                  <Icon name={link?.copied ? "check" : "share"} color={colors.selva} size={18} />
+                  <Txt w="bold" size={15} color={colors.selva}>{busy === "link" ? "Un momento…" : link?.copied ? "Copiado" : "Copiar enlace"}</Txt>
+                </FlexTap>
+              ) : null}
             </View>
             {pdfDone ? (
               <View style={s.ok}><Icon name="check" color={colors.selva} size={18} /><Txt size={13} color={colors.selva} style={{ flex: 1 }}>
@@ -171,10 +192,22 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onMoveFarm, on
                 ) : null}
               </View>
             ) : null}
+            {revoked !== undefined ? (
+              <View style={s.ok}><Icon name="check" color={colors.selva} size={18} /><Txt size={13} color={colors.selva} style={{ flex: 1 }}>
+                {revoked ? `Listo: ${revoked === 1 ? "el enlace ya no abre" : `los ${revoked} enlaces ya no abren`}.` : "Este animal no tenía enlaces activos."}
+              </Txt></View>
+            ) : null}
             {error ? <View style={s.err}><Icon name="alert" color={colors.danger} size={18} /><Txt size={13} color={colors.danger} style={{ flex: 1 }}>{error}</Txt></View> : null}
             <Txt size={12} color={colors.textMuted}>
-              El PDF lleva la ficha completa con lo que marques. El enlace abre la misma ficha en cualquier celular o computador, sin instalar nada.
+              {onLink
+                ? "El PDF lleva la ficha completa con lo que marques. El enlace abre la misma ficha en cualquier celular o computador, sin instalar nada."
+                : "El PDF lleva la ficha completa con lo que marques. Los enlaces los crea el dueño o un administrador de la finca."}
             </Txt>
+            {onRevoke ? (
+              <Tap accessibilityRole="button" accessibilityLabel="Anular los enlaces de este animal" disabled={!!busy} onPress={revoke} style={{ alignSelf: "center", padding: 8 }}>
+                <Txt w="semibold" size={13} color={colors.danger} style={{ textDecorationLine: "underline" }}>¿Lo enviaste a quien no era? Anular sus enlaces</Txt>
+              </Tap>
+            ) : null}
           </View>
         )}
       </View>
