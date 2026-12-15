@@ -2,7 +2,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useSQLiteContext } from "expo-sqlite";
 import { useRouter } from "expo-router";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, money, num, plural, shadow, shortDate, todayDay, type Product, type ProductKind } from "@trazagro/shared";
+import { colors, daysBetween, EXPIRY_WARN_DAYS, inPacks, money, num, PACKS, packPlural, plural, shadow, shortDate, todayDay, type Product, type ProductKind } from "@trazagro/shared";
 import { adjustStock, listProducts, saveProduct } from "../db/repo";
 import { productPhotos, setProductPhoto } from "../db/photos";
 import { pickPhoto } from "../ui/animales/photo";
@@ -53,6 +53,7 @@ export default function InventarioScreen() {
   const isLow = (p: Product) => p.stock <= 0 || (!!p.expiresOn && p.expiresOn < today);
   const fewLeft = (p: Product) => !!p.minStock && p.stock > 0 && p.stock <= p.minStock;
   const low = all.filter(isLow).length;
+  const toRestock = all.filter((p) => isLow(p) || fewLeft(p)).length;
   const expiring = all.filter((p) => p.expiresOn && p.expiresOn >= today && daysBetween(today, p.expiresOn) <= EXPIRY_WARN_DAYS && p.stock > 0);
 
   const status = (p: Product) =>
@@ -73,7 +74,8 @@ export default function InventarioScreen() {
         </GreenHeader>
 
         <View style={s.main}>
-          <OfferNudge where="inventario" />
+          <OfferNudge offer="of-reponer"
+            fact={toRestock ? `${plural(toRestock, "producto está agotado, vencido o en el mínimo", "productos están agotados, vencidos o en el mínimo")}` : undefined} />
           {expiring.length ? (
             <Rise index={0}>
               <Tap accessibilityRole="link" onPress={() => router.push("/alertas")} style={s.expiring}>
@@ -107,6 +109,9 @@ export default function InventarioScreen() {
                     )}
                     <View style={{ flex: 1, gap: 2 }}>
                       <Txt w="extrabold" size={15}>{p.name}</Txt>
+                      {inPacks(p.stock, p.packSize, p.packName) ? (
+                        <Txt w="semibold" size={12} color={colors.selva}>{`Quedan ${inPacks(p.stock, p.packSize, p.packName)} · ${p.packName ?? "frasco"} de ${num(p.packSize!)} ${p.unit}`}</Txt>
+                      ) : null}
                       <Txt size={12} color={colors.textMuted}>
                         {[p.withdrawalMilkDays || p.withdrawalMeatDays ? `Días de espera: leche ${p.withdrawalMilkDays} · carne ${p.withdrawalMeatDays}` : p.kind === "vacuna" || p.kind === "medicina" ? "Sin días de espera" : "", p.expiresOn ? `vence ${shortDate(p.expiresOn, today)}` : ""].filter(Boolean).join(" · ") || KIND[p.kind].label}
                       </Txt>
@@ -172,7 +177,7 @@ export default function InventarioScreen() {
   );
 }
 
-type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string; minStock?: number };
+type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string; minStock?: number; mlPerDose?: number; packSize?: number; packName?: string };
 
 function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string) => void }) {
   const [photo, setPhoto] = useState(initialPhoto);
@@ -186,6 +191,9 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
   const [stock, setStock] = useState("");
   const [price, setPrice] = useState("");
   const [minStock, setMinStock] = useState(product.minStock ? String(product.minStock).replace(".", ",") : "");
+  const [mlPerDose, setMlPerDose] = useState(product.mlPerDose ? String(product.mlPerDose).replace(".", ",") : "");
+  const [packName, setPackName] = useState<string | undefined>(product.packSize ? product.packName ?? "frasco" : undefined);
+  const [packSize, setPackSize] = useState(product.packSize ? String(product.packSize).replace(".", ",") : "");
   const [error, setError] = useState<string>();
   const [unitTouched, setUnitTouched] = useState(!!product.id);
   // A new product suggests the usual unit for its type until the person writes one.
@@ -195,6 +203,8 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
     if (!unitTouched) setUnit({ vacuna: "dosis", medicina: "ml", insumo: "bulto", herramienta: "unidad" }[k]);
   };
   const withdrawal = kind === "vacuna" || kind === "medicina";
+  // ml per dose only makes sense for a product counted in dosis or in ml.
+  const askDose = withdrawal && /^(dosis|ml|cc)$/i.test(unit.trim());
 
   function save() {
     if (!name.trim() || !unit.trim()) return setError("Escribe el nombre y la unidad.");
@@ -202,7 +212,9 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
     if (kind !== "herramienta" && wholeError(unit, decimal(minStock))) return setError(wholeError(unit, decimal(minStock))!);
     const exp = hasExpiry ? toDay(expires) : undefined;
     if (hasExpiry && !exp) return setError("Revisa la fecha de vencimiento.");
-    onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp, minStock: kind !== "herramienta" ? decimal(minStock) || undefined : undefined },
+    if (packName && !(decimal(packSize) > 0)) return setError(`Escribe cuánto trae cada ${packName}, o quita el envase.`);
+    onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp, minStock: kind !== "herramienta" ? decimal(minStock) || undefined : undefined, mlPerDose: askDose ? decimal(mlPerDose) || undefined : undefined,
+      packSize: packName ? decimal(packSize) || undefined : undefined, packName: packName || undefined },
       product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo);
   }
 
@@ -231,6 +243,26 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><FField label="Retiro leche (días)" value={milk} onChangeText={setMilk} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><FField label="Retiro carne (días)" value={meat} onChangeText={setMeat} keyboardType="number-pad" /></View>
+        </View>
+      ) : null}
+      {askDose ? (
+        <View style={{ gap: 4 }}>
+          <FField label="¿Cuántos ml es 1 dosis? (opcional)" value={mlPerDose} onChangeText={(t) => { setError(undefined); setMlPerDose(t); }} keyboardType="decimal-pad" placeholder="Ej: 2" />
+          <Txt size={12} color={colors.textMuted}>Viene en la etiqueta. Con este dato, al registrar puedes escribir la dosis en ml o en dosis y se descuenta exacto.</Txt>
+        </View>
+      ) : null}
+      {kind !== "herramienta" ? (
+        <View style={{ gap: 8 }}>
+          <Txt w="bold" size={14}>¿Viene en envase? (opcional)</Txt>
+          <View style={s.chips}>
+            {PACKS.map((k) => <Chip key={k} label={k[0]!.toUpperCase() + k.slice(1)} active={packName === k} onPress={() => { setError(undefined); setPackName(packName === k ? undefined : k); }} />)}
+          </View>
+          {packName ? (
+            <>
+              <FField label={`¿Cuánto trae cada ${packName}? (en ${unit || "la unidad"})`} value={packSize} onChangeText={(t) => { setError(undefined); setPackSize(t); }} keyboardType="decimal-pad" placeholder="Ej: 500" />
+              <Txt size={12} color={colors.textMuted}>{`Así compras en ${packPlural(packName, 2)} y aplicas en ${unit || "la unidad"} sin hacer la cuenta: la app convierte sola.`}</Txt>
+            </>
+          ) : null}
         </View>
       ) : null}
       <Chip label={hasExpiry ? "Tiene fecha de vencimiento ✓" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
@@ -263,6 +295,9 @@ const ADD_WHY = [
 /** Agregar: why it came in, how much and (optional) what it cost. A price books the expense in Costos. */
 function BuyForm({ product, onSave }: { product: Product; onSave: (qty: number, price: number, expires: string | undefined, why: string) => void }) {
   const [qty, setQty] = useState("");
+  // With a container size it opens in containers (you buy frascos); the total in the product's unit shows below.
+  const [inPack, setInPack] = useState(!!product.packSize);
+  const total = toUnit(decimal(qty), inPack, product);
   const [price, setPrice] = useState("");
   const [why, setWhy] = useState<(typeof ADD_WHY)[number]>(ADD_WHY[0]);
   const [expires, setExpires] = useState<DayParts>(splitDay(product.expiresOn ?? todayDay()));
@@ -271,12 +306,38 @@ function BuyForm({ product, onSave }: { product: Product; onSave: (qty: number, 
     <View style={{ gap: 12 }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>¿Por qué entra?</Txt>
       <View style={s.chips}>{ADD_WHY.map((w) => <Chip key={w.id} label={w.label} active={why.id === w.id} onPress={() => setWhy(w)} />)}</View>
-      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType={wholeUnit(product.unit) ? "number-pad" : "decimal-pad"} placeholder="Ej: 50" />
-      {wholeError(product.unit, decimal(qty)) ? <Txt size={13} color={colors.danger}>{wholeError(product.unit, decimal(qty))}</Txt> : null}
+      <QtyField product={product} qty={qty} setQty={setQty} inPack={inPack} setInPack={setInPack} placeholder="Ej: 2" />
       {why.price ? <FField label="Lo que pagaste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
       {product.expiresOn ? <DateField label="Vencimiento del lote nuevo" value={expires} onChange={setExpires} /> : null}
       {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como gasto en Costos.</Txt> : null}
-      <Button label="Sumar al inventario" disabled={!(decimal(qty) > 0) || !!wholeError(product.unit, decimal(qty))} onPress={() => onSave(decimal(qty), amount, product.expiresOn ? toDay(expires) : undefined, why.why)} />
+      <Button label="Sumar al inventario" disabled={!(total > 0) || !!wholeError(product.unit, total)} onPress={() => onSave(total, amount, product.expiresOn ? toDay(expires) : undefined, why.why)} />
+    </View>
+  );
+}
+
+/** An amount written in containers or in the product's own unit, as the product's unit (rounded to 0,01). */
+function toUnit(n: number, inPack: boolean, p: Product) {
+  return inPack && p.packSize ? Math.round(n * p.packSize * 100) / 100 : n;
+}
+
+/** Amount with an «ml | frascos» switch when the product has a container size; shows the conversion below. */
+function QtyField({ product, qty, setQty, inPack, setInPack, placeholder }: {
+  product: Product; qty: string; setQty: (t: string) => void; inPack: boolean; setInPack: (v: boolean) => void; placeholder: string;
+}) {
+  const packs = product.packSize ? packPlural(product.packName ?? "frasco", 2) : undefined;
+  const n = decimal(qty);
+  const total = toUnit(n, inPack, product);
+  return (
+    <View style={{ gap: 6 }}>
+      {packs ? (
+        <View style={s.chips}>
+          <Chip label={packs[0]!.toUpperCase() + packs.slice(1)} active={inPack} onPress={() => setInPack(true)} />
+          <Chip label={product.unit} active={!inPack} onPress={() => setInPack(false)} />
+        </View>
+      ) : null}
+      <FField label={`Cantidad (${inPack && packs ? packs : product.unit})`} value={qty} onChangeText={setQty} keyboardType={inPack || !wholeUnit(product.unit) ? "decimal-pad" : "number-pad"} placeholder={placeholder} />
+      {inPack && n > 0 ? <Txt w="semibold" size={13} color={colors.selva}>{`= ${num(total)} ${product.unit} (${packPlural(product.packName ?? "frasco", 1)} de ${num(product.packSize!)} ${product.unit})`}</Txt> : null}
+      {wholeError(product.unit, total) ? <Txt size={13} color={colors.danger}>{wholeError(product.unit, total)}</Txt> : null}
     </View>
   );
 }
@@ -291,14 +352,15 @@ function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: numb
   const [qty, setQty] = useState("");
   const [why, setWhy] = useState<(typeof OUT_WHY)[number]["id"]>("dano");
   const [price, setPrice] = useState("");
-  const n = decimal(qty);
+  const [inPack, setInPack] = useState(false);
+  const n = toUnit(decimal(qty), inPack, product);
   const amount = why === "vendi" ? Number(price.replace(/\D/g, "")) || 0 : 0;
   return (
     <View style={{ gap: 12 }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>¿Por qué sale?</Txt>
       <View style={s.chips}>{OUT_WHY.map((w) => <Chip key={w.id} label={w.label} active={why === w.id} onPress={() => setWhy(w.id)} />)}</View>
-      <FField label={`Cantidad (${product.unit})`} value={qty} onChangeText={setQty} keyboardType={wholeUnit(product.unit) ? "number-pad" : "decimal-pad"} placeholder={`Hay ${num(product.stock)}`} />
-      {wholeError(product.unit, n) ? <Txt size={13} color={colors.danger}>{wholeError(product.unit, n)}</Txt> : null}
+      <QtyField product={product} qty={qty} setQty={setQty} inPack={inPack} setInPack={setInPack} placeholder={`Hay ${num(product.stock)}`} />
+      {n > product.stock ? <Txt size={13} color={colors.danger}>{`Solo hay ${num(product.stock)} ${product.unit}.`}</Txt> : null}
       {why === "vendi" ? <FField label="En cuánto la vendiste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
       {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como ingreso en Costos.</Txt> : null}
       <Txt size={12} color={colors.textMuted}>Lo que aplicas a un animal se descuenta solo; no hace falta descartarlo.</Txt>

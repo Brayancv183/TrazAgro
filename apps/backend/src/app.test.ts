@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PullResponse, PushResponse, SyncChange } from "@trazagro/shared";
 import { buildApp } from "./app";
-import type { SmsSender } from "./auth";
+import { hablameSms, type SmsSender } from "./auth";
 import { embeddedDb, migrate, type Db } from "./db";
 
 let db: Db;
@@ -72,6 +72,46 @@ describe("login por SMS", () => {
     expect((await app.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "8712345" } })).statusCode).toBe(400);
     await app.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "3154440099" } });
     expect((await app.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "3154440099" } })).statusCode).toBe(429);
+  });
+
+  it("renews a valid session and refuses a missing or fake one", async () => {
+    const token = await login("3154440099");
+    const res = await app.inject({ method: "POST", url: "/auth/refresh", headers: { authorization: `Bearer ${token}` } });
+    expect(res.statusCode).toBe(200);
+    const fresh = res.json().token as string;
+    expect((await pull(fresh)).statusCode).toBe(200);
+    const exp = (t: string) => JSON.parse(Buffer.from(t.split(".")[1]!, "base64url").toString()).exp - JSON.parse(Buffer.from(t.split(".")[1]!, "base64url").toString()).iat;
+    expect(exp(fresh)).toBe(180 * 24 * 3600);
+    expect((await app.inject({ method: "POST", url: "/auth/refresh" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/auth/refresh", headers: { authorization: "Bearer not-a-token" } })).statusCode).toBe(401);
+  });
+
+  it("sends the code without accents and answers 502 if the SMS fails, so they can ask again", async () => {
+    await app.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "3154440099" } });
+    expect(sent[0]!.text).toMatch(/^Tu codigo de TrazAgro es \d{6}\./);
+    expect(sent[0]!.text).not.toMatch(/[áéíóúñ]/i);
+    const failing = await buildApp({ db, sms: { delivers: true, send: async () => { throw new Error("caído"); } }, jwtSecret: "test-secret" });
+    const res = await failing.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "3157770000" } });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().devCode).toBeUndefined();
+    expect((await db.query("SELECT 1 FROM otp_codes WHERE phone = $1", ["+573157770000"])).length).toBe(0);
+    await failing.close();
+  });
+
+  it("Hablame: posts the number with 57, as a priority message, with the key in the header", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await hablameSms("clave-prueba").send("+573001234567", "Hola");
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("https://www.hablame.co/api/sms/v5/send");
+      expect((init.headers as Record<string, string>)["X-Hablame-Key"]).toBe("clave-prueba");
+      expect(JSON.parse(String(init.body))).toEqual({ priority: true, messages: [{ to: "573001234567", text: "Hola" }] });
+      fetchMock.mockResolvedValueOnce(new Response("saldo insuficiente", { status: 402 }));
+      await expect(hablameSms("clave-prueba").send("+573001234567", "Hola")).rejects.toThrow(/402/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("requires a session for sync", async () => {
@@ -303,6 +343,21 @@ describe("fotos en la nube", () => {
     const other = { authorization: `Bearer ${await login("3105550000")}` };
     expect((await app.inject({ method: "GET", url: "/photos/ph1", headers: other })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/photos", headers: other, payload: { id: "ph2", farmId: "f1", createdAt: "x", base64: "aGVsbG8gZm90bw==" } })).statusCode).toBe(403);
+  });
+
+  it("keeps receipts of Costos away from a cowhand, like the money itself", async () => {
+    const owner = { authorization: `Bearer ${await login("3154440099")}` };
+    await push(owner.authorization.slice(7), [farm("f1")]);
+    const receipt = { id: "rc1", farmId: "f1", movementId: "m1", createdAt: "2026-11-01T10:00:00Z", mime: "image/jpeg", base64: "cmVjaWJvIGRlIHNhbA==" };
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: receipt })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: owner })).json()).toEqual([
+      { id: "rc1", farmId: "f1", movementId: "m1", createdAt: "2026-11-01T10:00:00Z", mime: "image/jpeg" },
+    ]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: owner, payload: { phone: "3105550000", role: "vaquero" } });
+    const cowhand = { authorization: `Bearer ${await login("3105550000")}` };
+    expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: cowhand })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/photos/rc1", headers: cowhand })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/photos", headers: cowhand, payload: { ...receipt, id: "rc2" } })).statusCode).toBe(403);
   });
 });
 

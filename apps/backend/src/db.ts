@@ -106,6 +106,8 @@ export async function migrate(db: Db) {
     received_at timestamptz NOT NULL DEFAULT now()
   )`);
   await db.query("CREATE INDEX IF NOT EXISTS photos_farm ON photos (farm_id)");
+  // Receipts of Costos movements (Foto del recibo).
+  await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS movement_id text");
   // Animals passed to another user when sold (transfers.ts).
   await db.query(`CREATE TABLE IF NOT EXISTS transfers (
     id uuid PRIMARY KEY,

@@ -1,10 +1,10 @@
 import { Linking } from "react-native";
 
 /**
- * TrazAgro customer service. CAMBIAR antes de publicar: número de WhatsApp (con 57) y correo reales del equipo.
+ * TrazAgro customer service. WhatsApp real (el mismo de la feria). CAMBIAR antes de publicar: el correo real del equipo.
  */
 export const SUPPORT = {
-  whatsapp: "573000000000",
+  whatsapp: "573248276377",
   email: "soporte@trazagro.com",
   hours: "Lunes a sábado, 7 a. m. a 6 p. m.",
 };

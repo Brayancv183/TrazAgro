@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AnimalEvent, Product } from "./domain";
 import { isNewer } from "./sync";
-import { addDays, ageText, categoryOf, doseAmount, exitCheck, inWithdrawal, money, normalizePhone, num, plural, shortDate, weightSummary, withdrawalFor, withdrawalPreview , weightFromTape } from "./rules";
+import { addDays, ageText, categoryOf, doseAmount, doseInUnit, exitCheck, inWithdrawal, money, normalizePhone, num, plural, shortDate, weightSummary, withdrawalFor, withdrawalPreview , weightFromTape, doseToStock, doseUnits } from "./rules";
 
 const ev = (over: Partial<AnimalEvent>): AnimalEvent => ({
   id: Math.random().toString(36), farmId: "f", animalId: "a", type: "nota", date: "2026-10-01", createdAt: "2026-10-01T10:00:00Z", ...over,
@@ -68,6 +68,23 @@ describe("withdrawalPreview", () => {
   it("shows only the periods the product has", () => {
     expect(withdrawalPreview("2026-10-24", oxi)).toEqual({ milkUntil: "2026-10-31", meatUntil: "2026-11-21" });
     expect(withdrawalPreview("2026-10-24", aftosa)).toEqual({ milkUntil: undefined, meatUntil: undefined });
+  });
+});
+
+describe("doseInUnit", () => {
+  it("converts between ml and litros, g and kg", () => {
+    expect(doseInUnit("200 ml", "ml").amount).toBe(200);
+    expect(doseInUnit("200 ml", "litros").amount).toBe(0.2);
+    expect(doseInUnit("1,5 l", "ml").amount).toBe(1500);
+    expect(doseInUnit("500 g", "kg").amount).toBe(0.5);
+    expect(doseInUnit("2", "frascos").amount).toBe(2);
+    expect(doseInUnit("1 dosis", "dosis").amount).toBe(1);
+  });
+  it("never takes 200 frascos for a dose of 200 ml", () => {
+    const r = doseInUnit("200 ml", "frascos");
+    expect(r.amount).toBeUndefined();
+    expect(r.problem).toMatch(/frascos/);
+    expect(doseInUnit("2 ml", "kg").problem).toBeDefined();
   });
 });
 
@@ -158,5 +175,38 @@ describe("peso con cinta", () => {
     expect(weightFromTape(150)).toBe(287);
     expect(weightFromTape(180, 160)).toBe(478);
     expect(weightFromTape(30)).toBeUndefined();
+  });
+});
+
+describe("dose in ml or dosis", () => {
+  it("offers the other unit only when the product knows its ml per dose", () => {
+    expect(doseUnits("dosis")).toEqual(["dosis"]);
+    expect(doseUnits("dosis", 2)).toEqual(["dosis", "ml"]);
+    expect(doseUnits("ml", 2)).toEqual(["ml", "dosis"]);
+    expect(doseUnits("frascos", 2)).toEqual(["frascos"]);
+  });
+  it("converts to the product's unit", () => {
+    expect(doseToStock(2, "dosis", "dosis")).toBe(2);
+    expect(doseToStock(4, "ml", "dosis", 2)).toBe(2);
+    expect(doseToStock(3, "dosis", "ml", 5)).toBe(15);
+    expect(doseToStock(1, "ml", "dosis", 3)).toBe(0.33);
+    expect(doseToStock(4, "ml", "dosis")).toBeUndefined();
+    expect(doseToStock(0, "dosis", "dosis")).toBeUndefined();
+  });
+});
+
+describe("contenido por envase", () => {
+  it("says the stock in containers", async () => {
+    const { inPacks, packPlural } = await import("./rules");
+    expect(inPacks(1000, 500)).toBe("2 frascos");
+    expect(inPacks(1250, 500)).toBe("2 frascos y medio");
+    expect(inPacks(250, 500)).toBe("medio frasco");
+    expect(inPacks(1400, 500)).toBe("2,8 frascos");
+    expect(inPacks(500, 500)).toBe("1 frasco");
+    expect(inPacks(120, 40, "bulto")).toBe("3 bultos");
+    expect(inPacks(10, 3.785, "galón")).toBe("2,6 galones");
+    expect(inPacks(0, 500)).toBeUndefined();
+    expect(inPacks(100)).toBeUndefined();
+    expect(packPlural("caja", 2)).toBe("cajas");
   });
 });

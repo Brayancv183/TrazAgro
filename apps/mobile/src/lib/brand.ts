@@ -3,6 +3,7 @@ import { Asset } from "expo-asset";
 import { File } from "expo-file-system";
 import { qrSvg } from "./pdf";
 import { APP_URL } from "./support";
+import { fromBase64 } from "./xlsxBrand";
 
 let logo: Promise<string | undefined> | undefined;
 
@@ -27,6 +28,23 @@ export function logoDataUri(): Promise<string | undefined> {
     }
   })();
   return logo;
+}
+
+let watermark: Promise<Uint8Array | undefined> | undefined;
+
+/** The faint TrazAgro picture used as the watermark of every Excel sheet. Loaded once. */
+export function excelWatermark(): Promise<Uint8Array | undefined> {
+  watermark ??= (async () => {
+    try {
+      const asset = Asset.fromModule(require("../../assets/marca-agua-excel.png"));
+      await asset.downloadAsync();
+      if (Platform.OS === "web") return new Uint8Array(await (await fetch(asset.uri)).arrayBuffer());
+      return fromBase64(await new File(asset.localUri ?? asset.uri).base64());
+    } catch {
+      return undefined;
+    }
+  })();
+  return watermark;
 }
 
 /** QR that opens the page to download TrazAgro (printed at the end of every PDF). */

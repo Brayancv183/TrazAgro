@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { animalLabel, colors, fonts, shadow } from "@trazagro/shared";
+import { animalLabel, colors, fonts, plural, shadow } from "@trazagro/shared";
 import { loadHerd, type HerdRow } from "../../db/animales";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
@@ -33,11 +33,12 @@ export default function AnimalesScreen() {
   const [filtering, setFiltering] = useState(false);
   const [openId, setOpenId] = useState<string>();
   const { data, reload } = useDbQuery((db) => loadHerd(db, id), [id]);
-  const { refreshControl, banner } = useBrandRefresh(async () => reload());
+  const { scrollProps, overlay } = useBrandRefresh(async () => reload());
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const lots = data?.lots ?? [];
 
   const bySheet = rows.filter((r) => passes(r, on, lots));
+  const noChip = rows.filter((r) => !r.a.rfid).length;
   const shown = bySheet.filter(({ a, alert, repro }) => {
     if (quick === "hembras" && a.sex !== "hembra") return false;
     if (quick === "machos" && a.sex !== "macho") return false;
@@ -51,7 +52,6 @@ export default function AnimalesScreen() {
 
   const header = (
     <>
-      {banner}
       <View style={[s.header, { paddingTop: insets.top + 20 }]}>
         <View style={s.headTop}>
           <View style={{ gap: 4, flex: 1 }}>
@@ -84,7 +84,13 @@ export default function AnimalesScreen() {
           <Chip key={f.id} label={f.label} active={quick === f.id && !(f.id === "todos" && on.size > 0)} onPress={() => { setQuick(f.id); if (f.id === "todos") setOn(new Set()); }} />
         ))}
       </ScrollView>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}><OfferNudge where="animales" /></View>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+        {noChip ? (
+          <OfferNudge offer="of-kit" qty={Math.ceil(noChip / 50)} fact={`${plural(noChip, "animal no tiene", "animales no tienen")} arete con chip`} />
+        ) : (
+          <OfferNudge offer="of-lector" fact={rows.length ? `${rows.length === 1 ? "Tu animal tiene" : `Tus ${rows.length} animales tienen`} chip` : undefined} />
+        )}
+      </View>
     </>
   );
 
@@ -95,12 +101,13 @@ export default function AnimalesScreen() {
         keyExtractor={(r) => r.a.id}
         contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={refreshControl}
+        {...scrollProps}
         ListHeaderComponent={header}
         ListEmptyComponent={data ? <Empty title="No hay animales" text={q || quick !== "todos" || on.size ? "Prueba con otra búsqueda o filtro." : "Registra el primero con el botón Nuevo."} /> : undefined}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         renderItem={({ item, index }) => <Row r={item} index={index} onPress={() => setOpenId(item.a.id)} />}
       />
+      {overlay}
       {canEdit ? <Fab label="Nuevo" accessibilityLabel="Registrar un animal nuevo" onPress={() => router.push({ pathname: "/animal/nuevo", params: { farmId: id } })} /> : null}
 
       <FiltersSheet open={filtering} onClose={() => setFiltering(false)} on={on} setOn={setOn} lots={lots} count={bySheet.length} total={rows.length} />

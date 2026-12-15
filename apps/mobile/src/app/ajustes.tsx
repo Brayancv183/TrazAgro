@@ -61,7 +61,7 @@ export default function AjustesScreen() {
     try {
       const r = await buildFullReport(db, farm.id, can("movements"));
       if (!r) return;
-      const res = await saveFile(kind === "csv" ? { kind: "xlsx", name: `${r.fileBase.replace("Copia_completa", "Todo_en_Excel")}.xlsx`, base64: reportXlsx(r) } : { kind, name: `${r.fileBase}.pdf`, html: reportHtml(r, { logo: await logoDataUri(), qrApp: await appQr() }) }, r.title);
+      const res = await saveFile(kind === "csv" ? { kind: "xlsx", name: `${r.fileBase.replace("Copia_completa", "Todo_en_Excel")}.xlsx`, base64: await reportXlsx(r) } : { kind, name: `${r.fileBase}.pdf`, html: reportHtml(r, { logo: await logoDataUri(), qrApp: await appQr() }) }, r.title);
       if (res !== "cancelled") setExported(kind === "csv" ? "Todo en Excel: descargado" : "Copia completa en PDF: lista");
     } catch {
       setExported("No se pudo preparar el archivo. Intenta de nuevo.");
@@ -285,7 +285,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
       <Txt w="extrabold" size={17}>Traer animales desde Excel</Txt>
       <View style={{ gap: 10 }}>
         {step(1, "Descarga la plantilla", true,
-          <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => saveFile({ kind: "xlsx", name: "Plantilla_animales_TrazAgro.xlsx", base64: animalsTemplateXlsx() }, "Plantilla de animales").catch(() => undefined)} style={s.chipBtn}>
+          <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => animalsTemplateXlsx().then((base64) => saveFile({ kind: "xlsx", name: "Plantilla_animales_TrazAgro.xlsx", base64 }, "Plantilla de animales")).catch(() => undefined)} style={s.chipBtn}>
             <Txt w="extrabold" size={12} color={colors.selva}>Plantilla</Txt>
           </Tap>)}
         {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza y nacimiento", false)}

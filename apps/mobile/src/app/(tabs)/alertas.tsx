@@ -59,7 +59,7 @@ export default function AlertasScreen() {
     const [bundle, read, off] = await Promise.all([loadFarmBundle(d, farmId), readAlertIds(d, farmId), getAlertsOff(d, farmId)]);
     return { ...bundle, read, off };
   }, [farmId]);
-  const { refreshControl, banner } = useBrandRefresh(async () => reload());
+  const { scrollProps, overlay } = useBrandRefresh(async () => reload());
   const all = data?.farm ? farmAlerts(data.animals, data.events, data.products, noveltiesFor(data.farm, data.animals, data.events, today), today, data.lots) : [];
   const alerts = data ? visibleAlerts(all, data.off, can) : [];
 
@@ -89,8 +89,8 @@ export default function AlertasScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE }} refreshControl={refreshControl}>
-      {banner}
+    <View style={{ flex: 1 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE }} {...scrollProps}>
       <View style={[s.header, { paddingTop: insets.top + 20 }]}>
         <View style={s.headRow}>
           <View style={{ gap: 2, flex: 1 }}>
@@ -176,6 +176,8 @@ export default function AlertasScreen() {
         </View>
       </Sheet>
     </ScrollView>
+    {overlay}
+    </View>
   );
 }
 

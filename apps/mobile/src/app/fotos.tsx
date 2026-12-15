@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Image, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { addDays, animalLabel, colors, fonts, shadow, shortDate, todayDay, type AnimalEvent, type EventType } from "@trazagro/shared";
+import { animalLabel, colors, fonts, shadow, shortDate, todayDay, type AnimalEvent, type EventType } from "@trazagro/shared";
 import { deletePhoto, listPhotos, type Photo } from "../db/photos";
 import { getAnimal, listAnimals, listFarmEvents, listProducts } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
+import { CalendarRange, type DayRange } from "../ui/CalendarRange";
 import { Icon } from "../ui/Icon";
-import { Chip, Empty, GreenHeader, Sheet, Txt } from "../ui/kit";
+import { Button, Chip, Empty, GreenHeader, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { ZoomImage } from "../ui/ZoomImage";
 
@@ -44,7 +45,10 @@ export default function FotosScreen() {
   const [filter, setFilter] = useState<Filter>("todas");
   const [open, setOpen] = useState<Photo>();
   const [q, setQ] = useState("");
-  const [when, setWhen] = useState<"todo" | "30" | "90" | "ano">("todo");
+  // Dates come from a calendar: one day, or a range (first tap = from, second = to).
+  const [range, setRange] = useState<DayRange>({});
+  const [picking, setPicking] = useState(false);
+  // "Entre fechas": the same day / month / year boxes as in the forms.
 
   const { data, reload } = useDbQuery(async (d) => {
     const [photos, animals, events, products, animal] = await Promise.all([
@@ -65,10 +69,12 @@ export default function FotosScreen() {
   };
   const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const needle = norm(q.trim());
-  const since = when === "30" ? addDays(today, -30) : when === "90" ? addDays(today, -90) : when === "ano" ? `${today.slice(0, 4)}-01-01` : "0000";
+  const since = range.from ?? "0000";
+  const until = range.to ?? range.from ?? "9999";
+  const rangeLabel = !range.from ? "Todas las fechas" : !range.to || range.to === range.from ? shortDate(range.from, today) : `${shortDate(range.from, today)} – ${shortDate(range.to, today)}`;
   // Words match the animal, the record type, the product, the dose, the note and the date as written ("12 nov").
   const words = (p: Photo) => { const e = eventOf(p); return norm([nameOf(p.animalId), titleOf(p), detailOf(e), p.note, shortDate(p.createdAt.slice(0, 10))].filter(Boolean).join(" ")); };
-  const photos = (data?.photos ?? []).filter((p) => (filter === "todas" || groupOf(p) === filter) && p.createdAt.slice(0, 10) >= since && (!needle || words(p).includes(needle)));
+  const photos = (data?.photos ?? []).filter((p) => (filter === "todas" || groupOf(p) === filter) && p.createdAt.slice(0, 10) >= since && p.createdAt.slice(0, 10) <= until && (!needle || words(p).includes(needle)));
   const months = new Map<string, Photo[]>();
   for (const p of photos) {
     const k = p.createdAt.slice(0, 7);
@@ -92,18 +98,23 @@ export default function FotosScreen() {
             accessibilityLabel="Buscar fotos" style={[s.searchInput, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
           {q ? <Tap accessibilityRole="button" accessibilityLabel="Borrar búsqueda" onPress={() => setQ("")} hitSlop={8}><Icon name="x" color={colors.textMuted} size={18} width={2.4} /></Tap> : null}
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.chips, { paddingBottom: 4 }]} accessibilityLabel="Fechas">
-          {([["todo", "Todas las fechas"], ["30", "Últimos 30 días"], ["90", "Últimos 3 meses"], ["ano", `Año ${today.slice(0, 4)}`]] as const).map(([id, label]) => (
-            <Chip key={id} label={label} active={when === id} onPress={() => setWhen(id)} />
-          ))}
-        </ScrollView>
+        <View style={s.dates}>
+          <Tap accessibilityRole="button" accessibilityLabel={`Fechas: ${rangeLabel}. Abrir calendario`} onPress={() => setPicking(true)} style={s.datesOpen}>
+            <Icon name="calendar" color={colors.selva} size={20} />
+            <Txt w="bold" size={15} style={{ flex: 1 }}>{rangeLabel}</Txt>
+            {range.from ? null : <Icon name="down" color={colors.textMuted} size={18} />}
+          </Tap>
+          {range.from ? (
+            <Tap accessibilityRole="button" accessibilityLabel="Quitar fechas" onPress={() => setRange({})} hitSlop={8}><Icon name="x" color={colors.textMuted} size={18} width={2.4} /></Tap>
+          ) : null}
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
           {FILTERS.filter((f) => f.id === "todas" || used.has(f.id)).map((f) => <Chip key={f.id} label={f.label} active={filter === f.id} onPress={() => setFilter(f.id)} />)}
         </ScrollView>
 
         <View style={{ paddingHorizontal: 16, gap: 18 }}>
-          {data && !photos.length && (needle || when !== "todo") ? (
-            <Empty title="Sin resultados" text="No hay fotos con esa búsqueda o en esas fechas. Prueba con otra palabra o con «Todas las fechas»." />
+          {data && !photos.length && (needle || range.from) ? (
+            <Empty title="Sin resultados" text="No hay fotos con esa búsqueda o en esas fechas. Prueba con otra palabra o quita las fechas." />
           ) : null}
           {data && !data.photos.length ? (
             <Empty title="Todavía no hay fotos" text="Agrega una foto al registrar una vacuna, un pesaje o un parto, o desde la ficha del animal. Aquí quedan como evidencia." />
@@ -134,6 +145,16 @@ export default function FotosScreen() {
         </View>
       </ScrollView>
 
+      <Sheet open={picking} onClose={() => setPicking(false)} title="Elige las fechas">
+        <View style={{ gap: 12 }}>
+          <Txt size={13} color={colors.textMuted}>Toca un día, o el primero y el último para ver varios días.</Txt>
+          <CalendarRange value={range} onChange={setRange} max={today} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}><Button kind="ghost" label="Quitar fechas" onPress={() => { setRange({}); setPicking(false); }} /></View>
+            <View style={{ flex: 1 }}><Button label="Ver fotos" icon="check" onPress={() => setPicking(false)} /></View>
+          </View>
+        </View>
+      </Sheet>
       <Sheet open={!!open} onClose={() => setOpen(undefined)} title={open ? titleOf(open) : "Foto"}>
         {open ? (
           <View style={{ gap: 12 }}>
@@ -174,6 +195,8 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 
 const s = StyleSheet.create({
+  datesOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+  dates: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 14, minHeight: 48, borderRadius: 16, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: colors.line },
   chips: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 8 },
   search: { flexDirection: "row", alignItems: "center", gap: 10, height: 50, marginHorizontal: 16, marginTop: 12, paddingHorizontal: 16, backgroundColor: colors.card, borderRadius: 25, ...shadow },
   searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.text, height: 48 },

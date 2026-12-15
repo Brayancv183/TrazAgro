@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import {
-  addDays, animalLabel, colors, doseAmount, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
+  addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
   type Animal, type Product, type ProductKind,
 } from "@trazagro/shared";
 import { findByTag, listAnimals, listFarmEvents, listLots, listProducts, recordEvents, type RecordableType } from "../../db/repo";
@@ -50,6 +50,7 @@ function RegistrarEventoScreen() {
   const [selected, setSelected] = useState<string[]>(animalIds ? animalIds.split(",") : animalId ? [animalId] : []);
   const [productId, setProductId] = useState<string>();
   const [dose, setDose] = useState("");
+  const [doseUnit, setDoseUnit] = useState<string>();
   const [date, setDate] = useState(splitDay(today));
   const [weights, setWeights] = useState<Record<string, string>>({});
   // "cinta": the person types the heart girth in cm and the app fills the estimated kilos.
@@ -78,7 +79,14 @@ function RegistrarEventoScreen() {
   const products = (data?.products ?? []).filter((p) => p.kind === PRODUCT_KIND[kind]);
   const product = products.find((p) => p.id === productId);
   const day = toDay(date);
-  const perAnimal = doseAmount(dose);
+  // Only the number is typed: the unit is always the product's own (ml, dosis…), so the inventory takes exactly that.
+  // With «ml por dosis» on the product it can also be written in the other unit (ml ↔ dosis) and is converted.
+  const units = product ? doseUnits(product.unit, product.mlPerDose) : [];
+  const written = doseUnit && units.includes(doseUnit) ? doseUnit : units[0] ?? "ml";
+  const doseValue = Number(dose.replace(",", "."));
+  const perAnimal = product && dose.trim() ? doseToStock(doseValue, written, product.unit, product.mlPerDose) : undefined;
+  const doseText = product && perAnimal !== undefined ? `${num(doseValue)} ${written}` : undefined;
+  const containerUnit = !!product && /^(frascos?|bultos?|cajas?|unidad(es)?|tarros?|botellas?|sobres?|bolsas?)$/i.test(product.unit.trim());
   const used = perAnimal !== undefined ? perAnimal * chosen.length : undefined;
   const lastWeights = useMemo(() => {
     const out = new Map<string, { kg: number; date: string }>();
@@ -106,7 +114,8 @@ function RegistrarEventoScreen() {
     if (step === 2) {
       if (!day || day > today) return "Revisa la fecha.";
       if (PRODUCT_KIND[kind] && !product) return "Elige el producto del inventario.";
-      if (PRODUCT_KIND[kind] && perAnimal === undefined) return "Escribe la dosis, por ejemplo 2 ml.";
+      if (PRODUCT_KIND[kind] && perAnimal === undefined) return `Escribe la dosis: solo el número, en ${written}.`;
+      if (PRODUCT_KIND[kind] && product && used !== undefined && used > product.stock) return `No alcanza: hay ${num(product.stock)} ${product.unit} y la dosis total es ${num(used)} ${product.unit}. Revisa la dosis o agrega más en Inventario.`;
       if (kind === "pesaje" && !chosen.some((a) => kg(weights[a.id]) > 0)) return "Escribe al menos un peso.";
       if (kind === "nota" && !notes.trim()) return "Escribe la nota.";
     }
@@ -132,7 +141,7 @@ function RegistrarEventoScreen() {
     try {
       const n = await recordEvents(db, {
         farmId, type: kind as RecordableType, date: day!, animalIds: chosen.map((a) => a.id),
-        productId: product?.id, dose: dose.trim() || undefined, quantityEach: perAnimal,
+        productId: product?.id, dose: doseText, quantityEach: perAnimal,
         weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, kg(v)])),
         weightMethod: weighBy, notes: notes.trim() || undefined,
         photo: photo ? { uri: photo, note: kind === "nota" ? notes.trim() || undefined : TYPES.find((t) => t.id === kind)?.label } : undefined,
@@ -264,20 +273,42 @@ function RegistrarEventoScreen() {
                       id: p.id, label: p.name,
                       sub: [`Hay ${num(p.stock)} ${p.unit}`, p.withdrawalMilkDays || p.withdrawalMeatDays ? `retiro: leche ${p.withdrawalMilkDays} · carne ${p.withdrawalMeatDays} días` : "sin días de retiro", p.expiresOn ? `vence ${shortDate(p.expiresOn, today)}` : ""].filter(Boolean).join(" · "),
                     }))}
-                    onChange={(id) => reset(() => setProductId(id))} />
+                    onChange={(id) => reset(() => { setProductId(id); setDose(""); setDoseUnit(undefined); })} />
                 ) : null}
                 {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Agrégalo en Inventario para descontarlo solo." /> : null}
               </Rise>
               <Rise index={2} style={{ gap: 12 }}>
-                <Field label={chosen.length > 1 ? "Dosis por animal" : "Dosis"} value={dose} onChangeText={(t) => reset(() => setDose(t))}
-                  placeholder={product ? `Ej: 2 ${product.unit}` : "Ej: 2 ml"} style={noOutline} />
+                <View style={{ gap: 6 }}>
+                  <Txt w="semibold" size={14} color={colors.textMuted}>{chosen.length > 1 ? "Dosis por animal" : "Dosis"}</Txt>
+                  <View style={[s.doseBox, !product && { opacity: 0.5 }]}>
+                    <TextInput maxFontSizeMultiplier={1.2} value={dose} editable={!!product} keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D"
+                      onChangeText={(t) => reset(() => setDose(t.replace(/[^\d,.]/g, "").replace(".", ",")))}
+                      accessibilityLabel={`Dosis en ${product ? written : "la unidad del producto"}`}
+                      style={[s.doseInput, { fontFamily: fonts.extrabold }, noOutline]} />
+                    {units.length > 1 ? (
+                      <View style={s.doseSwitch} accessibilityRole="radiogroup" accessibilityLabel="Unidad de la dosis">
+                        {units.map((u) => (
+                          <Tap key={u} accessibilityRole="radio" accessibilityState={{ selected: u === written }} accessibilityLabel={u} onPress={() => reset(() => setDoseUnit(u))}
+                            style={[s.doseOpt, u === written && s.doseOptOn]}>
+                            <Txt w="bold" size={15} color={u === written ? colors.onDark : colors.selva}>{u}</Txt>
+                          </Tap>
+                        ))}
+                      </View>
+                    ) : <View style={s.doseUnit}><Txt w="bold" size={16} color={colors.selva}>{product?.unit ?? "ml"}</Txt></View>}
+                  </View>
+                  <Txt size={12} color={colors.textMuted}>{!product ? "Elige primero el producto."
+                    : units.length > 1 ? `Escribe solo el número y toca ${units.join(" o ")}. 1 dosis = ${num(product.mlPerDose!)} ml.`
+                    : /^(dosis|ml|cc)$/i.test(product.unit.trim()) ? `Escribe solo el número, en ${product.unit}. Para poder escribirla en ${/dosis/i.test(product.unit) ? "ml" : "dosis"}, en Inventario indica cuántos ml es 1 dosis.`
+                    : `Escribe solo el número; va en ${product.unit}, la unidad del producto en Inventario.`}</Txt>
+                </View>
                 {product ? (
                   <View style={s.row} accessibilityLabel="Dosis rápidas">
-                    {(/dosis|frasco|unidad|bolo|tableta/i.test(product.unit) ? [1, 2] : [1, 2, 5, 10, 20]).map((n) => (
-                      <Chip key={n} label={`${n} ${product.unit}`} active={dose.trim() === `${n} ${product.unit}`} onPress={() => reset(() => setDose(`${n} ${product.unit}`))} />
+                    {(/dosis|frasco|unidad|bolo|tableta/i.test(written) ? [1, 2] : [1, 2, 5, 10, 20]).map((n) => (
+                      <Chip key={n} label={`${n} ${written}`} active={doseValue === n} onPress={() => reset(() => setDose(String(n)))} />
                     ))}
                   </View>
                 ) : null}
+                {containerUnit ? <Note icon="alert" tone="warn" title={`Este producto se lleva en ${product!.unit}`} text={`Si lo aplicas en ml, en Inventario cámbialo a ml (por ejemplo, 4 frascos de 500 ml = 2000 ml) y la dosis se descuenta exacta.`} /> : null}
                 <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
               </Rise>
               {product && day ? <Rise index={3} style={{ gap: 10 }}><ProductNotes product={product} day={day} today={today} used={used} vaccine={kind === "vacuna"} /></Rise> : null}
@@ -408,7 +439,7 @@ function RegistrarEventoScreen() {
   function summary(): [string, string][] {
     const who = chosen.length === 1 ? `${chosen[0]!.name ?? ""} #${chosen[0]!.tagVisual ?? ""}` : `${chosen.length} animales`;
     const rows: [string, string][] = [["Qué", typeUi.label], ["A quién", who]];
-    if (product) rows.push(["Producto", `${product.name} · ${dose}${chosen.length > 1 ? " c/u" : ""}`]);
+    if (product) rows.push(["Producto", `${product.name} · ${doseText ?? ""}${chosen.length > 1 ? " c/u" : ""}`]);
     if (kind === "pesaje") {
       const n = chosen.filter((a) => kg(weights[a.id]) > 0).length;
       if (chosen.length === 1 && n) rows.push(["Peso", `${num(kg(weights[chosen[0]!.id]))} kg · ${weighBy === "cinta" ? "estimado con cinta" : "escrito a mano"}`]);
@@ -550,7 +581,7 @@ function ProductNotes({ product, day, today, used, vaccine }: { product: Product
       ) : <Note icon="check" tone="ok" title="Sin días de retiro" text="Este producto no restringe la leche ni la carne." />}
       {used !== undefined ? (
         left !== undefined && left < 0
-          ? <Note icon="box" tone="danger" title={`No alcanza: hay ${num(product.stock)} ${product.unit}`} text={`Se necesitan ${num(used)} ${product.unit}. Puedes guardar igual y comprar más.`} />
+          ? <Note icon="box" tone="danger" title={`No alcanza: hay ${num(product.stock)} ${product.unit}`} text={`Se necesitan ${num(used)} ${product.unit}. Revisa la dosis o agrega más en Inventario.`} />
           : <Note icon="box" tone="ok" title={`Se descuentan ${num(used)} ${product.unit} del inventario`} text={`Quedan ${num(left!)} ${product.unit}.`} />
       ) : null}
     </>
@@ -575,6 +606,12 @@ function AnimalPick({ a, on, sub, onPress }: { a: Animal; on: boolean; sub: stri
 const kg = (v?: string) => Number((v ?? "").replace(",", ".")) || 0;
 
 const s = StyleSheet.create({
+  doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 18, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
+  doseInput: { flex: 1, fontSize: 24, color: colors.text, paddingVertical: 12, minWidth: 0 },
+  doseSwitch: { flexDirection: "row", gap: 4, padding: 4, alignSelf: "stretch", alignItems: "center", backgroundColor: colors.limaSoft },
+  doseOpt: { paddingHorizontal: 12, minHeight: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  doseOptOn: { backgroundColor: colors.selva },
+  doseUnit: { alignSelf: "stretch", justifyContent: "center", paddingHorizontal: 18, backgroundColor: colors.limaSoft },
   photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 20, backgroundColor: colors.card },
   photo: { width: 88, height: 66, borderRadius: 14, backgroundColor: colors.sand },
   photoLink: { minHeight: 36, justifyContent: "center", alignSelf: "flex-start" },

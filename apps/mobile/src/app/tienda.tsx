@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { listOrders, receiveOrder, rememberOrder, type StoreOrder } from "../db/orders";
 import Svg, { Circle, Path } from "react-native-svg";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, money, num, todayDay } from "@trazagro/shared";
+import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, inPacks, money, num, todayDay } from "@trazagro/shared";
 import { listProducts } from "../db/repo";
 import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
@@ -23,13 +23,14 @@ const CATS: { id: Cat; label: string }[] = [
   { id: "gps", label: "GPS" }, { id: "lectores", label: "Lectores" }, { id: "sanidad", label: "Sanidad" }, { id: "equipos", label: "Equipos" },
   { id: "insumos", label: "Mi bodega" },
 ];
-const CAT_OF: Record<string, Cat> = { rfid: "aretes", "kit-rfid": "kits", lector: "lectores", gps: "gps", gateway: "gps" };
+const CAT_OF: Record<string, Cat> = { rfid: "aretes", "kit-rfid": "kits", lector: "lectores", gps: "gps", "gps-plan": "gps", gateway: "gps" };
 /** Tile look per product (Tienda.dc tints). */
 const TILE: Record<string, { bg: string; fg: string; badge?: string; unit: string; short: string }> = {
   rfid: { bg: colors.limaSoft, fg: colors.link, badge: "ICA", unit: "por par · norma ICA", short: "RFID" },
   "kit-rfid": { bg: colors.limaSoft, fg: colors.link, badge: "KIT", unit: "50 pares + registro", short: "KIT" },
   lector: { bg: colors.tierraSoft, fg: colors.tierra, unit: "Bluetooth", short: "LEC" },
-  gps: { bg: colors.selva, fg: colors.lima, badge: "$0/MES", unit: "por unidad", short: "GPS" },
+  gps: { bg: colors.selva, fg: colors.lima, unit: "por unidad", short: "GPS" },
+  "gps-plan": { bg: colors.infoSoft, fg: colors.info, badge: "MENSUAL", unit: "por collar al mes", short: "PLAN" },
   gateway: { bg: colors.infoSoft, fg: colors.info, unit: "1 por finca", short: "GW" },
 };
 
@@ -61,10 +62,12 @@ export default function TiendaScreen() {
   const router = useRouter();
   const { farm } = useFarm();
   const today = todayDay();
-  const [cart, setCart] = useState<Record<string, number>>({});
+  // From a module suggestion (OfferNudge): that product already in the cart with the quantity the farm needs.
+  const { pedir, add, qty } = useLocalSearchParams<{ pedir?: string; add?: string; qty?: string }>();
+  const [cart, setCart] = useState<Record<string, number>>(() =>
+    add && [...CATALOG, ...QUOTED].some((c) => c.id === add) ? { [add]: Math.max(1, Math.round(Number(qty) || 1)) } : {});
   const [cat, setCat] = useState<Cat>("todo");
   const [q, setQ] = useState("");
-  const { pedir } = useLocalSearchParams<{ pedir?: string }>();
   const [withRestock, setWithRestock] = useState(!!pedir);
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<{ total: number; lines: number; shared: boolean }>();
@@ -96,7 +99,7 @@ export default function TiendaScreen() {
       ...CATALOG.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} = ${money(cart[c.id]! * priceOf(c).price)}${priceOf(c).pct ? ` (−${priceOf(c).pct} %)` : ""}`),
       ...QUOTED.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} (por cotizar)`),
       `Total aproximado: ${money(total)}${listPrice > total ? ` · ahorras ${money(listPrice - total)}` : ""}${plan?.storeDiscount ? ` · plan ${plan.name}` : ""}`,
-      ...(withRestock && restock.length ? ["", "Insumos por reponer:", ...restock.map((p) => `· ${p.name} (quedan ${num(p.stock)} ${p.unit})`)] : []),
+      ...(withRestock && restock.length ? ["", "Insumos por reponer:", ...restock.map((p) => `· ${p.name} (quedan ${num(p.stock)} ${p.unit}${inPacks(p.stock, p.packSize, p.packName) ? `, ${inPacks(p.stock, p.packSize, p.packName)}` : ""}${p.packSize ? `; viene en ${p.packName ?? "frasco"} de ${num(p.packSize)} ${p.unit}` : ""})`)] : []),
     ];
     const r = await shareText("Pedido TrazAgro", lines.join("\n"), "Pedido_TrazAgro.txt");
     if (r !== "cancelled") {
@@ -104,7 +107,7 @@ export default function TiendaScreen() {
       if (farm) {
         await rememberOrder(db, farm.id, {
           date: today,
-          lines: CATALOG.filter((c) => cart[c.id]).map((c) => ({ id: c.id, name: c.name, qty: cart[c.id]!, unitPrice: priceOf(c).price, kind: c.group === "gps" || c.id === "lector" ? "herramienta" : "insumo", unit: c.id === "rfid" ? "pares" : c.id === "kit-rfid" ? "kits" : "unidades" })),
+          lines: CATALOG.filter((c) => cart[c.id]).map((c) => ({ id: c.id, name: c.name, qty: cart[c.id]!, unitPrice: priceOf(c).price, kind: c.group === "gps" || c.id === "lector" ? "herramienta" : "insumo", unit: c.id === "rfid" ? "pares" : c.id === "kit-rfid" ? "kits" : c.service ? "collares/mes" : "unidades", ...(c.service ? { service: true } : {}) })),
           quoted: [...QUOTED.filter((c) => cart[c.id]).map((c) => c.name), ...(withRestock ? restock.map((p) => p.name) : [])],
         });
         reloadOrders();
@@ -346,7 +349,7 @@ function ProductCard({ item, qty, deal, onAdd }: { item: Item; qty: number; deal
   return (
     <View style={s.product}>
       <View style={[s.tile, { backgroundColor: t.bg }]}>
-        <ProductArt id={item.id === "kit-rfid" ? "rfid" : item.id} color={t.fg} />
+        <ProductArt id={item.id === "kit-rfid" ? "rfid" : item.id === "gps-plan" ? "gps" : item.id} color={t.fg} />
         {t.badge ? <View style={s.tileBadge}><Txt w="bold" size={10} color={colors.selva} style={{ letterSpacing: 0.8 }}>{t.badge}</Txt></View> : null}
         {qty ? <View style={s.qty}><Txt w="extrabold" size={12} color={colors.lima}>{`${qty} en carrito`}</Txt></View> : null}
       </View>

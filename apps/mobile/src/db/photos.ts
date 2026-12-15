@@ -19,7 +19,7 @@ const toPhoto = (r: Record<string, any>): Photo => ({
 export async function listPhotos(db: SQLiteDatabase, farmId: string, animalId?: string): Promise<Photo[]> {
   const rows = animalId
     ? await db.getAllAsync<Record<string, any>>("SELECT * FROM photos WHERE farm_id = ? AND animal_id = ? ORDER BY created_at DESC", farmId, animalId)
-    : await db.getAllAsync<Record<string, any>>("SELECT * FROM photos WHERE farm_id = ? AND product_id IS NULL ORDER BY created_at DESC", farmId);
+    : await db.getAllAsync<Record<string, any>>("SELECT * FROM photos WHERE farm_id = ? AND product_id IS NULL AND movement_id IS NULL ORDER BY created_at DESC", farmId);
   return rows.map(toPhoto);
 }
 
@@ -36,6 +36,23 @@ export async function setProductPhoto(db: SQLiteDatabase, farmId: string, produc
     await db.runAsync("DELETE FROM photos WHERE product_id = ?", productId);
     if (uri) {
       await db.runAsync("INSERT INTO photos (id,farm_id,product_id,uri,created_at) VALUES (?,?,?,?,?)", randomUUID(), farmId, productId, uri, new Date().toISOString());
+    }
+  });
+}
+
+/** The receipt photo of each Costos movement, by movement id. */
+export async function movementPhotos(db: SQLiteDatabase, farmId: string): Promise<Map<string, string>> {
+  const rows = await db.getAllAsync<{ movement_id: string; uri: string }>(
+    "SELECT movement_id, uri FROM photos WHERE farm_id = ? AND movement_id IS NOT NULL ORDER BY created_at", farmId);
+  return new Map(rows.map((r) => [r.movement_id, r.uri]));
+}
+
+/** Sets (or removes, with no uri) the receipt of a movement: one per movement, backed up like any photo. */
+export async function setMovementPhoto(db: SQLiteDatabase, farmId: string, movementId: string, uri?: string): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync("DELETE FROM photos WHERE movement_id = ?", movementId);
+    if (uri) {
+      await db.runAsync("INSERT INTO photos (id,farm_id,movement_id,uri,note,created_at) VALUES (?,?,?,?,?,?)", randomUUID(), farmId, movementId, uri, "Recibo", new Date().toISOString());
     }
   });
 }

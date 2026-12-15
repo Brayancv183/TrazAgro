@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
@@ -7,9 +7,9 @@ import Svg, { Circle, Path, Text as SvgText } from "react-native-svg";
 import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage } from "@trazagro/shared";
 import { loadFarmBundle } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
-import { loadSession } from "../../lib/session";
 import { useDbQuery } from "../../lib/useDb";
-import { runSync, syncStatus } from "../../sync/engine";
+import { syncStatus } from "../../sync/engine";
+import { onAutoSync, syncNow, type AutoSync } from "../../sync/auto";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button, EarTag, Empty, Fab, GreenHeader, Kicker, Sheet, Txt, Wave } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
@@ -21,7 +21,7 @@ import { useBrandRefresh } from "../../ui/BrandRefresh";
 import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
 import { IncomingTransfers } from "../../ui/IncomingTransfers";
 
-type Backup = { kind: "none" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
+type Backup = { kind: "none" } | { kind: "expired" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
 
 /** "¿Qué quieres anotar?" grid (SheetCrear.dc): 3 columns, tinted round icons. */
 const TINT = { g: [colors.greenSoft, colors.selva], r: [colors.rosaSoft, colors.rosa], b: [colors.infoSoft, colors.info], y: [colors.warnSoft, colors.amberText], e: [colors.tierraSoft, colors.tierraDeep] } as const;
@@ -63,33 +63,28 @@ export default function InicioScreen() {
   const today = todayDay();
   const { data, reload } = useDbQuery(async (d) => (farm ? loadFarmBundle(d, farm.id) : null), [farm?.id]);
   const { data: alertsOff } = useDbQuery((d) => getAlertsOff(d, farm?.id ?? ""), [farm?.id]);
-  const { refreshControl, banner } = useBrandRefresh(async () => {
-    const session = await loadSession();
-    if (session) await runSync(db, session.token).catch(() => undefined);
+  const { scrollProps, overlay } = useBrandRefresh(async () => {
+    await syncNow(db);
     reload();
     await refresh();
   });
 
+  // Every sync (this screen's, the pull-down or the automatic ones in sync/auto.ts) updates the backup chip.
+  useEffect(() => onAutoSync(async (r: AutoSync) => {
+    if (r.kind === "none" || r.kind === "expired") return setBackup({ kind: r.kind });
+    if (r.kind === "ok" && r.result.pulled) { reload(); refresh(); }
+    const { pending } = await syncStatus(db);
+    setBackup(r.kind === "ok" ? { kind: "ok", pending } : { kind: "offline", pending });
+  }), [db, reload, refresh]);
+
   // Sync quietly whenever Inicio comes into focus; failures (no signal) just show the pending count.
   useFocusEffect(useCallback(() => {
-    let alive = true;
     refresh();
     // Phone reminders from the agenda (palpar, fin de retiro, vacunas…): rebuilt on each visit, no internet needed.
     refreshReminders(db, true).catch(() => undefined);
-    (async () => {
-      const session = await loadSession();
-      if (!session) return alive && setBackup({ kind: "none" });
-      setBackup({ kind: "syncing" });
-      try {
-        const r = await runSync(db, session.token);
-        if (r.pulled) { reload(); refresh(); }
-        if (alive) setBackup({ kind: "ok", pending: (await syncStatus(db)).pending });
-      } catch {
-        if (alive) setBackup({ kind: "offline", pending: (await syncStatus(db)).pending });
-      }
-    })();
-    return () => { alive = false; };
-  }, [db, reload, refresh]));
+    setBackup((b) => (b?.kind === "none" || b?.kind === "expired" ? b : { kind: "syncing" }));
+    syncNow(db);
+  }, [db, refresh]));
 
   if (farm === null) {
     return (
@@ -113,12 +108,13 @@ export default function InicioScreen() {
   const signal = !backup ? null
     : backup.kind === "offline" ? { text: `Sin señal · ${backup.pending}`, warn: true }
     : backup.kind === "none" ? { text: "Sin respaldo", warn: true }
+    : backup.kind === "expired" ? { text: "Sesión vencida · Entrar", warn: true }
     : backup.kind === "syncing" ? { text: "Guardando en la nube…", warn: false }
     : backup.pending ? { text: `${backup.pending} por subir`, warn: true } : { text: "Respaldado", warn: false };
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }} refreshControl={refreshControl}>
+      <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + 80 }} {...scrollProps}>
         <Hero
           farmName={farm?.name ?? ""} municipality={farm?.municipality ?? ""} canSwitch={farms.length > 1} onFarm={() => setPicking(true)}
           alerts={alerts.length} onAlerts={() => router.navigate("/alertas")}
@@ -126,7 +122,6 @@ export default function InicioScreen() {
           demo={!!farm?.isDemo} signal={signal} onSignal={() => router.push("/cuenta")} />
 
         <View style={s.main}>
-          {banner}
           <IncomingTransfers onAccepted={reload} />
           <Rise index={1} style={{ gap: 6 }}>
             <View style={s.sectionHead}>
@@ -190,6 +185,7 @@ export default function InicioScreen() {
           ) : null}
         </View>
       </ScrollView>
+      {overlay}
 
       {role !== "solo_ver" ? <Fab label="Anotar" accessibilityLabel="Anotar un registro" onPress={() => setCreating(true)} /> : null}
 

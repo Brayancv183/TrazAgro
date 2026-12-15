@@ -89,7 +89,7 @@ Agregados en el diseño: **Tienda virtual** (aretes, insumos, recompra) y **Tran
 
 | Plan | Precio/mes | Incluye |
 |---|---|---|
-| **Esencial** | **$49.000-69.000** | Hasta 50 animales, RFID, fichas, salud, alertas, reportes ICA |
+| **Esencial** | **$49.900** | Hasta 50 animales, RFID, fichas, salud, alertas, reportes ICA |
 | **Pro** | **$149.000** | Todo + GPS LoRa ilimitado, mapa, geocerca |
 | **Gremio/Multi-finca** | **$299.000+** | Varias fincas, métricas agregadas |
 | **Anual** | 2 meses gratis | Fidelización + caja upfront |

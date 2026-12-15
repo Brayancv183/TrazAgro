@@ -7,6 +7,8 @@ const KEY = "trazagro.session";
 export interface Session {
   token: string;
   user: SessionUser;
+  /** Last time the server renewed the session (sync/auto.ts); it expires after 6 months without renewing. */
+  renewedAt?: string;
 }
 
 // SecureStore (Keychain / Keystore) on phones; it has no web version, so the web preview uses localStorage.

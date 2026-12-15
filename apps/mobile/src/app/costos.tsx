@@ -5,16 +5,19 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   colors, EXPENSE_CATEGORIES, fonts, INCOME_CATEGORIES, money, monthName, plural, shadow, shiftMonth, shortDate, todayDay,
-  type MovementKind,
+  type Movement, type MovementKind,
 } from "@trazagro/shared";
 import { periodRange, periodSummary, type CatGroup, type Period } from "../db/finca";
 import { createMovement, getFarm, listAnimals, listMilk, listMovements } from "../db/repo";
+import { movementPhotos, setMovementPhoto } from "../db/photos";
+import { pickPhoto } from "../ui/animales/photo";
+import { ZoomImage } from "../ui/ZoomImage";
 import { useFarmId } from "../lib/farm";
 import { RequireWrite } from "../ui/NoPermission";
 import { useDbQuery } from "../lib/useDb";
 import { DateField, splitDay, toDay } from "../ui/DateField";
 import { Icon } from "../ui/Icon";
-import { Button, Empty, HeaderButton, Kicker, Sheet, Txt, Wave } from "../ui/kit";
+import { Button, Chip, Empty, HeaderButton, Kicker, Sheet, Txt, Wave } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { Segmented } from "../ui/finca/parts";
 
@@ -34,10 +37,13 @@ function CostosScreen() {
   const [kind, setKind] = useState<"gastos" | "ingresos">("gastos");
   const [open, setOpen] = useState<string>();
   const [form, setForm] = useState<MovementKind>();
-  const [saved, setSaved] = useState<{ kind: MovementKind; amount: number; category: string }>();
+  const [saved, setSaved] = useState<{ kind: MovementKind; amount: number; category: string; receipt: boolean }>();
+  const [receiptFor, setReceiptFor] = useState<Movement>();
   const { data, reload } = useDbQuery(async (d) => ({
     farm: await getFarm(d, farmId), movements: await listMovements(d, farmId), animals: await listAnimals(d, farmId), milk: await listMilk(d, farmId, "0000"),
+    receipts: await movementPhotos(d, farmId),
   }), [farmId]);
+  const receipts = data?.receipts ?? new Map<string, string>();
 
   const { from, to } = periodRange(period, month);
   const sum = periodSummary(data?.movements ?? [], from, to);
@@ -117,7 +123,8 @@ function CostosScreen() {
                 <Empty title="Sin movimientos" text="Anota un gasto o un ingreso. Las ventas y compras de animales se anotan solas." />
               ) : cat ? (
                 <Breakdown color={PALETTE[groups.indexOf(cat) % PALETTE.length]!} rows={cat.items.map((m) => ({
-                  key: m.id, name: m.description || m.category, sub: shortDate(m.date, today), amount: m.amount, sign: m.kind === "ingreso" ? "+" : "−",
+                  key: m.id, name: m.description || m.category, sign: m.kind === "ingreso" ? "+" : "−", amount: m.amount, thumb: receipts.get(m.id),
+                  sub: `${shortDate(m.date, today)}${receipts.has(m.id) ? " · con recibo" : " · toca para agregar el recibo"}`, onPress: () => setReceiptFor(m),
                 }))} total={cat.amount} />
               ) : (
                 <Breakdown rows={groups.map((g: CatGroup, i) => ({
@@ -127,7 +134,7 @@ function CostosScreen() {
               )}
               {groups.length ? (
                 <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>
-                  {cat ? "Cada movimiento con su fecha y detalle" : "Toca una categoría para ver cada movimiento"}
+                  {cat ? "Toca un movimiento para ver, agregar o cambiar su recibo" : "Toca una categoría para ver cada movimiento"}
                 </Txt>
               ) : null}
             </View>
@@ -156,19 +163,29 @@ function CostosScreen() {
           <View accessibilityRole="summary" style={{ alignItems: "center", gap: 10, paddingVertical: 4 }}>
             <View style={s.doneIcon}><Icon name="check" color={colors.selva} size={36} width={2.6} /></View>
             <Txt w="extrabold" size={24}>{saved.kind === "gasto" ? "Gasto guardado" : "Ingreso guardado"}</Txt>
-            <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 21 }}>{`${money(saved.amount)} en ${saved.category}. Ya aparece en el desglose de Costos.`}</Txt>
+            <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 21 }}>{`${money(saved.amount)} en ${saved.category}${saved.receipt ? ", con la foto del recibo" : ""}. Ya aparece en el desglose de Costos.`}</Txt>
             <View style={{ flexDirection: "row", gap: 10, alignSelf: "stretch", marginTop: 6 }}>
               <View style={{ flex: 1 }}><Button kind="soft" label="Otro" onPress={() => setSaved(undefined)} /></View>
               <View style={{ flex: 1.4 }}><Button label="Ver en Costos" onPress={() => setForm(undefined)} /></View>
             </View>
           </View>
         ) : form ? (
-          <MovementForm key={form} kind={form} onKind={setForm} onSave={async (input) => {
-            await createMovement(db, { farmId, kind: form, ...input });
+          <MovementForm key={form} kind={form} onKind={setForm} onSave={async ({ receipt, ...input }) => {
+            const m = await createMovement(db, { farmId, kind: form, ...input });
+            if (receipt) await setMovementPhoto(db, farmId, m.id, receipt);
             setMonth(input.date.slice(0, 7));
             setKind(form === "gasto" ? "gastos" : "ingresos");
             setOpen(undefined);
-            setSaved({ kind: form, amount: input.amount, category: input.category });
+            setSaved({ kind: form, amount: input.amount, category: input.category, receipt: !!receipt });
+            reload();
+          }} />
+        ) : null}
+      </Sheet>
+
+      <Sheet open={!!receiptFor} onClose={() => setReceiptFor(undefined)} title="Recibo">
+        {receiptFor ? (
+          <ReceiptSheet movement={receiptFor} uri={receipts.get(receiptFor.id)} onChange={async (uri) => {
+            await setMovementPhoto(db, farmId, receiptFor.id, uri);
             reload();
           }} />
         ) : null}
@@ -177,7 +194,28 @@ function CostosScreen() {
   );
 }
 
-function Breakdown({ rows, total, color }: { rows: { key: string; name: string; sub: string; amount: number; color?: string; sign?: string; onPress?: () => void }[]; total: number; color?: string }) {
+/** One movement's receipt: see it big, take or pick a new one, or remove it. */
+function ReceiptSheet({ movement, uri, onChange }: { movement: Movement; uri?: string; onChange: (uri?: string) => Promise<void> }) {
+  return (
+    <View style={{ gap: 12 }}>
+      <Txt w="bold" size={15}>{`${movement.description || movement.category} · ${money(movement.amount)}`}</Txt>
+      <Txt size={13} color={colors.textMuted}>{shortDate(movement.date, todayDay())}</Txt>
+      {uri ? <ZoomImage uri={uri} style={s.receiptBig} caption={`Recibo: ${movement.description || movement.category}`} /> : (
+        <View style={[s.photo, { minHeight: 90 }]}>
+          <Icon name="camera" color={colors.selva} size={22} />
+          <Txt size={13} color={colors.textMuted} style={{ flex: 1 }}>Todavía sin recibo. Tómale una foto o súbela de la galería: se guarda con el gasto y se respalda en la nube.</Txt>
+        </View>
+      )}
+      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+        <Chip label={uri ? "Cambiar con la cámara" : "Cámara"} onPress={async () => { const p = await pickPhoto("camera"); if (p) await onChange(p); }} />
+        <Chip label="Galería" onPress={async () => { const p = await pickPhoto("library"); if (p) await onChange(p); }} />
+        {uri ? <Chip label="Quitar el recibo" onPress={() => onChange(undefined)} /> : null}
+      </View>
+    </View>
+  );
+}
+
+function Breakdown({ rows, total, color }: { rows: { key: string; name: string; sub: string; amount: number; color?: string; sign?: string; thumb?: string; onPress?: () => void }[]; total: number; color?: string }) {
   const tone = (r: { color?: string }, i: number) => ({ backgroundColor: r.color ?? color, opacity: Math.max(0.35, 1 - i * 0.15) });
   return (
     <>
@@ -188,7 +226,7 @@ function Breakdown({ rows, total, color }: { rows: { key: string; name: string; 
         {rows.map((r, i) => {
           const body = (
             <>
-              <View style={[s.dot, tone(r, i)]} />
+              {r.thumb ? <ZoomImage uri={r.thumb} style={s.thumb} caption={r.name} /> : <View style={[s.dot, tone(r, i)]} />}
               <View style={{ flex: 1, gap: 1 }}>
                 <Txt w="semibold" size={15} numberOfLines={1}>{r.name}</Txt>
                 <Txt size={12} color={colors.textMuted}>{r.sub}</Txt>
@@ -226,12 +264,13 @@ function Mini({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k: MovementKind) => void; onSave: (m: { category: string; amount: number; date: string; description: string }) => Promise<void> }) {
+function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k: MovementKind) => void; onSave: (m: { category: string; amount: number; date: string; description: string; receipt?: string }) => Promise<void> }) {
   const cats = kind === "gasto" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
   const [category, setCategory] = useState(cats[0]!);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(splitDay(todayDay()));
   const [description, setDescription] = useState("");
+  const [receipt, setReceipt] = useState<string>();
   const [error, setError] = useState<string>();
   const accent = kind === "gasto" ? colors.danger : colors.selva;
 
@@ -240,7 +279,7 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
     const day = toDay(date);
     if (!(value > 0)) return setError("Escribe el valor.");
     if (!day || day > todayDay()) return setError("Revisa la fecha.");
-    await onSave({ category, amount: value, date: day, description: description.trim() });
+    await onSave({ category, amount: value, date: day, description: description.trim(), receipt });
   }
 
   return (
@@ -267,11 +306,15 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
       <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Detalle (opcional)" placeholderTextColor="#9AA39D"
         placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos" : "Ej: Leche de la quincena"} style={[s.detail, { fontFamily: fonts.regular }]} />
       <DateField label="Fecha" value={date} onChange={(v) => { setError(undefined); setDate(v); }} />
-      <View style={s.photo} accessibilityLabel="Foto del recibo: muy pronto">
-        <Icon name="camera" color={colors.selva} size={22} />
-        <View style={{ flex: 1 }}>
-          <Txt w="bold" size={14} color={colors.selva}>Foto del recibo: muy pronto</Txt>
-          <Txt size={12} color={colors.textMuted}>Por ahora escribe el valor a mano.</Txt>
+      <View style={s.photo}>
+        {receipt ? <ZoomImage uri={receipt} style={s.thumbForm} caption="Foto del recibo" /> : <Icon name="camera" color={colors.selva} size={22} />}
+        <View style={{ flex: 1, gap: 6, paddingVertical: 10 }}>
+          <Txt w="bold" size={14} color={colors.selva}>{receipt ? "Recibo listo" : `Foto del recibo${kind === "gasto" ? "" : " o soporte"} (opcional)`}</Txt>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Chip label="Cámara" onPress={async () => setReceipt((await pickPhoto("camera")) ?? receipt)} />
+            <Chip label="Galería" onPress={async () => setReceipt((await pickPhoto("library")) ?? receipt)} />
+            {receipt ? <Chip label="Quitar" onPress={() => setReceipt(undefined)} /> : null}
+          </View>
         </View>
       </View>
       {error ? <Txt w="semibold" size={14} color={colors.danger}>{error}</Txt> : null}
@@ -303,6 +346,9 @@ const s = StyleSheet.create({
   amountInput: { flex: 1, minWidth: 0, fontSize: 28, color: colors.text },
   cat: { height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.card, justifyContent: "center" },
   detail: { height: 50, paddingHorizontal: 18, borderRadius: 25, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
+  thumb: { width: 36, height: 36, borderRadius: 8 },
+  thumbForm: { width: 56, height: 56, borderRadius: 12 },
+  receiptBig: { width: "100%", height: 320, borderRadius: 18 },
   photo: { minHeight: 60, borderRadius: 22, borderWidth: 2, borderStyle: "dashed", borderColor: "#C5D4B8", backgroundColor: "#F6FBF3", flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
   doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
 });

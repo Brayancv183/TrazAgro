@@ -6,7 +6,7 @@ export interface VetListing {
 }
 
 /** A photo stored in the cloud, without the image (server: apps/backend/src/photos.ts). */
-export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; note?: string; createdAt: string; mime: string }
+export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; movementId?: string; note?: string; createdAt: string; mime: string }
 
 /** An animal another user wants to pass to this person (server: apps/backend/src/transfers.ts). */
 export interface IncomingTransfer {
@@ -42,6 +42,8 @@ async function call<T>(path: string, init: RequestInit & { token?: string; devic
 export const api = {
   requestCode: (phone: string) => call<OtpRequestResponse>("/auth/otp/request", { method: "POST", body: JSON.stringify({ phone }) }),
   verifyCode: (phone: string, code: string) => call<OtpVerifyResponse>("/auth/otp/verify", { method: "POST", body: JSON.stringify({ phone, code }) }),
+  /** A fresh 6-month session for a valid one. */
+  refresh: (token: string) => call<{ token: string }>("/auth/refresh", { method: "POST", token }),
   push: (token: string, changes: SyncChange[], device?: string) => call<PushResponse>("/sync/push", { method: "POST", token, device, body: JSON.stringify({ changes }) }),
   pull: (token: string, since: number, device?: string) => call<PullResponse>(`/sync/pull?since=${since}`, { token, device }),
   myFarms: (token: string) => call<MyFarm[]>("/me/farms", { token }),

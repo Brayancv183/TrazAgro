@@ -19,6 +19,29 @@ export const consoleSms: SmsSender = {
   },
 };
 
+/**
+ * Hablame (Colombia) SMS, API v5. Shape taken from the public guides (POST /api/sms/v5/send, header X-Hablame-Key,
+ * body { priority, messages: [{ to, text }] }); confirm it against the docs in the Hablame account before going live.
+ * `priority: true` sends it as transactional (codes must arrive in seconds).
+ */
+export function hablameSms(apiKey: string, url = "https://www.hablame.co/api/sms/v5/send"): SmsSender {
+  return {
+    delivers: true,
+    async send(phone, text) {
+      const to = phone.replace(/\D/g, ""); // +573001234567 -> 573001234567
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "X-Hablame-Key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ priority: true, messages: [{ to, text }] }),
+      });
+      if (!res.ok) throw new Error(`Hablame respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    },
+  };
+}
+
+/** The session lasts this long without use; every sync renews it (POST /auth/refresh), so active users never re-enter. */
+export const SESSION_TTL = "180d";
+
 const CODE_TTL_MS = 5 * 60_000;
 const RESEND_AFTER_MS = 60_000;
 const MAX_ATTEMPTS = 5;
@@ -49,7 +72,14 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
        ON CONFLICT (phone) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, attempts = 0, created_at = now()`,
       [phone, hash(phone, code), new Date(Date.now() + CODE_TTL_MS)],
     );
-    await sms.send(phone, `Tu código de TrazAgro es ${code}. Vence en 5 minutos.`);
+    // No accents: plain text always fits in one SMS (an accent can make it bill as two).
+    try {
+      await sms.send(phone, `Tu codigo de TrazAgro es ${code}. Vence en 5 minutos. No lo compartas.`);
+    } catch (err) {
+      req.log.error({ err }, "SMS no enviado");
+      await db.query("DELETE FROM otp_codes WHERE phone = $1", [phone]); // let them ask again right away
+      return reply.code(502).send({ error: "No pudimos enviar el SMS. Intenta de nuevo en un momento." });
+    }
     const res: OtpRequestResponse = sms.delivers ? { ok: true } : { ok: true, devCode: code };
     return res;
   });
@@ -80,9 +110,15 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
       [phone, body.data.fullName ?? null],
     );
     const res: OtpVerifyResponse = {
-      token: app.jwt.sign({ sub: user!.id, phone }, { expiresIn: "30d" }),
+      token: app.jwt.sign({ sub: user!.id, phone }, { expiresIn: SESSION_TTL }),
       user: { id: user!.id, phone: user!.phone, fullName: user!.full_name ?? undefined },
     };
     return res;
+  });
+
+  /** A fresh session for a valid one: the app calls it after syncing, so the 6 months count from the last use. */
+  app.post("/auth/refresh", { preHandler: app.authenticate }, async (req) => {
+    const { sub, phone } = req.user;
+    return { token: app.jwt.sign({ sub, phone }, { expiresIn: SESSION_TTL }) };
   });
 }

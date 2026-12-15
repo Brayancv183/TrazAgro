@@ -8,6 +8,8 @@ import { colors, fonts, normalizePhone, plural } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { clearSession, loadSession, saveSession, type Session } from "../lib/session";
+import { getPref, setPref } from "../db/core";
+import { EXPIRED_PREF } from "../sync/auto";
 import { clearAccountData, conflictDiff, discardRejected, dropConflict, keepMine, runSync, syncStatus, type SyncStatus } from "../sync/engine";
 import { Icon } from "../ui/Icon";
 import { Button, HeaderButton, Txt } from "../ui/kit";
@@ -46,8 +48,15 @@ export default function CuentaScreen() {
   const [message, setMessage] = useState<Msg>();
 
   const refresh = useCallback(async () => {
-    setSession(await loadSession());
+    const s = await loadSession();
+    setSession(s);
     setStatus(await syncStatus(db));
+    // The session ran out (6 months without a backup): bring the number back and say why they must enter again.
+    const expired = s ? undefined : await getPref(db, EXPIRED_PREF);
+    if (expired) {
+      setPhone((p) => p || expired.replace("+57", ""));
+      setMessage((m) => m ?? { tone: "warn", text: "Tu sesión venció porque pasaron 6 meses sin guardar en la nube. Tus datos siguen en este celular: entra de nuevo con tu número para seguir respaldándolos." });
+    }
   }, [db]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
@@ -74,7 +83,8 @@ export default function CuentaScreen() {
 
   const verify = () => act(async () => {
     const res = await api.verifyCode(phone, code.trim());
-    await saveSession(res);
+    await saveSession({ ...res, renewedAt: new Date().toISOString() });
+    await setPref(db, EXPIRED_PREF, "");
     setCodeSent(false);
     setCode("");
     const r = await runSync(db, res.token);
@@ -96,6 +106,7 @@ export default function CuentaScreen() {
     act(async () => {
       await clearAccountData(db);
       await clearSession();
+      await setPref(db, EXPIRED_PREF, "");
       setConfirmLogout(false);
     });
   };

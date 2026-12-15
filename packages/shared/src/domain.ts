@@ -108,6 +108,12 @@ export interface Product {
   expiresOn?: string;
   /** Optional: warn when the stock gets down to this amount. */
   minStock?: number;
+  /** Optional: how many ml one dose is (from the bottle's label). Lets a dose be written in ml or in dosis. */
+  mlPerDose?: number;
+  /** Optional: how much one container holds, in `unit` (a «frasco de 500 ml» = 500 with unit ml). */
+  packSize?: number;
+  /** The container's name when `packSize` is set: frasco, bulto, caja, sobre, tarro, galón. */
+  packName?: string;
 }
 
 /** Milk produced: one cow (`animalId`) or the whole herd's tank (no animal). Append-only. */
@@ -150,4 +156,4 @@ export interface User {
   createdAt: string;
 }
 
-export type PlanTier = "esencial" | "pro" | "gremio";
+export type PlanTier = "esencial" | "pro" | "empresarial" | "gremio";
