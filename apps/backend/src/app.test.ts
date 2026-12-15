@@ -393,3 +393,43 @@ describe("pasar un animal a otro usuario", () => {
     expect((await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: buyerAuth, payload: { farmId: "f2" } })).statusCode).toBe(409);
   });
 });
+
+describe("borrar la cuenta", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("erases the owner's farms for everyone, stops the old session and leaves a public page", async () => {
+    const owner = await login("3001112233");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Lola", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/photos", headers: auth(owner), payload: { id: "ph1", farmId: "f1", createdAt: "2026-11-01T10:00:00Z", base64: "aGVsbG8gZm90bw==" } });
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
+    const cowhand = await login("3105550000");
+
+    const del = await app.inject({ method: "DELETE", url: "/me", headers: auth(owner) });
+    expect(del.json()).toEqual({ ok: true, farmsDeleted: 1 });
+    // The old session no longer works, not even to renew itself.
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: auth(owner) })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/auth/refresh", headers: auth(owner) })).statusCode).toBe(401);
+    // The team loses the farm, its animals and photos.
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: auth(cowhand) })).json()).toEqual([]);
+    expect((await pull(cowhand)).json().changes).toEqual([]);
+    expect(await db.query("SELECT id FROM photos")).toEqual([]);
+    // The same number can start over with an empty account.
+    const again = await login("3001112233");
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: auth(again) })).json()).toEqual([]);
+
+    const page = await app.inject({ method: "GET", url: "/borrar-cuenta" });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain("Borrar tu cuenta");
+  });
+
+  it("a team member erasing their account only leaves the farm", async () => {
+    const owner = await login("3001112233");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Lola", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
+    const cowhand = await login("3105550000");
+    expect((await app.inject({ method: "DELETE", url: "/me", headers: auth(cowhand) })).json()).toEqual({ ok: true, farmsDeleted: 0 });
+    const members = (await app.inject({ method: "GET", url: "/farms/f1/members", headers: auth(owner) })).json();
+    expect(members.map((m: { role: string }) => m.role)).toEqual(["dueno"]);
+    expect((await pull(owner)).json().changes.map((c: SyncChange) => c.id)).toEqual(["f1", "a1"]);
+  });
+});

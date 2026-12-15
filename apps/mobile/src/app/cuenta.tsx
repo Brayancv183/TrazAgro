@@ -45,6 +45,7 @@ export default function CuentaScreen() {
   const [devCode, setDevCode] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [erase, setErase] = useState<string>(); // undefined: closed; text: what they typed to confirm
   const [message, setMessage] = useState<Msg>();
 
   const refresh = useCallback(async () => {
@@ -110,6 +111,17 @@ export default function CuentaScreen() {
       setConfirmLogout(false);
     });
   };
+
+  // Google Play and Ley 1581: the person can erase their account and data from the app.
+  const deleteAccount = () => act(async () => {
+    await api.deleteAccount(session!.token);
+    await clearAccountData(db);
+    await clearSession();
+    await setPref(db, EXPIRED_PREF, "");
+    setErase(undefined);
+    setPhone("");
+    setMessage({ tone: "ok", text: "Tu cuenta se borró. Si vuelves a entrar con tu número empiezas con una cuenta nueva y vacía." });
+  });
 
   if (session === undefined) return <View style={{ flex: 1, backgroundColor: colors.crema }} />;
 
@@ -248,6 +260,34 @@ export default function CuentaScreen() {
             </Tap>
           )}
           <Txt size={13} color={colors.textMuted} style={{ textAlign: "center", paddingHorizontal: 8 }}>Al cerrar sesión se borran de este celular tus fincas; vuelven al iniciar sesión otra vez.</Txt>
+        </Rise>
+
+        <Rise index={6} style={{ gap: 10, marginTop: 8 }}>
+          {erase === undefined ? (
+            <Tap accessibilityRole="button" accessibilityLabel="Borrar mi cuenta" disabled={busy} onPress={() => setErase("")} style={{ alignSelf: "center", padding: 10 }}>
+              <Txt w="semibold" size={14} color={colors.danger} style={{ textDecorationLine: "underline" }}>Borrar mi cuenta</Txt>
+            </Tap>
+          ) : (
+            <View accessibilityRole="alert" style={s.confirm}>
+              <Txt w="bold" size={15} color={colors.urgentText}>¿Borrar tu cuenta para siempre?</Txt>
+              <Txt size={14} color={colors.urgentText} style={{ lineHeight: 20 }}>
+                Se borran tu cuenta, las fincas donde eres el dueño con sus animales, fotos y registros (también para las personas de tu equipo) y tu acceso a las fincas de otros. No se puede deshacer.
+              </Txt>
+              <Txt w="semibold" size={13} color={colors.urgentText}>Escribe BORRAR para confirmar</Txt>
+              <TextInput value={erase} onChangeText={setErase} autoCapitalize="characters" autoCorrect={false} placeholder="BORRAR"
+                accessibilityLabel="Escribe BORRAR para confirmar" style={s.eraseInput} placeholderTextColor={colors.textMuted} />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <View style={{ flex: 1 }}><Tap accessibilityRole="button" accessibilityLabel="Cancelar" onPress={() => setErase(undefined)} style={[s.confirmBtn, { backgroundColor: colors.card }]}>
+                  <Txt w="bold" size={14}>Cancelar</Txt>
+                </Tap></View>
+                <View style={{ flex: 1.6 }}><Tap accessibilityRole="button" accessibilityLabel="Borrar mi cuenta para siempre"
+                  disabled={busy || erase.trim().toUpperCase() !== "BORRAR"} onPress={deleteAccount}
+                  style={[s.confirmBtn, { backgroundColor: colors.danger, opacity: erase.trim().toUpperCase() === "BORRAR" ? 1 : 0.45 }]}>
+                  <Txt w="bold" size={14} color={colors.onDark}>{busy ? "Borrando…" : "Borrar para siempre"}</Txt>
+                </Tap></View>
+              </View>
+            </View>
+          )}
         </Rise>
       </View>
     </ScrollView>
@@ -388,5 +428,6 @@ const s = StyleSheet.create({
   dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   logout: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: "#F5C2C2", backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   confirm: { gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.dangerSoft },
+  eraseInput: { height: 48, borderRadius: 14, backgroundColor: colors.card, paddingHorizontal: 14, fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   confirmBtn: { minHeight: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
 });
