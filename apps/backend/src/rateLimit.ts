@@ -32,9 +32,15 @@ export interface RateLimits {
   otpRequest: { max: number; windowMs: number };
   /** Code checks per IP per window (guessing protection on top of the 5 tries per code). */
   otpVerify: { max: number; windowMs: number };
+  /** Codes sent to one number in 24 hours (stops someone from flooding a phone or the SMS balance through it). */
+  smsPerPhonePerDay?: number;
+  /** Codes sent in 24 hours across the whole service: a ceiling on the SMS bill if someone uses many IPs. */
+  smsPerDay?: number;
 }
 
 export const DEFAULT_LIMITS: RateLimits = {
   otpRequest: { max: 10, windowMs: 15 * 60_000 },
   otpVerify: { max: 30, windowMs: 15 * 60_000 },
+  smsPerPhonePerDay: 5,
+  smsPerDay: 2000,
 };

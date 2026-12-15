@@ -123,6 +123,31 @@ export async function migrate(db: Db) {
     accepted_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
   )`);
+  // Every SMS code sent, for the daily caps per number and for the whole service (auth.ts).
+  await db.query(`CREATE TABLE IF NOT EXISTS sms_log (
+    phone text NOT NULL,
+    sent_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS sms_log_sent ON sms_log (sent_at)");
+  await db.query("CREATE INDEX IF NOT EXISTS sms_log_phone ON sms_log (phone, sent_at)");
+  // Plan of each account, the source of truth for limits (plans.ts). No row = Gratis.
+  await db.query(`CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id uuid PRIMARY KEY REFERENCES users(id),
+    plan text NOT NULL DEFAULT 'gratis',
+    until date,
+    trial_plan text,
+    trial_until date,
+    trial_used boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  // VetConecta questions answered, for the monthly quota of each plan (vet.ts).
+  await db.query(`CREATE TABLE IF NOT EXISTS vet_questions (
+    user_id uuid NOT NULL REFERENCES users(id),
+    asked_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS vet_questions_user ON vet_questions (user_id, asked_at)");
+  // Raising it ends every session of the account ("Cerrar sesión en todos los celulares").
+  await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 0");
   // Read-only links to an animal's ficha (share.ts).
   await db.query(`CREATE TABLE IF NOT EXISTS share_links (
     token text PRIMARY KEY,

@@ -39,6 +39,8 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       await t.query("DELETE FROM transfers WHERE from_user = $1 OR (to_phone = $2 AND status = 'pendiente')", [userId, phone]);
       await t.query("UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = $1", [userId]);
       await t.query("DELETE FROM vets WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM subscriptions WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM vet_questions WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
       await t.query("DELETE FROM users WHERE id = $1", [userId]);
       return owned.length;

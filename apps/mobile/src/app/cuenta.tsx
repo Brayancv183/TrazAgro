@@ -112,6 +112,18 @@ export default function CuentaScreen() {
     });
   };
 
+  // A lost or stolen phone: every session of the account ends, this one too. Unsent changes would be lost, so they go first.
+  const logoutEverywhere = () => {
+    if (status?.pending) return setMessage({ tone: "warn", text: `Primero toca «Guardar en la nube ahora»: tienes ${status.pending} cambios sin subir que se perderían.` });
+    act(async () => {
+      await api.logoutAll(session!.token);
+      await clearAccountData(db);
+      await clearSession();
+      await setPref(db, EXPIRED_PREF, "");
+      setMessage({ tone: "ok", text: "Se cerró la sesión en todos los celulares. Para volver a entrar usa tu número y el código por SMS." });
+    });
+  };
+
   // Google Play and Ley 1581: the person can erase their account and data from the app.
   const deleteAccount = () => act(async () => {
     await api.deleteAccount(session!.token);
@@ -263,6 +275,9 @@ export default function CuentaScreen() {
         </Rise>
 
         <Rise index={6} style={{ gap: 10, marginTop: 8 }}>
+          <Tap accessibilityRole="button" accessibilityLabel="Cerrar sesión en todos los celulares" disabled={busy} onPress={logoutEverywhere} style={{ alignSelf: "center", padding: 10 }}>
+            <Txt w="semibold" size={14} color={colors.danger} style={{ textDecorationLine: "underline" }}>¿Perdiste el celular? Cerrar sesión en todos</Txt>
+          </Tap>
           {erase === undefined ? (
             <Tap accessibilityRole="button" accessibilityLabel="Borrar mi cuenta" disabled={busy} onPress={() => setErase("")} style={{ alignSelf: "center", padding: 10 }}>
               <Txt w="semibold" size={14} color={colors.danger} style={{ textDecorationLine: "underline" }}>Borrar mi cuenta</Txt>

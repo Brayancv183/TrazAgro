@@ -1,4 +1,4 @@
-import type { Member, MyFarm, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
+import type { Member, MyFarm, PlanId, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
 
 /** A veterinarian of "Veterinarios cerca" (server: apps/backend/src/vets.ts). */
 export interface VetListing {
@@ -77,5 +77,9 @@ export const api = {
   removeMember: (token: string, farmId: string, userId: string) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members/${userId}`, { method: "DELETE", token }),
   /** Erases the account, the farms they own (for the whole team) and their access to others' farms. */
+  /** The plan the server enforces (no payments yet: set by hand or by the trial). */
+  myPlan: (token: string) => call<{ plan: PlanId; until?: string; trial?: { plan: PlanId; until: string }; trialUsed: boolean; effective: PlanId }>("/me/plan", { token }),
+  /** Ends every session of the account, this one included (lost or stolen phone). */
+  logoutAll: (token: string) => call<{ ok: true }>("/auth/logout-all", { method: "POST", token }),
   deleteAccount: (token: string) => call<{ ok: true; farmsDeleted: number }>("/me", { method: "DELETE", token }),
 };

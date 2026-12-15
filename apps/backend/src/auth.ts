@@ -66,6 +66,18 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
     if (last && Date.now() - new Date(last.created_at).getTime() < RESEND_AFTER_MS) {
       return reply.code(429).send({ error: "Espera un minuto para pedir otro código" });
     }
+    // Daily caps: per number (someone flooding a phone) and for the whole service (the SMS bill).
+    const perPhone = limits.smsPerPhonePerDay ?? DEFAULT_LIMITS.smsPerPhonePerDay!;
+    const perDay = limits.smsPerDay ?? DEFAULT_LIMITS.smsPerDay!;
+    const [sent] = await db.query<{ mine: number; total: number }>(
+      `SELECT COUNT(*) FILTER (WHERE phone = $1)::int AS mine, COUNT(*)::int AS total FROM sms_log WHERE sent_at > now() - interval '24 hours'`, [phone]);
+    const mine = sent?.mine ?? 0;
+    const all = sent?.total ?? 0;
+    if (mine >= perPhone) return reply.code(429).send({ error: "Ya pediste muchos códigos hoy para este número. Intenta mañana o escríbenos por WhatsApp." });
+    if (all >= perDay) {
+      req.log.error({ all }, "Tope diario de SMS alcanzado: revisar si es un ataque");
+      return reply.code(503).send({ error: "No podemos enviar más códigos por hoy. Intenta en unas horas." });
+    }
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     await db.query(
       `INSERT INTO otp_codes (phone, code_hash, expires_at, attempts, created_at) VALUES ($1, $2, $3, 0, now())
@@ -80,6 +92,8 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
       await db.query("DELETE FROM otp_codes WHERE phone = $1", [phone]); // let them ask again right away
       return reply.code(502).send({ error: "No pudimos enviar el SMS. Intenta de nuevo en un momento." });
     }
+    await db.query("DELETE FROM sms_log WHERE sent_at < now() - interval '2 days'");
+    await db.query("INSERT INTO sms_log (phone) VALUES ($1)", [phone]);
     const res: OtpRequestResponse = sms.delivers ? { ok: true } : { ok: true, devCode: code };
     return res;
   });
@@ -103,14 +117,14 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
       return reply.code(401).send({ error: "Código incorrecto" });
     }
     await db.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
-    const [user] = await db.query<{ id: string; phone: string; full_name: string | null }>(
+    const [user] = await db.query<{ id: string; phone: string; full_name: string | null; token_version: number }>(
       `INSERT INTO users (phone, full_name) VALUES ($1, $2)
        ON CONFLICT (phone) DO UPDATE SET full_name = COALESCE(users.full_name, EXCLUDED.full_name)
-       RETURNING id, phone, full_name`,
+       RETURNING id, phone, full_name, token_version`,
       [phone, body.data.fullName ?? null],
     );
     const res: OtpVerifyResponse = {
-      token: app.jwt.sign({ sub: user!.id, phone }, { expiresIn: SESSION_TTL }),
+      token: app.jwt.sign({ sub: user!.id, phone, v: user!.token_version }, { expiresIn: SESSION_TTL }),
       user: { id: user!.id, phone: user!.phone, fullName: user!.full_name ?? undefined },
     };
     return res;
@@ -118,7 +132,13 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
 
   /** A fresh session for a valid one: the app calls it after syncing, so the 6 months count from the last use. */
   app.post("/auth/refresh", { preHandler: app.authenticate }, async (req) => {
-    const { sub, phone } = req.user;
-    return { token: app.jwt.sign({ sub, phone }, { expiresIn: SESSION_TTL }) };
+    const { sub, phone, v } = req.user;
+    return { token: app.jwt.sign({ sub, phone, v: v ?? 0 }, { expiresIn: SESSION_TTL }) };
+  });
+
+  /** Ends every session of the account (a lost or stolen phone); this phone signs out too. */
+  app.post("/auth/logout-all", { preHandler: app.authenticate }, async (req) => {
+    await db.query("UPDATE users SET token_version = token_version + 1 WHERE id = $1", [req.user.sub]);
+    return { ok: true };
   });
 }

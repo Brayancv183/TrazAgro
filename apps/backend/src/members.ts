@@ -3,12 +3,19 @@ import { z } from "zod";
 import { canManageTeam, normalizePhone, ROLES, type Member, type MyFarm, type Role } from "@trazagro/shared";
 import type { Db } from "./db";
 import { farmRoles } from "./sync";
+import { effective, planState } from "./plans";
 
 const Invite = z.object({ phone: z.string().min(7).max(20), role: z.enum(ROLES as [Role, ...Role[]]), fullName: z.string().max(80).optional() });
 const Change = z.object({ role: z.enum(ROLES as [Role, ...Role[]]) });
 
 /** Who works on each farm and with which role. Only the owner and administrators manage the team. */
 export function memberRoutes(app: FastifyInstance, db: Db) {
+  /** The account's plan as the server enforces it, so the phone shows the same limits. */
+  app.get("/me/plan", { onRequest: [app.authenticate] }, async (req) => {
+    const s = await planState(db, req.user.sub);
+    return { ...s, effective: effective(s).id };
+  });
+
   app.get("/me/farms", { onRequest: [app.authenticate] }, async (req) => {
     const res: MyFarm[] = [...(await farmRoles(db, req.user.sub))].map(([farmId, role]) => ({ farmId, role }));
     return res;

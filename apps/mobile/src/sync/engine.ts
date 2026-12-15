@@ -3,6 +3,7 @@ import { APPEND_ONLY, SYNC_TABLES, type SyncChange, type SyncTable } from "@traz
 import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
 import { syncPhotos } from "./photos";
+import { setPref } from "../db/core";
 
 /** Local columns per synced table. Payload keys are camelCase versions of these. */
 const COLUMNS: Record<SyncTable, string[]> = {
@@ -215,6 +216,14 @@ async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
     result.photosDown = p.down;
   } catch {
     // Next sync tries again.
+  }
+  // 5. The plan as the server enforces it, so the phone warns at the same limits.
+  try {
+    const plan = await api.myPlan(token);
+    await setPref(db, "plan", plan.plan);
+    await setPref(db, "plan_trial", plan.trial ? JSON.stringify(plan.trial) : plan.trialUsed ? JSON.stringify({ plan: "esencial", until: "2000-01-01" }) : "");
+  } catch {
+    // Keeps the last known plan.
   }
   return result;
 }

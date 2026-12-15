@@ -394,6 +394,52 @@ describe("pasar un animal a otro usuario", () => {
   });
 });
 
+describe("tope diario de SMS", () => {
+  it("caps codes per number per day and for the whole service", async () => {
+    const capped = await buildApp({ db, sms, jwtSecret: "test-secret", limits: { otpRequest: { max: 100, windowMs: 60_000 }, otpVerify: { max: 100, windowMs: 60_000 }, smsPerPhonePerDay: 2, smsPerDay: 3 } });
+    const ask = (phone: string) => capped.inject({ method: "POST", url: "/auth/otp/request", payload: { phone } });
+    expect((await ask("3001000001")).statusCode).toBe(200);
+    await db.query("UPDATE otp_codes SET created_at = now() - interval '2 minutes'"); // past the 1-minute wait
+    expect((await ask("3001000001")).statusCode).toBe(200);
+    await db.query("UPDATE otp_codes SET created_at = now() - interval '2 minutes'");
+    const third = await ask("3001000001");
+    expect(third.statusCode).toBe(429);
+    expect(third.json().error).toContain("muchos códigos hoy");
+    expect((await ask("3001000002")).statusCode).toBe(200);
+    expect((await ask("3001000003")).statusCode).toBe(503); // service-wide ceiling reached
+    await capped.close();
+  });
+});
+
+describe("pasar animales: quién y cuántas veces", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const offer = (token: string, toPhone = "3105550000") =>
+    app.inject({ method: "POST", url: "/transfers", headers: auth(token), payload: { farmId: "f1", animalId: "a1", toPhone } });
+
+  it("a cowhand can't give the owner's animals away, and one animal has one pending pass", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3001112233", role: "vaquero" } });
+    const cowhand = await login("3001112233");
+    expect((await offer(cowhand)).statusCode).toBe(403);
+
+    expect((await offer(owner)).statusCode).toBe(200);
+    expect((await offer(owner, "3209990000")).statusCode).toBe(409);
+  });
+
+  it("an animal sold meanwhile can't be accepted, nor offered again", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    const id = (await offer(owner)).json().id;
+    const sold = animal("a1", "f1", "Miel", "2026-11-01T10:00:00Z");
+    await push(owner, [{ ...sold, payload: { ...sold.payload, status: "vendido" } }]);
+    const buyer = await login("3105550000");
+    await push(buyer, [farm("f2")]);
+    expect((await app.inject({ method: "POST", url: `/transfers/${id}/accept`, headers: auth(buyer), payload: { farmId: "f2" } })).statusCode).toBe(409);
+    expect((await offer(owner, "3209990000")).statusCode).toBe(409);
+  });
+});
+
 describe("borrar la cuenta", () => {
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -431,5 +477,75 @@ describe("borrar la cuenta", () => {
     const members = (await app.inject({ method: "GET", url: "/farms/f1/members", headers: auth(owner) })).json();
     expect(members.map((m: { role: string }) => m.role)).toEqual(["dueno"]);
     expect((await pull(owner)).json().changes.map((c: SyncChange) => c.id)).toEqual(["f1", "a1"]);
+  });
+});
+
+describe("límites del plan en el servidor", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const herd = (farmId: string, from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => animal(`${farmId}-a${from + i}`, farmId, `Vaca ${from + i}`, "2026-10-30T10:00:00Z"));
+
+  it("Gratis: one farm; past 25 animals the trial starts once, and after it ends new animals wait", async () => {
+    const owner = await login("3001112233");
+    expect(((await push(owner, [farm("f1"), ...herd("f1", 1, 25)])).json() as PushResponse).rejected).toEqual([]);
+    const second = (await push(owner, [farm("f2")])).json() as PushResponse;
+    expect(second.rejected[0]!.reason).toContain("1 finca");
+
+    // Animal 26: the 30-day Esencial trial starts on the server too.
+    expect(((await push(owner, herd("f1", 26, 1))).json() as PushResponse).accepted).toEqual(["f1-a26"]);
+    expect((await app.inject({ method: "GET", url: "/me/plan", headers: auth(owner) })).json()).toMatchObject({ plan: "gratis", effective: "esencial", trialUsed: true });
+
+    // Trial over: back to 25, so new active animals are refused, but editing an existing one still works.
+    await db.query("UPDATE subscriptions SET trial_until = '2026-01-01'");
+    const late = (await push(owner, herd("f1", 27, 1))).json() as PushResponse;
+    expect(late.rejected[0]!.reason).toContain("permite 25 animales");
+    expect(((await push(owner, [animal("f1-a1", "f1", "Renombrada", "2026-11-30T10:00:00Z")])).json() as PushResponse).accepted).toEqual(["f1-a1"]);
+  });
+
+  it("a cowhand's new animals count on the owner's plan; a paid plan has more room", async () => {
+    const owner = await login("3001112233");
+    const id = (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = '+573001112233'"))[0]!.id;
+    await db.query("INSERT INTO subscriptions (user_id, plan, trial_used) VALUES ($1, 'esencial', true)", [id]);
+    await push(owner, [farm("f1"), ...herd("f1", 1, 100)]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
+    const cowhand = await login("3105550000");
+    expect(((await push(cowhand, herd("f1", 101, 1))).json() as PushResponse).rejected[0]!.reason).toContain("Esencial");
+  });
+});
+
+describe("VetConecta con cupo", () => {
+  it("counts answers against the plan's monthly quota and limits questions per minute", async () => {
+    const asked: number[] = [];
+    const vetApp = await buildApp({ db, sms, jwtSecret: "test-secret", vetAsk: async (m) => { asked.push(m.length); return "Revise la temperatura."; } });
+    const token = await (async () => {
+      const { devCode } = (await vetApp.inject({ method: "POST", url: "/auth/otp/request", payload: { phone: "3001112233" } })).json();
+      return (await vetApp.inject({ method: "POST", url: "/auth/otp/verify", payload: { phone: "3001112233", code: devCode } })).json().token as string;
+    })();
+    const ask = () => vetApp.inject({ method: "POST", url: "/vet/ask", headers: { authorization: `Bearer ${token}` }, payload: { messages: [{ role: "user", content: "¿Fiebre?" }] } });
+    expect((await ask()).json()).toEqual({ answer: "Revise la temperatura." });
+    // Gratis has 10 a month: with 9 more already used, the next is refused before calling Claude.
+    const id = (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = '+573001112233'"))[0]!.id;
+    for (let i = 0; i < 9; i++) await db.query("INSERT INTO vet_questions (user_id) VALUES ($1)", [id]);
+    const over = await ask();
+    expect(over.statusCode).toBe(429);
+    expect(over.json().error).toContain("10 preguntas");
+    expect(asked).toHaveLength(1);
+    await vetApp.close();
+  });
+});
+
+describe("cerrar sesión en todos los celulares", () => {
+  it("ends every session of the account; a new login works", async () => {
+    const phoneA = await login("3001112233");
+    const phoneB = (await app.inject({ method: "POST", url: "/auth/refresh", headers: { authorization: `Bearer ${phoneA}` } })).json().token as string;
+    expect((await app.inject({ method: "POST", url: "/auth/logout-all", headers: { authorization: `Bearer ${phoneB}` } })).statusCode).toBe(200);
+    for (const t of [phoneA, phoneB]) {
+      const res = await app.inject({ method: "GET", url: "/me/farms", headers: { authorization: `Bearer ${t}` } });
+      expect(res.statusCode).toBe(401);
+      expect(res.json().error).toContain("todos los celulares");
+    }
+    await db.query("DELETE FROM otp_codes");
+    const fresh = await login("3001112233");
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: { authorization: `Bearer ${fresh}` } })).statusCode).toBe(200);
   });
 });

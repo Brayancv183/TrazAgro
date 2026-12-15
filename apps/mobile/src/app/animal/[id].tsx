@@ -6,8 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
   addDays, ageText, animalLabel, fichaHtml, canWrite, categoryOf, colors, inWithdrawal, num, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay, weightSummary, withdrawalFor,
-  type AnimalEvent, type Category, type EventType, type Product,
-} from "@trazagro/shared";
+  type AnimalEvent, type Category, type EventType, type Product, canManageTeam } from "@trazagro/shared";
 import { pendingRecordIds, shortLot } from "../../db/animales";
 import { addPhoto, deletePhoto, listPhotos, type Photo } from "../../db/photos";
 import { getAnimal, listChildren, listEvents, listLots, listMilk, listProducts } from "../../db/repo";
@@ -437,7 +436,7 @@ export default function FichaScreen() {
 
       <QrModal open={qr} onClose={() => setQr(false)} animal={a} farmName={farm?.name} />
       <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onPdf={sharePdfFicha} onLink={createLink}
-        onTransfer={editable && a.status === "activo" ? transferTo : undefined}
+        onTransfer={editable && canManageTeam(roleOf(a.farmId)) ? transferTo : undefined}
         onMoveFarm={editable && farms.some((f) => f.id !== a.farmId && f.isDemo === farm?.isDemo) ? () => { setSharing(false); router.push({ pathname: "/animal/baja", params: { id: a.id } }); } : undefined} />
       <Sheet open={!!adding} onClose={() => setAdding(undefined)} title="Agregar foto">
         {adding ? (
