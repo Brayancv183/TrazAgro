@@ -45,6 +45,8 @@ async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncCha
   );
 
   if (c.table === "farms" && !existing) {
+    const [gone] = await db.query("SELECT 1 FROM deleted_farms WHERE farm_id = $1", [farmId]);
+    if (gone) return "Esta finca se eliminó; no se vuelve a subir";
     // Whoever creates a farm owns it, if their plan has room for one more.
     const full = await roomForFarm(db, userId);
     if (full) return full;

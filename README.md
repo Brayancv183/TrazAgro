@@ -141,7 +141,7 @@ La primera vez pregunta si crea el proyecto en Expo y la llave de Android: respo
 | `PORT` | servidor | Puerto | `4000` |
 | `JWT_SECRET` | servidor | Firma de las sesiones | `solo-para-desarrollo` (obligatoria en producción) |
 | `DATABASE_URL` | servidor | Postgres de producción (Neon) | Si falta, usa PGlite |
-| `PGLITE_DIR` | servidor | Carpeta de PGlite en desarrollo | `./.data` |
+| `PGLITE_DIR` | servidor | Carpeta de PGlite en desarrollo (fuera de OneDrive: si se sincroniza mientras el servidor escribe, se daña) | `~/.trazagro/pglite` |
 | `TRUST_PROXY` | servidor | `1` si corre detrás de un proxy (Railway, Nginx), para que el límite por IP vea la IP real | — |
 | `ANTHROPIC_API_KEY` | servidor | Activa VetConecta (asistente veterinario con Claude) | Si falta, VetConecta responde "todavía no está activo" |
 | `NODE_ENV` | servidor | `production` exige `JWT_SECRET`, `DATABASE_URL` y un proveedor de SMS | — |

@@ -158,6 +158,12 @@ export async function migrate(db: Db) {
     expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
   )`);
+  // Farms their owner deleted (members.ts): a phone that still has one must not upload it again.
+  await db.query(`CREATE TABLE IF NOT EXISTS deleted_farms (
+    farm_id text PRIMARY KEY,
+    owner uuid NOT NULL,
+    deleted_at timestamptz NOT NULL DEFAULT now()
+  )`);
   await migrateAdmin(db);
 }
 

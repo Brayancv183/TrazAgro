@@ -45,8 +45,8 @@ export async function checkNewFarm(db: SQLiteDatabase): Promise<LimitResult> {
   if (plan.farms === null || farms < plan.farms) return { ok: true };
   const need = planForMoreFarms(farms);
   return {
-    ok: false, need, title: `Tu plan permite ${plan.farms === 1 ? "1 finca" : `${plan.farms} fincas`}`,
-    text: `Ya tienes ${farms}. Para manejar más fincas necesitas el plan ${PLANS[need].name}. Tus fincas y sus datos siguen intactos.`,
+    ok: false, need, title: "¡Uy, parece que estás creciendo!",
+    text: `Ya manejas ${farms === 1 ? "1 finca" : `${farms} fincas`} y eso nos emociona. Tu plan ${plan.name} llega hasta ahí; para sumar otra finca, pasa al siguiente nivel.`,
   };
 }
 
@@ -75,7 +75,7 @@ export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promis
     };
   }
   return {
-    ok: false, need: next, title: `Llegaste a ${plan.animals} animales`,
-    text: `Es el tope del plan ${plan.name}${state.trial && state.trial.until < today ? " (tu prueba gratis terminó)" : ""}. Todo lo que ya tienes sigue visible, editable y exportable; para registrar más animales pasa al plan ${next ? PLANS[next].name : "siguiente"}.`,
+    ok: false, need: next, title: "¡Tu hato está creciendo!",
+    text: `Ya tienes ${plan.animals} animales, el tope del plan ${plan.name}${state.trial && state.trial.until < today ? " (tu prueba gratis terminó)" : ""}. ¡Qué buena noticia! Para seguir registrando, es hora de pasar al siguiente nivel.`,
   };
 }

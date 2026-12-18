@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentRef } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { addDays, colors, fonts, plural, todayDay, type AnimalSex } from "@trazagro/shared";
+import { addDays, colors, fonts, plural, todayDay, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
 import { createAnimal, DuplicateTagError, listLots } from "../../db/repo";
 import { useFarmId } from "../../lib/farm";
 import { checkNewAnimal } from "../../lib/plan";
@@ -41,7 +41,7 @@ function RapidoScreen() {
   const [scan, setScan] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ created: number; problems: string[] }>();
-  const [plan, setPlan] = useState<{ kind: "limit" | "gift"; title: string; text: string }>();
+  const [plan, setPlan] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId }>();
   const { data: lots } = useDbQuery((d) => listLots(d, farmId), [farmId]);
 
   const set = (key: number, patch: Partial<Row>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)));
@@ -67,7 +67,7 @@ function RapidoScreen() {
       const tag = r.tag.replace(/\D/g, "");
       if (r.tag.trim() && !/^\d{3,10}$/.test(tag)) { problems.push(`${r.tag}: el arete lleva solo números (3 a 10).`); continue; }
       const allowed = await checkNewAnimal(db, farmId);
-      if (!allowed.ok) { setPlan({ kind: "limit", title: allowed.title, text: allowed.text }); problems.push(`${r.tag || r.name}: no se guardó por el límite del plan.`); break; }
+      if (!allowed.ok) { setPlan({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need }); problems.push(`${r.tag || r.name}: no se guardó por el límite del plan.`); break; }
       if (allowed.notice) setPlan({ kind: "gift", ...allowed.notice });
       try {
         await createAnimal(db, {
@@ -112,7 +112,7 @@ function RapidoScreen() {
           <View style={s.scan}>
             <Icon name="scan" color={colors.selva} size={22} />
             <TextInput maxFontSizeMultiplier={1.2} ref={reader} value={scan} onChangeText={setScan} onSubmitEditing={addScanned} blurOnSubmit={false} returnKeyType="next"
-              placeholder="Lector: lee los aretes seguidos" placeholderTextColor="#9AA39D" accessibilityLabel="Leer aretes seguidos con el lector"
+              placeholder="Lector: lee los aretes seguidos" placeholderTextColor={colors.hint} accessibilityLabel="Leer aretes seguidos con el lector"
               style={[s.scanInput, { fontFamily: fonts.semibold }, { outlineStyle: "none" } as never]} />
             <Tap accessibilityRole="button" accessibilityLabel="Agregar arete leído" onPress={addScanned} style={s.scanBtn}><Icon name="plus" color={colors.onDark} size={18} width={2.6} /></Tap>
           </View>
@@ -123,9 +123,9 @@ function RapidoScreen() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Txt w="extrabold" size={14} color={colors.textMuted} style={{ width: 22 }}>{i + 1}</Txt>
                 <TextInput maxFontSizeMultiplier={1.2} value={r.tag} onChangeText={(t) => set(r.key, { tag: t.replace(/[^\d]/g, "") })} keyboardType="number-pad"
-                  placeholder="Arete" placeholderTextColor="#9AA39D" accessibilityLabel={`Arete del animal ${i + 1}`} style={[s.input, { flex: 1, fontFamily: fonts.extrabold }, { outlineStyle: "none" } as never]} />
+                  placeholder="Arete" placeholderTextColor={colors.hint} accessibilityLabel={`Arete del animal ${i + 1}`} style={[s.input, { flex: 1, fontFamily: fonts.extrabold }, { outlineStyle: "none" } as never]} />
                 <TextInput maxFontSizeMultiplier={1.2} value={r.name} onChangeText={(t) => set(r.key, { name: t })} autoCapitalize="words"
-                  placeholder="Nombre" placeholderTextColor="#9AA39D" accessibilityLabel={`Nombre del animal ${i + 1}`} style={[s.input, { flex: 1.2, fontFamily: fonts.semibold }, { outlineStyle: "none" } as never]} />
+                  placeholder="Nombre" placeholderTextColor={colors.hint} accessibilityLabel={`Nombre del animal ${i + 1}`} style={[s.input, { flex: 1.2, fontFamily: fonts.semibold }, { outlineStyle: "none" } as never]} />
                 <Tap accessibilityRole="button" accessibilityLabel={`Quitar animal ${i + 1}`} onPress={() => setRows((x) => (x.length > 1 ? x.filter((y) => y.key !== r.key) : [blank()]))} hitSlop={8}>
                   <Icon name="x" color={colors.textMuted} size={18} width={2.4} />
                 </Tap>
@@ -150,7 +150,7 @@ function RapidoScreen() {
         <BarGhost label="Cancelar" onPress={() => (router.canGoBack() ? router.back() : router.replace("/animales"))} />
         <BarMain label={busy ? "Guardando…" : filled.length ? `Guardar ${plural(filled.length, "animal", "animales")}` : "Escribe al menos uno"} onPress={save} />
       </BottomBar>
-      {plan ? <PlanSheet open onClose={() => setPlan(undefined)} kind={plan.kind} title={plan.title} text={plan.text} /> : null}
+      {plan ? <PlanSheet open onClose={() => setPlan(undefined)} kind={plan.kind} title={plan.title} text={plan.text} need={plan.need} /> : null}
     </KeyboardAvoidingView>
   );
 }
@@ -159,9 +159,9 @@ const s = StyleSheet.create({
   scan: { flexDirection: "row", alignItems: "center", gap: 10, height: 54, paddingLeft: 16, paddingRight: 6, borderRadius: 27, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.lima },
   scanInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.text, height: 50 },
   scanBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  row: { gap: 8, padding: 10, borderRadius: 18, backgroundColor: colors.card },
+  row: { gap: 8, padding: 10, borderRadius: radius.md, backgroundColor: colors.card },
   input: { height: 44, minWidth: 0, borderRadius: 22, paddingHorizontal: 14, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
-  add: { height: 50, borderRadius: 25, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9C2B3", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  add: { height: 50, borderRadius: 25, borderWidth: 2, borderStyle: "dashed", borderColor: colors.stone, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });
 
 export default function Screen() {

@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
-import { animalLabel, colors, fonts, plural, shadow, type Animal } from "@trazagro/shared";
+import { animalLabel, colors, fonts, plural, shadow, type Animal, radius } from "@trazagro/shared";
 import { findByTag, getAnimal, listLots } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
@@ -23,7 +23,7 @@ const HINT: Record<Mode, string> = {
   manual: "Escribe el número visible en el arete.",
 };
 const NIGHT = "#101A12";
-const BRIGHT = "#66BB6A";
+const BRIGHT = colors.pasto;
 
 /**
  * Find an animal by ear tag or RFID (Escanear.dc). Bluetooth RFID readers type the code like a keyboard and
@@ -96,7 +96,7 @@ export default function EscanearScreen() {
   const reader = (dark: boolean) => (
     <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setNotFound(undefined); setQrMiss(undefined); setCode(t); }} onSubmitEditing={() => lookup()}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      placeholder="Arete o chip" placeholderTextColor={dark ? "rgba(221,231,222,0.55)" : "#9AA39D"} autoFocus returnKeyType="search" autoCapitalize="characters"
+      placeholder="Arete o chip" placeholderTextColor={dark ? "rgba(221,231,222,0.55)" : colors.hint} autoFocus returnKeyType="search" autoCapitalize="characters"
       blurOnSubmit={false} accessibilityLabel="Número del arete o del chip"
       style={[dark ? s.darkInput : s.lightInput, { fontFamily: fonts.extrabold }, noOutline]} />
   );
@@ -135,9 +135,9 @@ export default function EscanearScreen() {
               </View>
             ) : null}
           </Frame>
-          <Txt size={15} color="#DDE7DE" style={{ textAlign: "center", maxWidth: 290, lineHeight: 22 }}>{HINT[mode]}</Txt>
+          <Txt size={15} color={colors.onDarkMuted} style={{ textAlign: "center", maxWidth: 290, lineHeight: 22 }}>{HINT[mode]}</Txt>
           <View style={s.status}>
-            <View style={[s.dot, { backgroundColor: focused && mode !== "qr" ? BRIGHT : "#A0A8A2" }]} />
+            <View style={[s.dot, { backgroundColor: focused && mode !== "qr" ? BRIGHT : colors.hint }]} />
             <Txt w="bold" size={13} color={colors.onDarkMuted}>{focused && mode !== "qr" ? "Listo para leer · lector Bluetooth o teclado" : "Toca el campo para leer el arete"}</Txt>
           </View>
         </View>
@@ -234,7 +234,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       <Svg width={260} height={260} style={StyleSheet.absoluteFill}>
         <Defs>
           <RadialGradient id="glow" cx="50%" cy="45%" r="70%">
-            <Stop offset="0" stopColor="#2E7D32" stopOpacity={0.35} />
+            <Stop offset="0" stopColor={colors.hoja} stopOpacity={0.35} />
             <Stop offset="1" stopColor={NIGHT} stopOpacity={0} />
           </RadialGradient>
         </Defs>
@@ -251,7 +251,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 function RfidWaves() {
   return (
-    <Svg width={72} height={72} viewBox="0 0 24 24" fill="none" stroke="#A5D6A7" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+    <Svg width={72} height={72} viewBox="0 0 24 24" fill="none" stroke={colors.lima} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
       <Path d="M5 12.5a10 10 0 0 1 14 0" /><Path d="M8.5 16a5 5 0 0 1 7 0" /><Path d="M2 9a14 14 0 0 1 20 0" /><Circle cx={12} cy={19.5} r={1} />
     </Svg>
   );
@@ -314,7 +314,7 @@ function Corral({ batch, last, canEdit, reader, notFound, qrMiss, lotName, hasCo
           {n ? (
             <Rise index={1} style={s.listCard}>
               {batch.map((a, i) => (
-                <View key={a.id} style={[s.listRow, i < n - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+                <View key={a.id} style={[s.listRow, i < n - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                   <EarTag code={a.tagVisual} size={30} tone={tagTone(a.sex)} />
                   <Txt w="bold" size={15} style={{ flex: 1 }}>{animalLabel(a)}</Txt>
                   <Tap accessibilityRole="button" accessibilityLabel={`Quitar ${animalLabel(a)}`} hitSlop={8} onPress={() => onRemove(a.id)} style={s.remove}>
@@ -325,7 +325,7 @@ function Corral({ batch, last, canEdit, reader, notFound, qrMiss, lotName, hasCo
             </Rise>
           ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
-            <View style={[s.dot, { backgroundColor: "#A0A8A2" }]} />
+            <View style={[s.dot, { backgroundColor: colors.hint }]} />
             <Txt size={12} color={colors.textMuted}>Al registrar se guarda en el celular · se sube al tener señal</Txt>
           </View>
         </View>
@@ -349,26 +349,26 @@ const s = StyleSheet.create({
   glassBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
   count: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", gap: 22, paddingHorizontal: 24, paddingVertical: 20 },
-  frame: { width: 260, height: 260, borderRadius: 28, alignItems: "center", justifyContent: "center", gap: 12 },
+  frame: { width: 260, height: 260, borderRadius: radius.xl, alignItems: "center", justifyContent: "center", gap: 12 },
   corner: { position: "absolute", width: 48, height: 48, borderColor: BRIGHT },
   soon: { backgroundColor: colors.signal, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  darkInput: { height: 56, borderRadius: 14, borderWidth: 2, borderColor: BRIGHT, backgroundColor: "rgba(255,255,255,0.06)", color: colors.onDark, fontSize: 24, textAlign: "center", letterSpacing: 2.4 },
+  darkInput: { height: 56, borderRadius: radius.sm, borderWidth: 2, borderColor: BRIGHT, backgroundColor: "rgba(255,255,255,0.06)", color: colors.onDark, fontSize: 24, textAlign: "center", letterSpacing: 2.4 },
   findBtn: { height: 44, borderRadius: 22, backgroundColor: colors.lima, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   status: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,255,255,0.08)", paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  sheet: { marginHorizontal: 16, marginBottom: 12, backgroundColor: colors.crema, borderRadius: 20, padding: 16, gap: 14 },
+  sheet: { marginHorizontal: 16, marginBottom: 12, backgroundColor: colors.crema, borderRadius: radius.md, padding: 16, gap: 14 },
   short: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center" },
-  ghostBtn: { height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#D5D0C4", backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
-  greenBtn: { height: 48, borderRadius: 14, backgroundColor: colors.link, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
-  readerCard: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.card, borderRadius: 28, paddingLeft: 18, paddingRight: 8, minHeight: 64, borderWidth: 2, borderColor: colors.lima, ...shadow },
+  ghostBtn: { height: 48, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.stone, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  greenBtn: { height: 48, borderRadius: radius.sm, backgroundColor: colors.link, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
+  readerCard: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.card, borderRadius: radius.xl, paddingLeft: 18, paddingRight: 8, minHeight: 64, borderWidth: 2, borderColor: colors.lima, ...shadow },
   lightInput: { minHeight: 56, fontSize: 22, color: colors.text, letterSpacing: 1 },
   addBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  warnRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.warnSoft, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6 },
-  action: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 108, paddingHorizontal: 18, borderRadius: 28 },
+  warnRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.warnSoft, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 6 },
+  action: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 108, paddingHorizontal: 18, borderRadius: radius.xl },
   actionDark: { backgroundColor: colors.link, shadowColor: colors.link, shadowOpacity: 0.35, shadowRadius: 26, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
   actionLight: { backgroundColor: colors.card, ...shadow },
   actionIc: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
-  listCard: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 14, paddingVertical: 2, ...shadow },
+  listCard: { backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 2, ...shadow },
   listRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, minHeight: 52 },
   remove: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   nextWrap: { position: "absolute", left: 14, right: 14, gap: 8 },

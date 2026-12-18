@@ -5,8 +5,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   colors, EXPENSE_CATEGORIES, fonts, INCOME_CATEGORIES, money, monthName, plural, shadow, shiftMonth, shortDate, todayDay,
-  type Movement, type MovementKind,
-} from "@trazagro/shared";
+  type Movement, type MovementKind, radius } from "@trazagro/shared";
 import { periodRange, periodSummary, type CatGroup, type Period } from "../db/finca";
 import { createMovement, getFarm, listAnimals, listMilk, listMovements } from "../db/repo";
 import { movementPhotos, setMovementPhoto } from "../db/photos";
@@ -21,7 +20,7 @@ import { Button, Chip, Empty, HeaderButton, Kicker, Sheet, Txt, Wave } from "../
 import { Rise, Tap } from "../ui/motion";
 import { Segmented } from "../ui/finca/parts";
 
-const PALETTE = [colors.link, colors.tierra, "#1976D2", colors.rosa, colors.warn, "#B0A898"];
+const PALETTE = [colors.link, colors.tierra, colors.info, colors.rosa, colors.warn, colors.stone];
 const PERIOD_NAME: Record<Period, string> = { mes: "Mes", tri: "Trim.", ano: "Año" };
 
 /** Costos.dc + SheetMovimiento.dc: profit of the period, breakdown by category → movements, and the new-movement sheet. */
@@ -75,7 +74,7 @@ function CostosScreen() {
                 <Icon name="chevron" color={colors.onDark} size={16} />
               </Tap>
             </View>
-            <Txt w="extrabold" size={38} color={sum.profit < 0 ? "#FFCDD2" : colors.onDark} style={{ letterSpacing: -0.76, lineHeight: 42 }}>{money(sum.profit)}</Txt>
+            <Txt w="extrabold" size={38} color={sum.profit < 0 ? colors.rosaSoft : colors.onDark} style={{ letterSpacing: -0.76, lineHeight: 42 }}>{money(sum.profit)}</Txt>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Total label="Ingresos" value={sum.income} />
@@ -114,7 +113,7 @@ function CostosScreen() {
                   <Tap accessibilityRole="button" accessibilityLabel="Todo" onPress={() => setOpen(undefined)} style={[s.crumb, { backgroundColor: colors.tint }]}>
                     <Txt w="bold" size={13} color={colors.selva}>Todo</Txt>
                   </Tap>
-                  <Txt size={13} color="#A0A8A2">›</Txt>
+                  <Txt size={13} color={colors.hint}>›</Txt>
                   <View style={[s.crumb, { backgroundColor: colors.selva }]}><Txt w="bold" size={13} color={colors.onDark}>{cat.category}</Txt></View>
                 </View>
               ) : null}
@@ -232,7 +231,7 @@ function Breakdown({ rows, total, color }: { rows: { key: string; name: string; 
                 <Txt size={12} color={colors.textMuted}>{r.sub}</Txt>
               </View>
               <Txt w="extrabold" size={15}>{`${r.sign ?? ""}${money(r.amount)}`}</Txt>
-              {r.onPress ? <Icon name="chevron" color="#A0A8A2" size={18} /> : null}
+              {r.onPress ? <Icon name="chevron" color={colors.hint} size={18} /> : null}
             </>
           );
           const style = [s.row, i < rows.length - 1 && s.rowLine];
@@ -289,7 +288,7 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
       <View style={s.amount}>
         <Txt w="extrabold" size={26} color={colors.textMuted}>$</Txt>
         <TextInput maxFontSizeMultiplier={1.2} value={amount.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => { setError(undefined); setAmount(t.replace(/\D/g, "")); }}
-          keyboardType="number-pad" placeholder="Ej: 320000" placeholderTextColor="#9AA39D" accessibilityLabel="Valor"
+          keyboardType="number-pad" placeholder="Ej: 320000" placeholderTextColor={colors.hint} accessibilityLabel="Valor"
           style={[s.amountInput, { fontFamily: fonts.extrabold }]} />
       </View>
       <View accessibilityRole="radiogroup" accessibilityLabel="Categoría" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -305,7 +304,7 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
       </View>
       <View style={{ gap: 6 }}>
         <Txt w="bold" size={13} color={colors.textMuted}>Notas (opcional)</Txt>
-        <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Notas (opcional)" placeholderTextColor="#9AA39D"
+        <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Notas (opcional)" placeholderTextColor={colors.hint}
           multiline maxLength={300} textAlignVertical="top"
           placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos, almacén El Ganadero" : "Ej: Leche de la quincena, pagó Colanta"} style={[s.detail, { fontFamily: fonts.regular, minHeight: 64, paddingTop: 12 }]} />
       </View>
@@ -332,28 +331,28 @@ const s = StyleSheet.create({
   headerTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   kickerRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   monthBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: colors.glassLine, alignItems: "center", justifyContent: "center" },
-  total: { flex: 1, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 18, paddingVertical: 10, paddingHorizontal: 12 },
+  total: { flex: 1, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 12 },
   main: { paddingHorizontal: 16, gap: 12 },
   newBtn: { height: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  card: { backgroundColor: colors.card, borderRadius: 24, padding: 16, gap: 12, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   crumbs: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   crumb: { height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center" },
   stack: { flexDirection: "row", height: 14, borderRadius: 7, overflow: "hidden", gap: 2 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, paddingVertical: 6 },
-  rowLine: { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" },
+  rowLine: { borderBottomWidth: 1, borderBottomColor: colors.divider },
   dot: { width: 12, height: 12, borderRadius: 6 },
-  rent: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 22, backgroundColor: colors.selva },
+  rent: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: colors.selva },
   rentIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  mini: { flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 14, gap: 2, ...shadow },
+  mini: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 14, gap: 2, ...shadow },
   amount: { flexDirection: "row", alignItems: "center", gap: 6, height: 64, paddingHorizontal: 20, borderRadius: 32, backgroundColor: colors.crema },
   amountInput: { flex: 1, minWidth: 0, fontSize: 28, color: colors.text },
   cat: { height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.card, justifyContent: "center" },
-  detail: { paddingHorizontal: 18, paddingBottom: 12, borderRadius: 22, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
+  detail: { paddingHorizontal: 18, paddingBottom: 12, borderRadius: radius.lg, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
   thumb: { width: 36, height: 36, borderRadius: 8 },
   thumbForm: { width: 56, height: 56, borderRadius: 12 },
-  receiptBig: { width: "100%", height: 320, borderRadius: 18 },
-  photo: { minHeight: 60, borderRadius: 22, borderWidth: 2, borderStyle: "dashed", borderColor: "#C5D4B8", backgroundColor: "#F6FBF3", flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
+  receiptBig: { width: "100%", height: 320, borderRadius: radius.md },
+  photo: { minHeight: 60, borderRadius: radius.lg, borderWidth: 2, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.tint, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
   doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
 });
 

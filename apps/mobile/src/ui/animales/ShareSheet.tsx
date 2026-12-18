@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { colors } from "@trazagro/shared";
+import { colors, radius } from "@trazagro/shared";
 import { shareText } from "../../lib/share";
 import { Icon } from "../Icon";
 import { Button, Field, Sheet, Txt } from "../kit";
@@ -157,7 +157,7 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
                 const on = inc.has(k);
                 return (
                   <Tap key={k} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => toggle(k)}
-                    style={[s.part, i < PARTS.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EAE6DC" }]}>
+                    style={[s.part, i < PARTS.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <Txt w="semibold" size={14} style={{ flex: 1 }}>{label}</Txt>
                     <View style={[s.box, on && { backgroundColor: colors.selva, borderWidth: 0 }]}>{on ? <Icon name="check" color={colors.onDark} size={14} width={3} /> : null}</View>
                   </Tap>
@@ -217,13 +217,13 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
 
 const s = StyleSheet.create({
   btn: { height: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 10 },
-  soon: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.tint },
+  soon: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.tint },
   soonIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  move: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, borderWidth: 2, borderColor: colors.line },
-  parts: { backgroundColor: colors.crema, borderRadius: 20, paddingVertical: 2, paddingHorizontal: 14 },
+  move: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 2, borderColor: colors.line },
+  parts: { backgroundColor: colors.crema, borderRadius: radius.md, paddingVertical: 2, paddingHorizontal: 14 },
   part: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
-  ok: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.limaSoft },
-  err: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.dangerSoft },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
+  ok: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.sm, backgroundColor: colors.limaSoft },
+  err: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.sm, backgroundColor: colors.dangerSoft },
   linkBox: { gap: 4, padding: 12, borderRadius: 16, backgroundColor: colors.crema },
 });

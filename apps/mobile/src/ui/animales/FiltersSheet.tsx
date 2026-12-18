@@ -74,6 +74,6 @@ export function FiltersSheet({ open, onClose, on, setOn, lots, count, total }: {
 }
 
 const s = StyleSheet.create({
-  chip: { height: 42, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: "#D5D0C4", backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  chip: { height: 42, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: colors.stone, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
   cta: { height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
 });

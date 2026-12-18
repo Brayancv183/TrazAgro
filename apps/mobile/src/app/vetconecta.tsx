@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "r
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSQLiteContext } from "expo-sqlite";
-import { colors, fonts, todayDay } from "@trazagro/shared";
+import { colors, fonts, todayDay, radius } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 import { effectivePlan, getPlanState } from "../lib/plan";
 import { useDbQuery } from "../lib/useDb";
@@ -162,7 +162,7 @@ export default function VetConectaScreen() {
           </ScrollView>
         ) : null}
         <View style={s.composer}>
-          <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor="#9AA39D" multiline
+          <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor={colors.hint} multiline
             accessibilityLabel="Tu pregunta" onSubmitEditing={() => send()}
             style={[s.input, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
           <Tap accessibilityRole="button" accessibilityLabel="Enviar" disabled={!canSend} onPress={() => send()} style={s.send}>
@@ -180,8 +180,8 @@ const card = { shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14,
 const s = StyleSheet.create({
   beta: { backgroundColor: colors.tierraSoft, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
   vetIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  alarm: { gap: 2, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.dangerSoft },
-  intro: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 24, backgroundColor: colors.selva },
+  alarm: { gap: 2, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.sm, backgroundColor: colors.dangerSoft },
+  intro: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: colors.selva },
   mine: { maxWidth: "82%", paddingVertical: 12, paddingHorizontal: 14, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomLeftRadius: 20, borderBottomRightRadius: 6, backgroundColor: colors.selva },
   theirs: { maxWidth: "92%", padding: 14, gap: 8, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomRightRadius: 20, borderBottomLeftRadius: 6, backgroundColor: colors.card, ...card },
   dock: { paddingTop: 10, gap: 8, backgroundColor: colors.crema },

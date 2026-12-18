@@ -2,15 +2,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, shadow } from "@trazagro/shared";
+import { colors, shadow, radius } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
 import { Kicker, Txt, Wave } from "../kit";
 import { EASE, Tap } from "../motion";
 
 /** Olive used by the mockups for small uppercase section labels ("O ELIGE DE LA LISTA", "HOY"). */
-export const OLIVE = "#33691E";
+export const OLIVE = colors.hoja;
 /** Hairline between rows inside a white card. */
-export const HAIR = "#EEF2E8";
+export const HAIR = colors.divider;
 
 /** 12 px uppercase label with wide tracking. */
 export function SectionLabel({ children, color = OLIVE }: { children: ReactNode; color?: string }) {
@@ -83,7 +83,7 @@ export function Segmented<T extends string>({ options, value, onChange, dark, st
           <View key={o.id} style={{ flex: 1 }}>
             <Tap accessibilityRole="tab" accessibilityLabel={o.label} accessibilityState={{ selected: on }} aria-selected={on}
               onPress={() => onChange(o.id)} style={s.segCell}>
-              <Txt w="bold" size={13} color={dark ? (on ? colors.selva : "#DDE7DE") : on ? colors.onDark : colors.textMuted} numberOfLines={1}>{o.label}</Txt>
+              <Txt w="bold" size={13} color={dark ? (on ? colors.selva : colors.onDarkMuted) : on ? colors.onDark : colors.textMuted} numberOfLines={1}>{o.label}</Txt>
             </Tap>
           </View>
         );
@@ -92,7 +92,7 @@ export function Segmented<T extends string>({ options, value, onChange, dark, st
   );
 }
 
-/** "¡Guardado!" mark: lima disc, dotted orbit, three satellites and the check. */
+/** "Guardado" mark: lima disc, dotted orbit, three satellites and the check. */
 export function SavedMark({ size = 130 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 160 160">
@@ -165,7 +165,7 @@ const s = StyleSheet.create({
   headerAction: { height: 48, paddingHorizontal: 16, borderRadius: 16, backgroundColor: colors.lima, flexDirection: "row", alignItems: "center", gap: 6 },
   flowHeader: { backgroundColor: colors.selva, paddingHorizontal: 16, paddingBottom: 6 },
   flowTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  segDark: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 14, backgroundColor: "rgba(255,255,255,0.1)" },
+  segDark: { flexDirection: "row", gap: 4, padding: 4, borderRadius: radius.sm, backgroundColor: "rgba(255,255,255,0.1)" },
   segLight: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 999, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.outline },
   pillDark: { position: "absolute", top: 4, bottom: 4, left: 4, borderRadius: 10, backgroundColor: colors.card, shadowColor: colors.selva, shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pillLight: { position: "absolute", top: 4, bottom: 4, left: 4, borderRadius: 999, backgroundColor: colors.selva, shadowColor: colors.selva, shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },

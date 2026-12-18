@@ -19,11 +19,12 @@ VERSION = sys.argv[1] if len(sys.argv) > 1 else "7.0"
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 SELVA, PASTO, LINE, TINT, MUTED = "1B5E20", "2E7D32", "C9D3C2", "F1F6EE", "5F6B62"
 WIDTHS = [2700, 4660, 1300, 700]
-FECHA = "9 de diciembre de 2026"
+FECHA = "17 de diciembre de 2026"
 # Cambia este texto en cada ronda.
-INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. La tabla **POR PROBAR** ya no trae lo que aprobaste en tus notas "
-         "del 6.0 (ofertas, contenido por envase, foto del recibo, animación, teclado, PDF y Excel, GitHub): eso pasó a "
-         "«Probado y aprobado en la ronda 6.0». Los **precios** quedaron para el final de todo, en la sección 2.")
+INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. Lo que probaste el 17 dic quedó marcado como **Probado**; "
+         "lo que encontraste ese día ya está arreglado y sale como **POR PROBAR OTRA VEZ** o en «Cambios del 17 dic». "
+         "También trae la revisión general de seguridad (sección 7.1) y las decisiones nuevas: el plan Gratis no tiene "
+         "equipo y el material de feria deja «Hecho en el Huila». Los **precios** siguen para el final de todo, en la sección 2.")
 WHO = {"1": "Tú: probar", "2": "Tú", "3": "Tú + Claude", "4": "Después", "5": "Idea"}
 
 

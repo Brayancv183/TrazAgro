@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type PressableStateCallbackType } from "react-native";
 import { usePathname, useRouter, type Href } from "expo-router";
-import { canSeeMoney, colors, fonts } from "@trazagro/shared";
+import { canSeeMoney, colors, fonts, radius } from "@trazagro/shared";
 import { useFarm } from "../../lib/farm";
 import type { Session } from "../../lib/session";
 import { Icon, type IconName } from "../Icon";
@@ -135,7 +135,7 @@ export function Sidebar({ session }: { session: Session | null }) {
                     <Txt w={on ? "bold" : "medium"} size={15} color={on ? colors.selva : colors.onDark} numberOfLines={1} style={{ flex: 1 }}>{i.label}</Txt>
                     {i.badge ? (
                       <View style={[s.badge, on && { backgroundColor: colors.selva }]}>
-                        <Txt w="bold" size={10} color={on ? colors.lima : colors.selva}>{i.badge}</Txt>
+                        <Txt w="bold" size={10} color={on ? colors.lima : colors.onDarkMuted}>{i.badge}</Txt>
                       </View>
                     ) : null}
                   </Pressable>
@@ -170,13 +170,13 @@ const s = StyleSheet.create({
   brand: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 22, paddingBottom: 18 },
   farm: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 16, backgroundColor: "rgba(255,255,255,.08)", borderWidth: 1, borderColor: "rgba(255,255,255,.12)" },
   farmIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  farmList: { marginTop: 6, backgroundColor: colors.card, borderRadius: 14, overflow: "hidden", paddingVertical: 4 },
+  farmList: { marginTop: 6, backgroundColor: colors.card, borderRadius: radius.sm, overflow: "hidden", paddingVertical: 4 },
   farmRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
   groupTitle: { letterSpacing: 1.1, paddingHorizontal: 12, marginBottom: 4, fontFamily: fonts.bold },
   item: { flexDirection: "row", alignItems: "center", gap: 12, height: 40, paddingHorizontal: 12, borderRadius: 12 },
   itemHover: { backgroundColor: "rgba(255,255,255,.08)" },
   itemOn: { backgroundColor: colors.lima },
-  badge: { backgroundColor: colors.lima, borderRadius: 99, paddingHorizontal: 7, paddingVertical: 2 },
+  badge: { backgroundColor: "rgba(255,255,255,.12)", borderRadius: 99, paddingHorizontal: 7, paddingVertical: 2 },
   user: { flexDirection: "row", alignItems: "center", gap: 10, margin: 12, padding: 10, borderRadius: 16, borderTopWidth: 0 },
   avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
 });

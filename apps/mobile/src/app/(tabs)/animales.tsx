@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { animalLabel, colors, fonts, plural, shadow } from "@trazagro/shared";
+import { animalLabel, colors, fonts, plural, shadow, radius } from "@trazagro/shared";
 import { loadHerd, type HerdRow } from "../../db/animales";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
@@ -60,16 +60,23 @@ export default function AnimalesScreen() {
               Animales{rows.length ? <Txt w="extrabold" size={32} color={colors.lima}>{` ${rows.length}`}</Txt> : null}
             </Txt>
           </View>
-          {canEdit ? (
-            <Tap accessibilityRole="link" accessibilityLabel="Agregar varios animales" onPress={() => router.push("/animal/rapido")} style={s.import}>
-              <Txt w="semibold" size={13} color={colors.onDark}>Agregar varios</Txt>
-            </Tap>
-          ) : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {rows.length ? (
+              <Tap accessibilityRole="link" accessibilityLabel="Compartir varios animales en PDF o a otro usuario" onPress={() => router.push("/animal/compartir")} style={s.import}>
+                <Txt w="semibold" size={13} color={colors.onDark}>Compartir</Txt>
+              </Tap>
+            ) : null}
+            {canEdit ? (
+              <Tap accessibilityRole="link" accessibilityLabel="Agregar varios animales" onPress={() => router.push("/animal/rapido")} style={s.import}>
+                <Txt w="semibold" size={13} color={colors.onDark}>Agregar varios</Txt>
+              </Tap>
+            ) : null}
+          </View>
         </View>
         <View style={s.searchRow}>
           <View style={s.search}>
             <Icon name="search" color={colors.textMuted} size={20} />
-            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Nombre, arete o chip" placeholderTextColor="#8A938D"
+            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Nombre, arete o chip" placeholderTextColor={colors.hint}
               style={s.searchInput} accessibilityLabel="Buscar animal" />
           </View>
           <Tap accessibilityRole="button" accessibilityLabel={on.size ? `Más filtros, ${on.size} activos` : "Más filtros"} onPress={() => setFiltering(true)} style={s.filterBtn}>
@@ -103,7 +110,7 @@ export default function AnimalesScreen() {
         keyboardShouldPersistTaps="handled"
         {...scrollProps}
         ListHeaderComponent={header}
-        ListEmptyComponent={data ? <Empty title="No hay animales" text={q || quick !== "todos" || on.size ? "Prueba con otra búsqueda o filtro." : "Registra el primero con el botón Nuevo."} /> : undefined}
+        ListEmptyComponent={data ? <Empty title={q || quick !== "todos" || on.size ? "Ningún animal con ese filtro" : "Todavía no hay animales"} text={q || quick !== "todos" || on.size ? "Prueba con otro arete, nombre o filtro." : "Registra el primero con su arete y empieza su historia."} action={!q && quick === "todos" && !on.size && canEdit ? { label: "Registrar animal", onPress: () => router.push("/animal/nuevo") } : undefined} /> : undefined}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         renderItem={({ item, index }) => <Row r={item} index={index} onPress={() => setOpenId(item.a.id)} />}
       />
@@ -146,5 +153,5 @@ const s = StyleSheet.create({
   filterBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   badge: { position: "absolute", top: -2, right: -2, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, backgroundColor: colors.selva, borderWidth: 2, borderColor: colors.lima, alignItems: "center", justifyContent: "center" },
   chips: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingLeft: 12, paddingRight: 14, backgroundColor: colors.card, borderRadius: 22, ...shadow },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingLeft: 12, paddingRight: 14, backgroundColor: colors.card, borderRadius: radius.lg, ...shadow },
 });

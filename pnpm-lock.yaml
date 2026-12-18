@@ -233,6 +233,9 @@ importers:
       pg:
         specifier: 8.16.3
         version: 8.16.3
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -243,6 +246,9 @@ importers:
       '@types/pg':
         specifier: 8.15.5
         version: 8.15.5
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       tsx:
         specifier: ^4.19.0
         version: 4.23.15

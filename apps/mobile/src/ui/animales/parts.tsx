@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Animated, ScrollView, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, fonts, shadow } from "@trazagro/shared";
+import { colors, fonts, shadow, radius } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
 import { Kicker, Sheet, Txt, Wave } from "../kit";
 import { StepDots } from "../StepDots";
@@ -18,7 +18,7 @@ export function WizField({ label, inputRef, style, onFocus, onBlur, ...props }: 
   return (
     <View style={{ gap: 6, flex: (style as ViewStyle | undefined)?.flex }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
-      <TextInput maxFontSizeMultiplier={1.2} ref={inputRef} placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
+      <TextInput maxFontSizeMultiplier={1.2} ref={inputRef} placeholderTextColor={colors.hint} accessibilityLabel={label} {...props}
         onFocus={(e) => { setFocus(true); onFocus?.(e); }} onBlur={(e) => { setFocus(false); onBlur?.(e); }}
         style={[s.field, { fontFamily: fonts.semibold, outlineStyle: "none" } as object, focus && { borderColor: colors.selva, borderWidth: 2, paddingHorizontal: 19 }, props.editable === false && { opacity: 0.5 }]} />
     </View>
@@ -37,7 +37,7 @@ export function SelectField({ label, value, options, onChange, placeholder = "El
     <View style={[{ gap: 6 }, style]}>
       <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
       <Tap accessibilityRole="button" accessibilityLabel={`${label}: ${cur?.label ?? placeholder}`} onPress={() => setOpen(true)} style={[s.field, s.select]}>
-        <Txt w="semibold" size={16} color={cur ? colors.text : "#9AA39D"} style={{ flex: 1 }} numberOfLines={1}>{cur?.label ?? placeholder}</Txt>
+        <Txt w="semibold" size={16} color={cur ? colors.text : colors.hint} style={{ flex: 1 }} numberOfLines={1}>{cur?.label ?? placeholder}</Txt>
         <Icon name="down" color={colors.textMuted} size={18} width={2.4} />
       </Tap>
       <Sheet open={open} onClose={() => setOpen(false)} title={sheetTitle ?? label}>
@@ -56,7 +56,7 @@ export function RadioRow({ label, sub, on, onPress }: { label: string; sub?: str
   return (
     <Tap accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} aria-selected={on} onPress={onPress}
       style={[s.radioRow, { borderColor: on ? colors.selva : colors.line }]}>
-      <View style={[s.radio, { borderColor: on ? colors.selva : "#B0B8AA" }]}>{on ? <View style={s.radioDot} /> : null}</View>
+      <View style={[s.radio, { borderColor: on ? colors.selva : colors.control }]}>{on ? <View style={s.radioDot} /> : null}</View>
       <View style={{ flex: 1, gap: 2 }}>
         <Txt w="bold" size={15}>{label}</Txt>
         {sub ? <Txt size={12} color={colors.textMuted} style={{ lineHeight: 16 }}>{sub}</Txt> : null}
@@ -209,17 +209,17 @@ export const cardShadow = shadow;
 const s = StyleSheet.create({
   field: { height: 56, borderRadius: 28, paddingHorizontal: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.outline, fontSize: 16, color: colors.text },
   select: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 16 },
-  radioRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.card, borderWidth: 2, minHeight: 52 },
+  radioRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 2, minHeight: 52 },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: "center", justifyContent: "center", marginTop: 1 },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.selva },
   choice: { height: 56, borderRadius: 28, borderWidth: 2, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
-  reasonCard: { minHeight: 64, borderRadius: 20, borderWidth: 2, backgroundColor: colors.card, paddingVertical: 12, paddingHorizontal: 14, justifyContent: "center" },
-  originCard: { height: 104, borderRadius: 24, borderWidth: 2, backgroundColor: colors.card, padding: 14, justifyContent: "space-between", ...shadow },
+  reasonCard: { minHeight: 64, borderRadius: radius.md, borderWidth: 2, backgroundColor: colors.card, paddingVertical: 12, paddingHorizontal: 14, justifyContent: "center" },
+  originCard: { height: 104, borderRadius: radius.lg, borderWidth: 2, backgroundColor: colors.card, padding: 14, justifyContent: "space-between", ...shadow },
   originIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  check: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.card, borderWidth: 2 },
-  box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
-  dashed: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 2, borderStyle: "dashed", borderColor: "#C5D4B8" },
-  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20 },
+  check: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 2 },
+  box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
+  dashed: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 2, borderStyle: "dashed", borderColor: colors.ring },
+  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md },
   seg: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 999 },
   segPill: { position: "absolute", top: 4, bottom: 4, left: 4, borderRadius: 999, backgroundColor: colors.selva, shadowColor: colors.selva, shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   segTab: { height: 40, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { addDays, aftosaCycle, animalLabel, brucelosisCoverage, colors, plural, shadow, shortDate, todayDay, type AnimalEvent } from "@trazagro/shared";
+import { addDays, aftosaCycle, animalLabel, brucelosisCoverage, colors, plural, shadow, shortDate, todayDay, type AnimalEvent, radius } from "@trazagro/shared";
 import { waitingList } from "../db/campo";
 import { listAnimals, listFarmEvents, listProducts } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
@@ -136,7 +136,7 @@ export default function SaludScreen() {
                     <Txt size={13} color={colors.textMuted}>Faltan <Txt w="bold" size={13}>{w.daysLeft === 0 ? "menos de 1 día" : plural(w.daysLeft, "día", "días")}</Txt></Txt>
                     <Txt w="bold" size={13}>{`Libre el ${shortDate(addDays(w.until, 1), today)}`}</Txt>
                   </View>
-                  <Bar pct={w.pct} color={red ? colors.urgent : "#F9A825"} />
+                  <Bar pct={w.pct} color={red ? colors.urgent : colors.warn} />
                   {w.applied && (w.milkDays || w.meatDays) ? (
                     <Txt size={12} color={colors.textMuted}>
                       {`Aplicado el ${shortDate(w.applied, today)} + ${[w.milkDays && `${w.milkDays} días de leche`, w.meatDays && `${w.meatDays} días de carne`].filter(Boolean).join(" y ")}${w.product ? ` (${w.product})` : ""}`}
@@ -210,11 +210,11 @@ function groupHistory(events: AnimalEvent[]): HistoryGroup[] {
 }
 
 const s = StyleSheet.create({
-  how: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.greenSoft, alignItems: "flex-start" },
-  noDays: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
+  how: { flexDirection: "row", gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.greenSoft, alignItems: "flex-start" },
+  noDays: { flexDirection: "row", gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 18 },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
-  tile: { flex: 1, borderRadius: 22, padding: 16, gap: 4 },
-  waitCard: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
-  hist: { flexDirection: "row", gap: 12, padding: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
+  tile: { flex: 1, borderRadius: radius.lg, padding: 16, gap: 4 },
+  waitCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
+  hist: { flexDirection: "row", gap: 12, padding: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
 });

@@ -4,8 +4,7 @@ import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import {
   addDays, animalLabel, brucelosisCoverage, colors, daysBetween, GESTATION_DAYS, monthsBetween, plural, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay,
-  type Animal, type ReproState, type ReproStatus,
-} from "@trazagro/shared";
+  type Animal, type ReproState, type ReproStatus, radius } from "@trazagro/shared";
 import { listAllAnimals, listAnimals, listFarmEvents, listProducts, recordSimple } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -13,7 +12,7 @@ import { DateField, splitDay, toDay } from "../ui/DateField";
 import { Icon, type IconName } from "../ui/Icon";
 import { Banner, Button, Chip, EarTag, Empty, Field, GreenHeader, Sheet, Txt, tagTone } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
-import { Badge, Bar, HeaderAction, Segmented, SectionLabel } from "../ui/campo/parts";
+import { Badge, Bar, HeaderAction, Segmented, SectionLabel, Tag } from "../ui/campo/parts";
 import { OfferNudge } from "../ui/OfferNudge";
 
 const STATE_TONE: Record<ReproState, { bg: string; fg: string }> = {
@@ -22,7 +21,7 @@ const STATE_TONE: Record<ReproState, { bg: string; fg: string }> = {
   parida: { bg: colors.rosaSoft, fg: colors.rosa },
   vacia: { bg: colors.warnSoft, fg: colors.warn },
 };
-const PINK = "#C2185B";
+const PINK = colors.rosa;
 
 type Action = "servicio" | "diagnostico" | "secado";
 type View4 = "calendario" | "prenez" | "crias" | "servicios";
@@ -147,8 +146,8 @@ export default function ReproduccionScreen() {
               <Txt w="bold" size={12} color={colors.textMuted}>Vacías</Txt>
             </View>
             <View style={[s.stat, { backgroundColor: colors.rosaSoft }]}>
-              <Txt w="extrabold" size={24} color="#7A1530">{data?.birthsThisMonth ?? 0}</Txt>
-              <Txt w="bold" size={12} color="#7A1530">Partos este mes</Txt>
+              <Txt w="extrabold" size={24} color={colors.rosa}>{data?.birthsThisMonth ?? 0}</Txt>
+              <Txt w="bold" size={12} color={colors.rosa}>Partos este mes</Txt>
             </View>
           </Rise>
           <Txt size={13} color={colors.textMuted} style={{ marginTop: -4 }}>
@@ -199,8 +198,9 @@ export default function ReproduccionScreen() {
           </Rise>
 
           <View style={s.soon}>
-            <Icon name="gps" color={colors.tierraDeep} size={20} />
-            <Txt size={13} color={colors.tierraDeep} style={{ flex: 1, lineHeight: 18 }}>Detección de celo con el collar: llega en una fase siguiente. Por ahora anota el servicio cuando lo veas.</Txt>
+            <Icon name="gps" color={colors.textMuted} size={20} />
+            <Txt size={13} color={colors.textMuted} style={{ flex: 1, lineHeight: 18 }}>Detección de celo con el collar. Por ahora anota el servicio cuando lo veas.</Txt>
+            <Tag label="Pronto" bg={colors.card} fg={colors.textMuted} />
           </View>
         </View>
       </ScrollView>
@@ -291,11 +291,11 @@ function ReproForm({ action, after, onSave }: { action: Action; after?: string; 
 
 const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 14 },
-  stat: { flex: 1, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 20, padding: 12, ...shadow },
+  stat: { flex: 1, borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tierraSoft },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 18, backgroundColor: colors.crema },
-  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.crema },
+  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.sand },
+  pickRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: radius.md, backgroundColor: colors.crema },
+  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.crema },
   optionIc: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.rosaSoft, alignItems: "center", justifyContent: "center" },
 });

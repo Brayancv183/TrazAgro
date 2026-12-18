@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
   addDays, ageText, animalLabel, fichaHtml, canWrite, categoryOf, colors, inWithdrawal, num, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay, weightSummary, withdrawalFor,
-  type AnimalEvent, type Category, type EventType, type Product, canManageTeam } from "@trazagro/shared";
+  type AnimalEvent, type Category, type EventType, type Product, canManageTeam, radius } from "@trazagro/shared";
 import { pendingRecordIds, shortLot } from "../../db/animales";
 import { addPhoto, deletePhoto, listPhotos, type Photo } from "../../db/photos";
 import { getAnimal, listChildren, listEvents, listLots, listMilk, listProducts } from "../../db/repo";
@@ -33,8 +33,8 @@ const EVENT_LABEL: Record<EventType, string> = {
 };
 /** Timeline ring color per event, as in the mockup (blue weighing, amber photo estimate, red treatment, pink births…). */
 const RING: Record<EventType, string> = {
-  vacuna: colors.hoja, tratamiento: colors.urgent, desparasitacion: colors.tierra, pesaje: "#1976D2", parto: "#C2185B", servicio: "#C2185B",
-  diagnostico: "#C2185B", secado: "#1976D2", traslado: "#A0A8A2", baja: colors.danger, nota: "#A0A8A2", reporte_ica: colors.selva,
+  vacuna: colors.hoja, tratamiento: colors.urgent, desparasitacion: colors.tierra, pesaje: colors.info, parto: colors.rosa, servicio: colors.rosa,
+  diagnostico: colors.rosa, secado: colors.info, traslado: colors.hint, baja: colors.danger, nota: colors.hint, reporte_ica: colors.selva,
 };
 const METHOD = { bascula: "Báscula", foto: "Estimado por foto", manual: "Escrito a mano", cinta: "Estimado con cinta" } as const;
 const STATUS_LABEL = { activo: "activo", vendido: "vendido", muerto: "murió", sacrificado: "sacrificado", perdido: "perdido o robado", trasladado: "trasladado a otra finca" } as const;
@@ -271,7 +271,7 @@ export default function FichaScreen() {
               text={exitEvent ? `${shortDate(exitEvent.date, today)} · ${exitEvent.notes ?? ""}` : undefined} />
           ) : null}
           {a.status === "activo" && (active.meat || active.milk) ? (
-            <Banner icon="drop" tone="warn" title="En días de retiro"
+            <Banner icon="retiro" tone="warn" title="En días de retiro"
               text={[active.milk && `Leche: no vender hasta el ${shortDate(w.milkUntil!, today)}`, active.meat && `Carne: no sacrificar ni vender para carne hasta el ${shortDate(w.meatUntil!, today)}`].filter(Boolean).join("\n")} />
           ) : null}
 
@@ -337,10 +337,10 @@ export default function FichaScreen() {
           ) : null}
 
           <Rise index={2} style={s.family}>
-            <Txt w="semibold" size={12} color="#33691E" style={{ letterSpacing: 2.4, marginTop: 10, marginBottom: 2 }}>FAMILIA Y ORIGEN</Txt>
+            <Txt w="semibold" size={12} color={colors.hoja} style={{ letterSpacing: 2.4, marginTop: 10, marginBottom: 2 }}>FAMILIA Y ORIGEN</Txt>
             {family.map((r, i) => {
               const body = (
-                <View style={[s.famRow, i < family.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+                <View style={[s.famRow, i < family.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                   <Txt size={14} color={colors.textMuted}>{r.k}</Txt>
                   <Txt w="bold" size={14} color={r.href ? colors.link : colors.text} style={{ flexShrink: 1, textAlign: "right" }}>{r.v}</Txt>
                 </View>
@@ -398,7 +398,7 @@ export default function FichaScreen() {
               <Txt w="extrabold" size={20}>Trazabilidad</Txt>
               <View style={{ flexDirection: "row", gap: 10 }}>
                 <Legend color={colors.link} label="En la nube" />
-                <Legend color="#A0A8A2" label="Solo en el celular" />
+                <Legend color={colors.hint} label="Solo en el celular" />
               </View>
             </View>
             <SegTabs<Tab> tabs={tabs} value={tab} onChange={setTab} />
@@ -407,7 +407,7 @@ export default function FichaScreen() {
                 <Timeline>
                   {children.map((c) => (
                     <Tap key={c.id} accessibilityRole="link" accessibilityLabel={animalLabel(c)} onPress={() => router.push({ pathname: "/animal/[id]", params: { id: c.id } })}>
-                      <TimeRow ring="#C2185B" title={`${animalLabel(c)}${c.name && c.tagVisual ? ` · #${c.tagVisual}` : ""}`} detail={c.sex === "hembra" ? "Hembra" : "Macho"} date={shortDate(c.birthDate, today)} />
+                      <TimeRow ring={colors.rosa} title={`${animalLabel(c)}${c.name && c.tagVisual ? ` · #${c.tagVisual}` : ""}`} detail={c.sex === "hembra" ? "Hembra" : "Macho"} date={shortDate(c.birthDate, today)} />
                     </Tap>
                   ))}
                 </Timeline>
@@ -523,7 +523,7 @@ function TimeRow({ ring, title, detail, date, synced, photo }: { ring: string; t
         {photo ? <View accessibilityLabel="Tiene foto"><Icon name="camera" color={colors.link} size={16} /></View> : null}
         <Txt w="bold" size={12} color={colors.textMuted}>{date}</Txt>
         {synced !== undefined ? (
-          <View accessibilityLabel={synced ? "Guardado en la nube" : "Guardado solo en el celular"} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: synced ? colors.link : "#A0A8A2" }} />
+          <View accessibilityLabel={synced ? "Guardado en la nube" : "Guardado solo en el celular"} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: synced ? colors.link : colors.hint }} />
         ) : null}
       </View>
     </View>
@@ -548,7 +548,7 @@ function EventItem({ e, products, today, synced, photo }: { e: AnimalEvent; prod
     e.type === "vacuna" && product ? `Vacuna ${product.name}` :
     EVENT_LABEL[e.type];
   const detail = e.type === "vacuna" && product ? (e.dose ?? "") : detailOf(e, products);
-  return <TimeRow ring={e.type === "pesaje" && e.weightMethod === "foto" ? "#F9A825" : RING[e.type]} title={title} detail={detail || undefined} date={shortDate(e.date, today)} synced={synced} photo={photo} />;
+  return <TimeRow ring={e.type === "pesaje" && e.weightMethod === "foto" ? colors.warn : RING[e.type]} title={title} detail={detail || undefined} date={shortDate(e.date, today)} synced={synced} photo={photo} />;
 }
 
 const s = StyleSheet.create({
@@ -559,28 +559,28 @@ const s = StyleSheet.create({
   edit: { height: 46, paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.lima, flexDirection: "row", alignItems: "center", gap: 6 },
   status: { backgroundColor: colors.limaSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   facts: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  fact: { width: "31.8%", flexGrow: 1, backgroundColor: colors.card, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 10, gap: 2, ...shadow },
+  fact: { width: "31.8%", flexGrow: 1, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 10, gap: 2, ...shadow },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tag: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.limaSoft },
   tagAdd: { minHeight: 30, paddingHorizontal: 11, borderRadius: 999, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, justifyContent: "center" },
-  docs: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, padding: 12, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  docs: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, padding: 12, borderRadius: radius.md, backgroundColor: colors.card, ...shadow },
   docsIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  stageCard: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
+  stageCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
   stages: { flexDirection: "row", gap: 8 },
   stageBar: { height: 6, borderRadius: 3 },
   smallBtn: { flex: 1, minHeight: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
-  family: { backgroundColor: colors.card, borderRadius: 22, paddingVertical: 6, paddingHorizontal: 16, ...shadow },
+  family: { backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 6, paddingHorizontal: 16, ...shadow },
   famRow: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 11, minHeight: 44, alignItems: "center" },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   year: { height: 84, borderRadius: 16, alignItems: "center", justifyContent: "flex-end", gap: 1, paddingBottom: 8, overflow: "hidden" },
   yearOn: { backgroundColor: colors.selva },
-  yearOff: { borderWidth: 1.5, borderColor: "#C9C2B3", justifyContent: "flex-end" },
+  yearOff: { borderWidth: 1.5, borderColor: colors.stone, justifyContent: "flex-end" },
   gallery: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 4 },
-  tile: { height: 150, borderRadius: 20, backgroundColor: colors.sand },
+  tile: { height: 150, borderRadius: radius.md, backgroundColor: colors.sand },
   timeLine: { position: "absolute", left: 9, top: 14, bottom: 14, width: 0, borderLeftWidth: 2, borderStyle: "dashed", borderColor: colors.pasto },
   ring: { width: 20, height: 20, borderRadius: 10, borderWidth: 5, backgroundColor: colors.card, zIndex: 1 },
-  timeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: 18, ...shadow },
+  timeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   exit: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
-  big: { width: "100%", height: 320, borderRadius: 20, backgroundColor: colors.sand },
+  big: { width: "100%", height: 320, borderRadius: radius.md, backgroundColor: colors.sand },
   del: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: colors.dangerSoft, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

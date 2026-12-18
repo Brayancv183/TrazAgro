@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
-import { colors, fonts, normalizePhone, plural } from "@trazagro/shared";
+import { colors, fonts, normalizePhone, plural, radius } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { clearSession, loadSession, saveSession, type Session } from "../lib/session";
@@ -67,7 +67,7 @@ export default function CuentaScreen() {
     try {
       await fn();
     } catch (e) {
-      setMessage({ tone: "danger", text: e instanceof ApiError ? e.message : "Algo salió mal. Intenta de nuevo." });
+      setMessage({ tone: "danger", text: e instanceof ApiError ? e.message : "No pudimos conectar con el servidor. Revisa la señal e intenta de nuevo; lo que anotaste sigue guardado en el celular." });
     } finally {
       setBusy(false);
       await refresh();
@@ -365,7 +365,7 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
           ) : (
             <>
               <Tap accessibilityRole="button" accessibilityLabel="Cambiar celular" onPress={onBack} style={{ alignSelf: "flex-start", minHeight: 32, justifyContent: "center" }}>
-                <Txt w="bold" size={14} color={colors.link}>← Cambiar</Txt>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Icon name="back" color={colors.link} size={16} width={2.4} /><Txt w="bold" size={14} color={colors.link}>Cambiar</Txt></View>
               </Tap>
               <Txt w="extrabold" size={28} style={{ letterSpacing: -0.56 }}>Escribe el código</Txt>
               <Txt size={14} color={colors.textMuted}>{`Lo enviamos por SMS al ${formatPhone(normalizePhone(phone) ?? phone)}`}</Txt>
@@ -426,9 +426,9 @@ function Logo() {
   const { width } = useScale();
   const w = Math.min(260, width * 0.66);
   return (
-    <View style={{ alignItems: "center", paddingTop: 58, paddingBottom: 6, gap: 10 }} accessibilityRole="image" accessibilityLabel="TrazAgro, trazabilidad ganadera inteligente">
+    <View style={{ alignItems: "center", paddingTop: 58, paddingBottom: 6, gap: 10 }} accessibilityRole="image" accessibilityLabel="TrazAgro, trazabilidad ganadera">
       <Image source={require("../../assets/logo-trazagro.png")} style={{ width: w, height: w * (647 / 900) }} resizeMode="contain" />
-      <Txt w="semibold" size={11} color={colors.selva} style={{ letterSpacing: 2.6 }}>TRAZABILIDAD GANADERA INTELIGENTE</Txt>
+      <Txt w="semibold" size={11} color={colors.selva} style={{ letterSpacing: 2.6 }}>TRAZABILIDAD GANADERA</Txt>
     </View>
   );
 }
@@ -438,11 +438,11 @@ const s = StyleSheet.create({
   conflict: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.line },
   primary: { height: 56, borderRadius: 28, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   secondary: { minHeight: 54, borderRadius: 27, borderWidth: 1.5, borderColor: colors.outline, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
-  rule: { flex: 1, height: 1, backgroundColor: "#E0E6D8" },
-  digit: { flex: 1, height: 58, borderRadius: 18, backgroundColor: colors.tint, borderWidth: 2, borderColor: colors.tint, alignItems: "center", justifyContent: "center" },
-  dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
-  logout: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: "#F5C2C2", backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
-  confirm: { gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.dangerSoft },
-  eraseInput: { height: 48, borderRadius: 14, backgroundColor: colors.card, paddingHorizontal: 14, fontFamily: fonts.bold, fontSize: 16, color: colors.text },
+  rule: { flex: 1, height: 1, backgroundColor: colors.divider },
+  digit: { flex: 1, height: 58, borderRadius: radius.md, backgroundColor: colors.tint, borderWidth: 2, borderColor: colors.tint, alignItems: "center", justifyContent: "center" },
+  dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
+  logout: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: colors.dangerLine, backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  confirm: { gap: 10, padding: 14, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
+  eraseInput: { height: 48, borderRadius: radius.sm, backgroundColor: colors.card, paddingHorizontal: 14, fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   confirmBtn: { minHeight: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
 });

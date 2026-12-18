@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Animated, Modal, Pressable, StyleSheet, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
-import { animalLabel, colors, type Animal } from "@trazagro/shared";
+import { animalLabel, colors, type Animal, radius } from "@trazagro/shared";
 import { printHtml, qrSvg } from "../../lib/pdf";
 import { shareText } from "../../lib/share";
 import { Icon } from "../Icon";
@@ -72,9 +72,9 @@ export function QrModal({ open, onClose, animal, farmName, ica }: { open: boolea
 }
 
 const s = StyleSheet.create({
-  card: { position: "absolute", left: 20, right: 20, top: 92, alignSelf: "center", maxWidth: 420, backgroundColor: colors.card, borderRadius: 30, padding: 20, gap: 16,
-    shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 60, shadowOffset: { width: 0, height: 24 }, elevation: 24 },
+  card: { position: "absolute", left: 20, right: 20, top: 92, alignSelf: "center", maxWidth: 420, backgroundColor: colors.card, borderRadius: radius.xl, padding: 20, gap: 16,
+    shadowColor: colors.selvaDeep, shadowOpacity: 0.3, shadowRadius: 60, shadowOffset: { width: 0, height: 24 }, elevation: 24 },
   close: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
-  label: { borderWidth: 2, borderStyle: "dashed", borderColor: "#D5D0C4", borderRadius: 22, padding: 16, alignItems: "center", gap: 10 },
+  label: { borderWidth: 2, borderStyle: "dashed", borderColor: colors.stone, borderRadius: radius.lg, padding: 16, alignItems: "center", gap: 10 },
   btn: { height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },
 });

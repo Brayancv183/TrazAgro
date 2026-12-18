@@ -2,7 +2,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { randomUUID } from "expo-crypto";
 import type { Animal, AnimalEvent, Farm, Lot } from "@trazagro/shared";
-import { type Row, getPref, outbox, toFarm } from "./core";
+import { type Row, getPref, outbox, toAnimal, toFarm } from "./core";
 
 export interface FarmSummary extends Farm {
   animalCount: number;
@@ -87,6 +87,24 @@ export async function saveLot(db: SQLiteDatabase, input: { id?: string; farmId: 
     await outbox(db, lot.farmId, "lots", lot.id, input.id ? "update" : "insert", { ...lot, updatedAt: new Date().toISOString() });
   });
   return lot;
+}
+
+/**
+ * Deletes a lot on every phone of the farm (a tombstone with `deleted`, like milk). Its animals, sold or dead ones too,
+ * stay in the farm without a lot; their history is not touched.
+ */
+export async function deleteLot(db: SQLiteDatabase, lot: Lot): Promise<number> {
+  const now = new Date().toISOString();
+  const inLot = (await db.getAllAsync<Row>("SELECT * FROM animals WHERE lot_id = ?", lot.id)).map(toAnimal);
+  await db.withTransactionAsync(async () => {
+    for (const a of inLot) {
+      await db.runAsync("UPDATE animals SET lot_id = NULL, updated_at = ? WHERE id = ?", now, a.id);
+      await outbox(db, a.farmId, "animals", a.id, "update", { ...a, lotId: undefined, updatedAt: now });
+    }
+    await db.runAsync("DELETE FROM lots WHERE id = ?", lot.id);
+    await outbox(db, lot.farmId, "lots", lot.id, "update", { ...lot, deleted: true, updatedAt: now });
+  });
+  return inLot.filter((a) => a.status === "activo").length;
 }
 
 /** Moves animals to a lot: updates each animal and leaves a "traslado" event in its history. */

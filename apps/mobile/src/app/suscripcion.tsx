@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, YEAR_MONTHS } from "@trazagro/shared";
+import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, YEAR_MONTHS, radius } from "@trazagro/shared";
 import { effectivePlan, getPlanState } from "../lib/plan";
 import { useDbQuery } from "../lib/useDb";
 import { useFarm } from "../lib/farm";
@@ -62,7 +62,7 @@ export default function SuscripcionScreen() {
             <Txt w="extrabold" size={24} color={colors.onDark} style={{ letterSpacing: -0.5 }}>
               {onTrial ? "$0 " : current && current.month ? `${price(current.month)} ` : "$0 "}<Txt w="bold" size={14} color={colors.onDarkMuted}>{onTrial ? `hasta el ${shortDate(state!.trial!.until)}` : current && current.month ? per : "para siempre"}</Txt>
             </Txt>
-            <Txt size={13} color="#DDE7DE" style={{ lineHeight: 19 }}>
+            <Txt size={13} color={colors.onDarkMuted} style={{ lineHeight: 19 }}>
               {current ? `${current.animals === null ? "Animales ilimitados" : `Hasta ${current.animals} animales`} · ${current.farms === null ? "fincas ilimitadas" : `hasta ${current.farms} ${current.farms === 1 ? "finca" : "fincas"}`}${current.storeDiscount ? ` · ${current.storeDiscount} % en la Tienda` : ""}. Si pasas el tope, tus datos nunca se bloquean.` : ""}
             </Txt>
           </View>
@@ -124,10 +124,10 @@ export default function SuscripcionScreen() {
 const s = StyleSheet.create({
   seg: { flexDirection: "row", gap: 4, padding: 4, backgroundColor: colors.card, borderRadius: 999, borderWidth: 1, borderColor: colors.outline },
   segBtn: { height: 36, paddingHorizontal: 10, borderRadius: 999, alignItems: "center", justifyContent: "center" },
-  card: { borderRadius: 24, padding: 16, gap: 6, backgroundColor: colors.card, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
+  card: { borderRadius: radius.lg, padding: 16, gap: 6, backgroundColor: colors.card, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   current: { backgroundColor: colors.selva, shadowOpacity: 0.3, shadowRadius: 22, shadowOffset: { width: 0, height: 12 } },
   badge: { backgroundColor: colors.card, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   want: { marginTop: 4, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  shop: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: colors.tierraSoft, borderRadius: 20 },
+  shop: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: colors.tierraSoft, borderRadius: radius.md },
   shopIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.tierra, alignItems: "center", justifyContent: "center" },
 });

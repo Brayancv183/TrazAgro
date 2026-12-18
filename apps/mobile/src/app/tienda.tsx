@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { listOrders, receiveOrder, rememberOrder, type StoreOrder } from "../db/orders";
 import Svg, { Circle, Path } from "react-native-svg";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, inPacks, money, num, todayDay } from "@trazagro/shared";
+import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, inPacks, money, num, todayDay, radius } from "@trazagro/shared";
 import { listProducts } from "../db/repo";
 import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
@@ -137,7 +137,7 @@ export default function TiendaScreen() {
           }>
           <View style={s.search}>
             <Icon name="search" color={colors.textMuted} size={20} />
-            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Aretes, GPS, lector…" placeholderTextColor="#9AA39D" accessibilityLabel="Buscar producto"
+            <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Aretes, GPS, lector…" placeholderTextColor={colors.hint} accessibilityLabel="Buscar producto"
               style={[{ flex: 1, minWidth: 0, fontFamily: fonts.regular, fontSize: 15, color: colors.text, height: "100%" }, { outlineStyle: "none" } as never]} />
           </View>
         </CuentaHeader>
@@ -196,8 +196,8 @@ export default function TiendaScreen() {
             <View style={s.info}>
               <Icon name="card" color={colors.info} size={22} />
               <View style={{ flex: 1, gap: 1 }}>
-                <Txt w="extrabold" size={14} color="#0D3B66">Pago en línea: próximamente</Txt>
-                <Txt size={12} color="#0D3B66">Arma tu pedido y envíalo: un asesor te confirma precio, envío y forma de pago.</Txt>
+                <Txt w="extrabold" size={14} color={colors.info}>Pago en línea: próximamente</Txt>
+                <Txt size={12} color={colors.info}>Arma tu pedido y envíalo: un asesor te confirma precio, envío y forma de pago.</Txt>
               </View>
             </View>
           </Rise>
@@ -277,7 +277,7 @@ export default function TiendaScreen() {
           <ScrollView style={{ maxHeight: 620 }} contentContainerStyle={{ gap: 12 }}>
             <SectionKicker>{`ENTREGA EN ${farm?.name.toUpperCase() ?? "TU FINCA"}`}</SectionKicker>
             {count ? (
-              <SoftCard style={{ paddingVertical: 4, paddingHorizontal: 14, borderWidth: 1, borderColor: "#EEF2E8", shadowOpacity: 0 }}>
+              <SoftCard style={{ paddingVertical: 4, paddingHorizontal: 14, borderWidth: 1, borderColor: colors.divider, shadowOpacity: 0 }}>
                 {CATALOG.filter((c) => cart[c.id]).map((c, i, arr) => (
                   <View key={c.id} style={[s.line, (i < arr.length - 1 || (withRestock && restock.length)) ? s.lineSep : null]}>
                     <View style={[s.lineIcon, { backgroundColor: TILE[c.id]!.bg }]}><Txt w="extrabold" size={11} color={TILE[c.id]!.fg}>{TILE[c.id]!.short}</Txt></View>
@@ -399,7 +399,7 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
         <Circle cx={80} cy={6} r={6} fill={colors.link} /><Circle cx={6} cy={80} r={6} fill={colors.lima} /><Circle cx={132} cy={132} r={6} fill={colors.link} />
         <Path d="M54 82l18 18 36-38" fill="none" stroke={colors.selva} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" />
       </Svg>
-      <Txt w="extrabold" size={26}>¡Pedido listo!</Txt>
+      <Txt w="extrabold" size={26}>Pedido enviado</Txt>
       <View style={{ alignSelf: "stretch", paddingHorizontal: 4 }}>
         <View style={s.dash} />
         {steps.map(([t, d, st]) => (
@@ -408,7 +408,7 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
               {st === "done" ? <Icon name="check" color="#FFFFFF" size={14} width={3} /> : null}
             </View>
             <View style={{ flex: 1 }}>
-              <Txt w={st === "now" ? "extrabold" : "semibold"} size={15} color={st === "next" ? "#8A918C" : colors.text}>{t}</Txt>
+              <Txt w={st === "now" ? "extrabold" : "semibold"} size={15} color={st === "next" ? colors.hint : colors.text}>{t}</Txt>
               <Txt size={12} color={colors.textMuted}>{d}</Txt>
             </View>
           </View>
@@ -428,30 +428,30 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
 
 const shadowSoft = { shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 } as const;
 const s = StyleSheet.create({
-  offer: { width: 220, padding: 14, gap: 6, borderRadius: 22, backgroundColor: colors.selva },
+  offer: { width: 220, padding: 14, gap: 6, borderRadius: radius.lg, backgroundColor: colors.selva },
   offerPct: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.lima },
-  planBox: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.greenSoft },
-  quote: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.card },
+  planBox: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.greenSoft },
+  quote: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.card },
   cartBtn: { height: 46, paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.lima, flexDirection: "row", alignItems: "center", gap: 8 },
   cartCount: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
   search: { flexDirection: "row", alignItems: "center", gap: 10, height: 50, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 25, marginTop: 2 },
-  info: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.infoSoft },
+  info: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.infoSoft },
   smallBtn: { height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  hero: { overflow: "hidden", gap: 10, padding: 18, borderRadius: 26, backgroundColor: colors.selva },
+  hero: { overflow: "hidden", gap: 10, padding: 18, borderRadius: radius.lg, backgroundColor: colors.selva },
   heroBadge: { alignSelf: "flex-start", backgroundColor: colors.lima, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
-  product: { backgroundColor: colors.card, borderRadius: 22, padding: 10, gap: 8, ...shadowSoft },
+  product: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 10, gap: 8, ...shadowSoft },
   tile: { height: 112, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   tileBadge: { position: "absolute", left: 8, top: 8, backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   qty: { position: "absolute", right: 8, bottom: 8, backgroundColor: colors.selva, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   add: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   line: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
-  lineSep: { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" },
+  lineSep: { borderBottomWidth: 1, borderBottomColor: colors.divider },
   lineIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 2, backgroundColor: colors.tint, borderRadius: 22, padding: 2 },
+  stepper: { flexDirection: "row", alignItems: "center", gap: 2, backgroundColor: colors.tint, borderRadius: radius.lg, padding: 2 },
   stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
-  pay: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.outline },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  pay: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.outline },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.selva },
   totalBox: { gap: 10, paddingTop: 4 },
   orderBtn: { height: 56, borderRadius: 28, backgroundColor: colors.selva, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },

@@ -3,8 +3,7 @@ import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { animalLabel,
-  addDays, colors, fonts, milkByDay, money, num, reproStatus, shadow, shortDate, todayDay, type MilkRecord,
-} from "@trazagro/shared";
+  addDays, colors, fonts, milkByDay, money, num, reproStatus, shadow, shortDate, todayDay, type MilkRecord, radius } from "@trazagro/shared";
 import { createMovement, deleteMilk, getPref, listAnimals, listFarmEvents, listMilk, listMovements, recordMilk, setPref, updateMilk } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -224,7 +223,7 @@ export default function LecheScreen() {
             {cows.length ? (
               <View style={[s.card, { paddingVertical: 4, gap: 0 }]}>
                 {cows.map(({ c, avg }, i) => (
-                  <View key={c.id} style={[s.row, i < cows.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+                  <View key={c.id} style={[s.row, i < cows.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <EarTag code={c.tagVisual} size={30} tone={tagTone(c.sex)} />
                     <View style={{ flex: 1, gap: 6 }}>
                       <Txt w="bold" size={15}>{animalLabel(c)}</Txt>
@@ -245,7 +244,7 @@ export default function LecheScreen() {
                 {shown.map((m, i) => (
                   <Tap key={m.id} accessibilityRole={canEdit ? "button" : "text"} disabled={!canEdit}
                     accessibilityLabel={`${shortDate(m.date, today)}, ${SESSION[m.session]}, ${nameOf(m.animalId)}, ${num(m.liters)} litros${canEdit ? ". Toca para corregir" : ""}`}
-                    onPress={() => openFix(m)} style={[s.row, i < shown.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+                    onPress={() => openFix(m)} style={[s.row, i < shown.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Txt w="bold" size={15} numberOfLines={1}>{nameOf(m.animalId)}</Txt>
                       <Txt size={12} color={colors.textMuted}>{`${shortDate(m.date, today)} · ${SESSION[m.session]}${m.updatedAt ? " · corregido" : ""}`}</Txt>
@@ -328,7 +327,7 @@ export default function LecheScreen() {
                 <Txt w="bold" size={15} style={{ flex: 1 }}>{animalLabel(c)}</Txt>
                 <View style={s.lBox}>
                   <TextInput maxFontSizeMultiplier={1.2} value={perCow[c.id] ?? ""} onChangeText={(t) => setPerCow({ ...perCow, [c.id]: clean(t) })} keyboardType="decimal-pad"
-                    placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Litros de ${animalLabel(c)}`} style={[s.input, { fontFamily: fonts.extrabold }, noOutline]} />
+                    placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Litros de ${animalLabel(c)}`} style={[s.input, { fontFamily: fonts.extrabold }, noOutline]} />
                   <Txt w="bold" size={14} color={colors.textMuted}>L</Txt>
                 </View>
               </View>
@@ -343,16 +342,16 @@ export default function LecheScreen() {
 }
 
 const s = StyleSheet.create({
-  sell: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  sell: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.card, ...shadow },
   sellIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 14 },
-  stat: { flex: 1, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 10, ...shadow },
+  stat: { flex: 1, borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 10, ...shadow },
   chart: { flexDirection: "row", alignItems: "flex-end", height: 130, gap: 4 },
   barCol: { flex: 1, alignItems: "center", gap: 4 },
   bar: { width: "100%", borderTopLeftRadius: 6, borderTopRightRadius: 6, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
-  cow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.crema, borderRadius: 20, paddingVertical: 6, paddingLeft: 10, paddingRight: 6 },
+  cow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.crema, borderRadius: radius.md, paddingVertical: 6, paddingLeft: 10, paddingRight: 6 },
   lBox: { flexDirection: "row", alignItems: "center", gap: 4, width: 100, height: 48, borderRadius: 24, paddingHorizontal: 12, borderWidth: 2, borderColor: colors.selva, backgroundColor: colors.card },
   input: { flex: 1, minWidth: 0, fontSize: 18, color: colors.text, textAlign: "right", minHeight: 44 },
 });

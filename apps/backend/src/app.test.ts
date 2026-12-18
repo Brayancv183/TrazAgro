@@ -329,6 +329,55 @@ describe("ficha por enlace", () => {
     expect(denied.statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/f/no-existe" })).statusCode).toBe(404);
   });
+
+  it("a link that ran out of time shows the friendly expired page", async () => {
+    const owner = await login("3154440099");
+    await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    const { url } = (await app.inject({ method: "POST", url: "/share/animal", headers: { authorization: `Bearer ${owner}` }, payload: { farmId: "f1", animalId: "a1" } })).json();
+    await db.query("UPDATE share_links SET expires_at = now() - interval '1 day'");
+    const page = await app.inject({ method: "GET", url: new URL(url).pathname });
+    expect(page.statusCode).toBe(410);
+    expect(page.body).toContain("cumplió su tiempo");
+    expect(page.body).toContain("prefers-reduced-motion");
+    // A dead link invites to download the app (QR and button); a working ficha doesn't carry that card.
+    expect(page.body).toContain("Descargar TrazAgro");
+    expect(page.body).toContain("<svg");
+    await db.query("UPDATE share_links SET expires_at = now() + interval '1 day'");
+    expect((await app.inject({ method: "GET", url: new URL(url).pathname })).body).not.toContain("Descargar TrazAgro");
+  });
+});
+
+describe("eliminar finca y lote", () => {
+  it("only the owner deletes a farm; the team loses it and it can't be uploaded again", async () => {
+    const owner = await login("3154440099");
+    await team(owner);
+    await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: { authorization: `Bearer ${owner}` }, payload: { phone: "3001112233", role: "administrador" } });
+    const admin = await login("3001112233");
+    expect((await app.inject({ method: "DELETE", url: "/farms/f1", headers: { authorization: `Bearer ${admin}` } })).statusCode).toBe(403);
+
+    expect((await app.inject({ method: "DELETE", url: "/farms/f1", headers: { authorization: `Bearer ${owner}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: { authorization: `Bearer ${admin}` } })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/me/farms", headers: { authorization: `Bearer ${owner}` } })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/me/farms/deleted", headers: { authorization: `Bearer ${owner}` } })).json()).toEqual(["f1"]);
+    const [left] = await db.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM records WHERE farm_id = 'f1'");
+    expect(left!.n).toBe(0);
+    // Another phone of the owner still had it: uploading it again is refused.
+    const again: PushResponse = (await push(owner, [farm("f1")])).json();
+    expect(again.rejected[0]!.reason).toContain("se eliminó");
+  });
+
+  it("a deleted lot reaches the other phones as a tombstone", async () => {
+    const owner = await login("3154440099");
+    const lot = (deleted?: boolean, updatedAt = "2026-10-30T10:00:00Z"): SyncChange =>
+      ({ table: "lots", id: "l1", payload: { id: "l1", farmId: "f1", name: "Lote 2", updatedAt, ...(deleted ? { deleted: true } : {}) } });
+    await push(owner, [farm("f1"), lot()]);
+    const res: PushResponse = (await push(owner, [lot(true, "2026-11-01T10:00:00Z")])).json();
+    expect(res.accepted).toEqual(["l1"]);
+    const changes = ((await pull(owner)).json() as PullResponse).changes.filter((c) => c.table === "lots");
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.payload.deleted).toBe(true);
+  });
 });
 
 describe("veterinarios cerca", () => {

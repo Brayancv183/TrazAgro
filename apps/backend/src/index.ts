@@ -1,3 +1,6 @@
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { buildApp } from "./app";
 import { DEFAULT_LIMITS } from "./rateLimit";
 import { consoleSms, hablameSms } from "./auth";
@@ -13,7 +16,11 @@ if (production && !process.env.DATABASE_URL) throw new Error("Falta DATABASE_URL
 const sms = process.env.HABLAME_API_KEY ? hablameSms(process.env.HABLAME_API_KEY) : consoleSms;
 if (production && !sms.delivers) throw new Error("Falta HABLAME_API_KEY: sin proveedor de SMS nadie podría entrar");
 
-const db = process.env.DATABASE_URL ? postgresDb(process.env.DATABASE_URL) : await embeddedDb(process.env.PGLITE_DIR ?? "./.data");
+// Development database: outside the project folder, because OneDrive/Dropbox syncing its files while the server
+// writes them corrupts it (happened on 17 dic). Only one server at a time may open it.
+const devDir = process.env.PGLITE_DIR ?? join(homedir(), ".trazagro", "pglite");
+if (!process.env.DATABASE_URL) mkdirSync(devDir, { recursive: true });
+const db = process.env.DATABASE_URL ? postgresDb(process.env.DATABASE_URL) : await embeddedDb(devDir);
 await migrate(db);
 
 // Development runs many logins from localhost (tests, several tabs): only production uses the strict limits.

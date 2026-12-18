@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { canWrite, colors, money } from "@trazagro/shared";
+import { canWrite, colors, money, plural, radius } from "@trazagro/shared";
 import { api, ApiError, type IncomingTransfer } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession } from "../lib/session";
@@ -63,6 +63,38 @@ export function IncomingTransfers({ onAccepted }: { onAccepted: () => void }) {
     }
   }
 
+  /** A whole lot sold at once arrives as several animals: one tap receives them all in the chosen farm. */
+  async function acceptAll() {
+    const s = await loadSession();
+    const farmId = farm && own.some((f) => f.id === farm.id) ? farm.id : own[0]?.id;
+    if (!s) return;
+    if (!farmId) return setMsg({ ok: false, text: "Registra tu finca para recibir los animales." });
+    setBusy("all");
+    setMsg(undefined);
+    const done: string[] = [];
+    let problem: string | undefined;
+    for (const t of list) {
+      try {
+        await api.acceptTransfer(s.token, t.id, farmId);
+        done.push(t.id);
+      } catch (e) {
+        problem = e instanceof ApiError && e.status === 0 ? "Sin señal. Intenta cuando tengas internet." : e instanceof Error ? e.message : "No se pudo.";
+        if (e instanceof ApiError && (e.status === 0 || e.status === 402)) break;
+      }
+    }
+    if (done.length) {
+      await runSync(db, s.token).catch(() => undefined);
+      await refresh();
+      onAccepted();
+    }
+    setList((l) => l.filter((x) => !done.includes(x.id)));
+    const where = farms.find((f) => f.id === farmId)?.name ?? "tu finca";
+    setMsg(problem
+      ? { ok: false, text: `${done.length ? `${plural(done.length, "animal llegó", "animales llegaron")} a ${where}. ` : ""}${problem}` }
+      : { ok: true, text: `${plural(done.length, "animal llegó", "animales llegaron")} a ${where}, cada uno con su historial.` });
+    setBusy(undefined);
+  }
+
   if (!list.length && !msg) return null;
   return (
     <View style={{ gap: 8 }}>
@@ -70,6 +102,13 @@ export function IncomingTransfers({ onAccepted }: { onAccepted: () => void }) {
         <View style={[s.msg, { backgroundColor: msg.ok ? colors.limaSoft : colors.dangerSoft }]}>
           <Icon name={msg.ok ? "check" : "alert"} color={msg.ok ? colors.selva : colors.danger} size={18} />
           <Txt w="semibold" size={13} style={{ flex: 1 }}>{msg.text}</Txt>
+        </View>
+      ) : null}
+      {list.length > 1 ? (
+        <View style={[s.card, { backgroundColor: colors.limaSoft }]}>
+          <Txt w="extrabold" size={15}>{`Te pasaron ${plural(list.length, "animal", "animales")}`}</Txt>
+          <Txt size={12} color={colors.textMuted}>{`Puedes recibirlos todos de una vez${own.length > 1 ? ` en ${farm && own.some((f) => f.id === farm.id) ? farm.name : own[0]?.name}` : ""}, o uno por uno abajo.`}</Txt>
+          <Button label={busy === "all" ? "Recibiendo…" : `Recibir los ${list.length}`} icon="check" disabled={!!busy} onPress={acceptAll} />
         </View>
       ) : null}
       {list.map((t) => {
@@ -103,7 +142,7 @@ export function IncomingTransfers({ onAccepted }: { onAccepted: () => void }) {
 }
 
 const s = StyleSheet.create({
-  card: { gap: 10, padding: 14, borderRadius: 22, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: colors.lima },
+  card: { gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: colors.lima },
   icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  msg: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 14 },
+  msg: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.sm },
 });

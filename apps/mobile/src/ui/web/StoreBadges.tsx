@@ -1,6 +1,6 @@
 import { Linking, StyleSheet, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
-import { colors } from "@trazagro/shared";
+import { colors, radius } from "@trazagro/shared";
 import { Txt } from "../kit";
 import { Tap } from "../motion";
 import { QR_PATH, QR_VIEWBOX } from "./qr";
@@ -54,6 +54,6 @@ export function DownloadQr({ size = 132 }: { size?: number }) {
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  badge: { flexDirection: "row", alignItems: "center", gap: 10, height: 52, paddingHorizontal: 16, borderRadius: 14, backgroundColor: "#000", borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
-  qr: { borderRadius: 18, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  badge: { flexDirection: "row", alignItems: "center", gap: 10, height: 52, paddingHorizontal: 16, borderRadius: radius.sm, backgroundColor: "#000", borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
+  qr: { borderRadius: radius.md, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
 });

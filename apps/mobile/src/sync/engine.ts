@@ -3,7 +3,9 @@ import { APPEND_ONLY, SYNC_TABLES, type SyncChange, type SyncTable } from "@traz
 import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
 import { syncPhotos } from "./photos";
-import { setPref } from "../db/core";
+import { getPref, setPref } from "../db/core";
+import { loadFarmBundle } from "../db/bundle";
+import { listMilk } from "../db/milk";
 
 /** Local columns per synced table. Payload keys are camelCase versions of these. */
 const COLUMNS: Record<SyncTable, string[]> = {
@@ -20,6 +22,12 @@ const camel = (col: string) => col.replace(/_([a-z])/g, (_, c: string) => c.toUp
 
 /** Writes a record received from the server. Append-only rows are kept as first received. */
 async function applyChange(db: SQLiteDatabase, c: SyncChange) {
+  // A deleted lot: its animals stay without a lot (their own update comes too, this covers the order).
+  if (c.table === "lots" && c.payload.deleted) {
+    await db.runAsync("UPDATE animals SET lot_id = NULL WHERE lot_id = ?", c.id);
+    await db.runAsync("DELETE FROM lots WHERE id = ?", c.id);
+    return;
+  }
   const cols = COLUMNS[c.table];
   const values = cols.map((col) => {
     const v = c.payload[camel(col)];
@@ -127,7 +135,7 @@ async function deviceId(db: SQLiteDatabase): Promise<string> {
   return id;
 }
 
-async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
+async function doSync(db: SQLiteDatabase, token: string, again = false): Promise<SyncResult> {
   const device = await deviceId(db);
   const result: SyncResult = { pushed: 0, pulled: 0, rejected: [], conflicts: 0 };
   let conflicts = await listConflicts(db);
@@ -179,12 +187,28 @@ async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
 
   // Farms the person no longer belongs to (removed from the team) leave this phone, unless they still
   // have unsent changes (a farm created here is only on the server after its push is accepted).
+  // A farm this phone OWNS can't be taken away by anyone (the server never removes an owner): if the server no
+  // longer has it, its database was reset or restored from an older copy, so everything goes up again instead.
   const member = new Set(mine.map((f) => f.farmId));
   const local = await db.getAllAsync<{ id: string }>("SELECT id FROM farms WHERE is_demo = 0");
+  // Farms the owner deleted from another phone leave this one too (with whatever was still waiting to go up).
+  // If that list can't be read, nothing is removed or uploaded again this time: the next sync decides.
+  let deleted: Set<string> | undefined = new Set();
+  if (local.some(({ id }) => !member.has(id))) deleted = await api.deletedFarms(token).then((l) => new Set(l), () => undefined);
+  let requeued = false;
   for (const { id } of local) {
-    if (member.has(id)) continue;
+    if (member.has(id) || !deleted) continue;
+    if (deleted.has(id)) { await forgetFarm(db, id); continue; }
     const pending = await db.getFirstAsync("SELECT 1 FROM sync_outbox WHERE payload LIKE ? LIMIT 1", `%${id}%`);
-    if (!pending) await removeFarmData(db, id);
+    if (pending) continue;
+    if ((await getPref(db, `role:${id}`)) === "dueno") requeued = (await requeueFarm(db, id)) || requeued;
+    else await removeFarmData(db, id);
+  }
+  if (requeued && !again) {
+    // Start over against the server's new numbering: upload the farm, then download everything from the beginning.
+    await setState(db, "cursor", "0");
+    await setState(db, "farms", "[]");
+    return doSync(db, token, true);
   }
 
   // 3. Pull: page through everything after the saved cursor. The server orders by change, so an edited
@@ -251,6 +275,39 @@ export async function discardRejected(db: SQLiteDatabase, ids: string[]) {
   });
 }
 
+
+/** Puts a whole farm back in the outbox (farm first, then lots, animals, products, events, money and milk). */
+async function requeueFarm(db: SQLiteDatabase, farmId: string): Promise<boolean> {
+  const b = await loadFarmBundle(db, farmId);
+  if (!b.farm) return false;
+  const milk = await listMilk(db, farmId);
+  const rows: [SyncTable, { id: string }][] = [
+    ["farms", b.farm], ...b.lots.map((x) => ["lots", x] as [SyncTable, { id: string }]), ...b.animals.map((x) => ["animals", x] as [SyncTable, { id: string }]),
+    ...b.products.map((x) => ["products", x] as [SyncTable, { id: string }]), ...b.events.map((x) => ["events", x] as [SyncTable, { id: string }]),
+    ...b.movements.map((x) => ["movements", x] as [SyncTable, { id: string }]), ...milk.map((x) => ["milk", x] as [SyncTable, { id: string }]),
+  ];
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    for (const [table, payload] of rows) {
+      await db.runAsync("INSERT INTO sync_outbox (table_name, record_id, op, payload, created_at) VALUES (?,?,?,?,?)", table, payload.id, "insert", JSON.stringify(payload), now);
+    }
+  });
+  return true;
+}
+
+/** Is this farm already in the cloud? (It is among the farms of the last sync.) */
+export async function farmInCloud(db: SQLiteDatabase, farmId: string): Promise<boolean> {
+  try { return (JSON.parse((await getState(db, "farms")) ?? "[]") as string[]).includes(farmId); } catch { return false; }
+}
+
+/** A deleted farm leaves this phone completely: its records, its changes still waiting to go up and its prefs. */
+export async function forgetFarm(db: SQLiteDatabase, farmId: string) {
+  await db.runAsync("DELETE FROM sync_outbox WHERE payload LIKE ?", `%${farmId}%`);
+  await removeFarmData(db, farmId);
+  if ((await getPref(db, "current_farm")) === farmId) await db.runAsync("DELETE FROM prefs WHERE key = 'current_farm'");
+  const known: string[] = JSON.parse((await getState(db, "farms")) ?? "[]");
+  await setState(db, "farms", JSON.stringify(known.filter((x) => x !== farmId)));
+}
 
 /** Deletes one farm and everything recorded on it from this phone (not from the server). */
 async function removeFarmData(db: SQLiteDatabase, farmId: string) {

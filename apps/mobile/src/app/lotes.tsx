@@ -2,16 +2,17 @@ import { useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { animalLabel, colors, lotRotation, plural, shadow, todayDay, type Animal, type Lot } from "@trazagro/shared";
-import { listAnimals, listFarmEvents, listLots, moveAnimals, saveLot } from "../db/repo";
+import { animalLabel, colors, lotRotation, plural, shadow, todayDay, type Animal, type Lot, radius } from "@trazagro/shared";
+import { deleteLot, listAnimals, listFarmEvents, listLots, moveAnimals, saveLot } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
 import { Icon } from "../ui/Icon";
 import { Banner, Button, EarTag, Empty, GreenHeader, Sheet, Txt, tagTone } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
+import { ConfirmSheet } from "../ui/ConfirmSheet";
 import { FField, HeaderAction, StatBox, StateChip } from "../ui/finca/parts";
 
-const SWATCH = [colors.link, "#1976D2", colors.tierra, colors.rosa, colors.warn, "#00796B"];
+const SWATCH = [colors.link, colors.info, colors.tierra, colors.rosa, colors.warn, colors.pasto];
 
 /** "Lote 2 · Levante" → "L2"; "Potrero Alto" → "PA". */
 function lotCode(name: string) {
@@ -32,6 +33,7 @@ export default function LotesScreen() {
   const [viewing, setViewing] = useState<Lot>();
   const [picked, setPicked] = useState<string[]>([]);
   const [done, setDone] = useState<string>();
+  const [removing, setRemoving] = useState<Lot>();
   const { data, reload } = useDbQuery(async (d) => ({ lots: await listLots(d, farmId), animals: await listAnimals(d, farmId), events: await listFarmEvents(d, farmId) }), [farmId]);
   const lots = data?.lots ?? [];
   const animals = data?.animals ?? [];
@@ -41,6 +43,14 @@ export default function LotesScreen() {
   async function saveEditing(name: string, purpose: string, maxDays?: number, restDays?: number) {
     await saveLot(db, { id: editing?.id, farmId, name, purpose, maxDays, restDays });
     setEditing(undefined);
+    reload();
+  }
+
+  async function confirmRemove() {
+    if (!removing) return;
+    const left = await deleteLot(db, removing);
+    setDone(left ? `Se eliminó ${removing.name}. ${plural(left, "animal quedó", "animales quedaron")} sin lote: pásalos a otro con «Mover animales».` : `Se eliminó ${removing.name}.`);
+    setRemoving(undefined);
     reload();
   }
 
@@ -118,6 +128,11 @@ export default function LotesScreen() {
                         </Tap>
                       </View>
                     ) : null}
+                    {inLot.length ? (
+                      <Tap accessibilityRole="button" accessibilityLabel={`Compartir los animales de ${l.name}`} onPress={() => router.push({ pathname: "/animal/compartir", params: { lotId: l.id } })} style={s.edit}>
+                        <Icon name="share" color={colors.text} size={18} />
+                      </Tap>
+                    ) : null}
                     {can("lots") ? (
                       <Tap accessibilityRole="button" accessibilityLabel={`Editar ${l.name}`} onPress={() => setEditing(l)} style={s.edit}>
                         <Icon name="edit" color={colors.text} size={18} />
@@ -128,7 +143,7 @@ export default function LotesScreen() {
               </Rise>
             );
           })}
-          {data && !lots.length ? <Empty title="Sin lotes" text="Crea el primero para agrupar tus animales." /> : null}
+          {data && !lots.length ? <Empty title="Todavía no hay lotes" text="Agrupa tus animales por potrero o por etapa: ordeño, levante, ceba." /> : null}
           {can("lots") ? (
             <Rise index={lots.length + 1}>
               <Tap accessibilityRole="button" accessibilityLabel="Nuevo lote" onPress={() => setEditing({})} style={s.add}>
@@ -141,7 +156,8 @@ export default function LotesScreen() {
       </ScrollView>
 
       <Sheet open={!!editing} onClose={() => setEditing(undefined)} title={editing?.id ? "Editar lote" : "Nuevo lote"}>
-        {editing ? <LotForm lot={editing} onSave={saveEditing} /> : null}
+        {editing ? <LotForm lot={editing} onSave={saveEditing}
+          onDelete={editing.id ? () => { setDone(undefined); setRemoving(editing as Lot); setEditing(undefined); } : undefined} /> : null}
       </Sheet>
 
       <Sheet open={!!viewing} onClose={() => setViewing(undefined)} title={viewing?.name ?? ""}>
@@ -177,11 +193,19 @@ export default function LotesScreen() {
         </ScrollView>
         <Button label={picked.length ? `Pasar ${plural(picked.length, "animal", "animales")}` : "Elige animales"} disabled={!picked.length} onPress={confirmMove} />
       </Sheet>
+      {removing ? (() => {
+        const n = animals.filter((a) => a.lotId === removing.id).length;
+        return (
+          <ConfirmSheet open onClose={() => setRemoving(undefined)} onConfirm={confirmRemove} confirmLabel="Sí, eliminar el lote"
+            title={`¿Eliminar ${removing.name}?`}
+            text={`${n ? `${plural(n, "animal que está ahí queda", "animales que están ahí quedan")} sin lote; ` : "El lote está vacío. "}la historia de cada animal no se borra. Se elimina también en los celulares de tu equipo.`} />
+        );
+      })() : null}
     </KeyboardAvoidingView>
   );
 }
 
-function LotForm({ lot, onSave }: { lot: Partial<Lot>; onSave: (name: string, purpose: string, maxDays?: number, restDays?: number) => void }) {
+function LotForm({ lot, onSave, onDelete }: { lot: Partial<Lot>; onSave: (name: string, purpose: string, maxDays?: number, restDays?: number) => void; onDelete?: () => void }) {
   const [name, setName] = useState(lot.name ?? "");
   const [purpose, setPurpose] = useState(lot.purpose ?? "");
   const [maxDays, setMaxDays] = useState(lot.maxDays ? String(lot.maxDays) : "");
@@ -202,13 +226,14 @@ function LotForm({ lot, onSave }: { lot: Partial<Lot>; onSave: (name: string, pu
       </View>
       <Txt size={12} color={colors.textMuted}>Te avisamos en Alertas e Inicio cuando toque sacar el ganado y cuando el potrero ya haya descansado. Déjalos vacíos si no quieres aviso.</Txt>
       <Button label="Guardar" disabled={!name.trim()} onPress={() => onSave(name.trim(), purpose.trim(), days(maxDays), days(restDays))} />
+      {onDelete ? <Button kind="ghost" icon="trash" label="Eliminar este lote" onPress={onDelete} /> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
   main: { paddingTop: 16, paddingHorizontal: 16, gap: 12 },
-  card: { backgroundColor: colors.card, borderRadius: 24, padding: 16, gap: 12, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
   top: { flexDirection: "row", alignItems: "center", gap: 12 },
   swatch: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", gap: 8 },
@@ -218,9 +243,9 @@ const s = StyleSheet.create({
   track: { height: 8, borderRadius: 4, backgroundColor: colors.sand, overflow: "hidden" },
   fill: { height: 8, borderRadius: 4 },
   rotSet: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, alignSelf: "flex-start" },
-  add: { height: 56, borderRadius: 28, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9C2B3", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.line },
+  add: { height: 56, borderRadius: 28, borderWidth: 2, borderStyle: "dashed", borderColor: colors.stone, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.line },
   rowOn: { borderColor: colors.selva },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.selva },
 });

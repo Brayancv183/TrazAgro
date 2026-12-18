@@ -3,30 +3,29 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "@trazagro/shared";
+import { colors, radius } from "@trazagro/shared";
 import { setPref } from "../db/repo";
 import { Icon, type IconName } from "../ui/Icon";
 import { HeaderButton, Kicker, Txt, Wave } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { SoftCard } from "../ui/cuenta/parts";
+import { TINT, type Tint } from "../ui/finca/parts";
 
-/** Option tints from Onboarding.dc (g, r, b, y, e). */
-const TINT = { g: [colors.limaSoft, colors.selva], r: [colors.rosaSoft, colors.rosa], b: [colors.infoSoft, colors.info], y: [colors.warnSoft, colors.warn], e: [colors.tierraSoft, colors.tierra] } as const;
-type Opt = [id: string, label: string, sub: string, icon: IconName, tint: keyof typeof TINT];
+type Opt = [id: string, label: string, sub: string, icon: IconName, tint: Tint];
 type Question = { key: string; q: string; h: string; multi: boolean; all?: string; opts: Opt[] };
 
 /** The onboarding questionnaire (Onboarding.dc). Answers are kept on the phone (pref "onboarding"). */
 const QUESTIONS: Question[] = [
   { key: "rol", q: "¿Quién eres en la finca?", h: "Así sabemos para quién es la app.", multi: false, opts: [
-    ["dueno", "Dueño o ganadero", "Manejo mi propia finca", "barn", "g"], ["tecnico", "Técnico o veterinario", "Atiendo varias fincas", "vet", "b"], ["admin", "Administrador o mayordomo", "Trabajo en la finca de otro", "users", "e"]] },
+    ["dueno", "Dueño o ganadero", "Manejo mi propia finca", "barn", "g"], ["tecnico", "Técnico o veterinario", "Atiendo varias fincas", "vet", "g"], ["admin", "Administrador o mayordomo", "Trabajo en la finca de otro", "users", "g"]] },
   { key: "prod", q: "¿Qué produce tu finca?", h: "Marca todas las que apliquen.", multi: true, all: "todo", opts: [
-    ["todo", "Todo lo anterior", "Leche, carne, doble propósito y cría", "barn", "y"], ["leche", "Leche", "Ordeño diario", "drop", "b"], ["carne", "Carne / ceba", "Levante y engorde", "scale", "e"], ["doble", "Doble propósito", "Leche y carne", "cow", "g"], ["cria", "Cría", "Vendo terneros", "heart", "r"]] },
+    ["todo", "Todo lo anterior", "Leche, carne, doble propósito y cría", "barn", "g"], ["leche", "Leche", "Ordeño diario", "drop", "g"], ["carne", "Carne / ceba", "Levante y engorde", "scale", "g"], ["doble", "Doble propósito", "Leche y carne", "cow", "g"], ["cria", "Cría", "Vendo terneros", "heart", "r"]] },
   { key: "hato", q: "¿Cuántos animales tienes?", h: "Un número aproximado está bien.", multi: false, opts: [
     ["s", "Menos de 20", "", "cow", "g"], ["m", "Entre 20 y 100", "", "cow", "g"], ["l", "Entre 100 y 500", "", "cow", "g"], ["xl", "Más de 500", "Te contacta un asesor", "cow", "g"]] },
   { key: "ident", q: "¿Cómo identificas a tus animales?", h: "Puedes marcar varias.", multi: true, opts: [
-    ["visual", "Arete de número", "Arete plástico visual", "tag", "e"], ["rfid", "Arete con chip", "Electrónico, norma ICA", "scan", "g"], ["gps", "Orejera GPS", "Ubicación en el mapa", "map", "b"], ["nada", "Todavía no", "Te ayudamos a empezar", "store", "y"]] },
+    ["visual", "Arete de número", "Arete plástico visual", "tag", "g"], ["rfid", "Arete con chip", "Electrónico, norma ICA", "scan", "g"], ["gps", "Orejera GPS", "Ubicación en el mapa", "map", "b"], ["nada", "Todavía no", "Te ayudamos a empezar", "store", "e"]] },
   { key: "meta", q: "¿Qué quieres controlar primero?", h: "Puedes marcar varias.", multi: true, opts: [
-    ["vac", "Vacunas y salud", "", "syringe", "g"], ["leche", "Producción de leche", "", "drop", "b"], ["peso", "Peso y crecimiento", "", "scale", "e"], ["partos", "Partos y preñeces", "", "heart", "r"], ["mapa", "Dónde está el ganado", "", "map", "b"], ["plata", "Costos y ganancias", "", "money", "y"]] },
+    ["vac", "Vacunas y salud", "", "syringe", "g"], ["leche", "Producción de leche", "", "drop", "g"], ["peso", "Peso y crecimiento", "", "scale", "g"], ["partos", "Partos y preñeces", "", "heart", "r"], ["mapa", "Dónde está el ganado", "", "map", "b"], ["plata", "Costos y ganancias", "", "money", "e"]] },
 ];
 type Answers = Record<string, string | Record<string, boolean>>;
 
@@ -176,11 +175,11 @@ const s = StyleSheet.create({
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   skip: { height: 40, minWidth: 46, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   bar: { flex: 1, height: 6, borderRadius: 3 },
-  opt: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 10, paddingRight: 14, borderRadius: 24, backgroundColor: colors.card,
+  opt: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 10, paddingRight: 14, borderRadius: radius.lg, backgroundColor: colors.card,
     borderWidth: 2, borderColor: "transparent", shadowColor: colors.selva, shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   optOn: { borderColor: colors.selva, shadowOpacity: 0.14, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } },
   optIcon: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  mark: { width: 26, height: 26, flexShrink: 0, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#B0B8AA" },
+  mark: { width: 26, height: 26, flexShrink: 0, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.control },
   bottom: { position: "absolute", left: 14, right: 14, gap: 4 },
   cta: { height: 60, borderRadius: 30, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center",
     shadowColor: colors.selva, shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 14 }, elevation: 8 },

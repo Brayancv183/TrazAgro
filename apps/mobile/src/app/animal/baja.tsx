@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from "r
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { animalLabel, colors, exitCheck, money, shortDate, todayDay, withdrawalFor, type ExitPurpose } from "@trazagro/shared";
+import { animalLabel, colors, exitCheck, money, shortDate, todayDay, withdrawalFor, type ExitPurpose, radius } from "@trazagro/shared";
 import { countActive, shortLot } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
 import { getAnimal, listEvents, listLots, listProducts, recordExit, transferAnimal, type ExitReason } from "../../db/repo";
@@ -135,7 +135,7 @@ function BajaScreen() {
               done.movedTo ? `Sigue con todo su historial en ${done.movedTo}` : "Su historial queda guardado en su ficha",
               "Recuerda reportar la salida al ICA",
             ].map((t, i, arr) => (
-              <View key={t} style={[s.listRow, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EAE6DC" }]}>
+              <View key={t} style={[s.listRow, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                 <Icon name={i === arr.length - 1 ? "report" : "check"} color={i === arr.length - 1 ? colors.warn : colors.link} size={18} width={2.4} />
                 <Txt size={14} style={{ flex: 1 }}>{t}</Txt>
               </View>
@@ -202,7 +202,7 @@ function BajaScreen() {
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Btn flex={1} kind="sand" label="Cancelar" onPress={back} />
         <FlexTap flex={1.4} accessibilityRole="button" accessibilityLabel="Confirmar baja" disabled={blocked}
-          onPress={confirm} style={[s.btn, { backgroundColor: blocked ? "#B5AE9F" : colors.danger }]}>
+          onPress={confirm} style={[s.btn, { backgroundColor: blocked ? colors.control : colors.danger }]}>
           <Txt w="bold" size={15} color={blocked ? colors.text : colors.onDark}>{blocked ? `Bloqueado hasta ${until}` : "Confirmar baja"}</Txt>
         </FlexTap>
       </View>
@@ -237,7 +237,7 @@ function Head({ kicker, title }: { kicker: string; title: string }) {
 }
 
 function Btn({ label, onPress, kind = "primary", flex }: { label: string; onPress: () => void; kind?: "primary" | "soft" | "sand"; flex?: number }) {
-  const pal = { primary: [colors.selva, colors.onDark], soft: ["#E8EFE0", colors.selva], sand: [colors.sand, colors.text] }[kind];
+  const pal = { primary: [colors.selva, colors.onDark], soft: [colors.tint, colors.selva], sand: [colors.sand, colors.text] }[kind];
   return (
     <FlexTap flex={flex ?? 0} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[s.btn, { backgroundColor: pal[0] }]}>
       <Txt w="bold" size={15} color={pal[1]} style={{ textAlign: "center" }}>{label}</Txt>
@@ -247,15 +247,15 @@ function Btn({ label, onPress, kind = "primary", flex }: { label: string; onPres
 
 const s = StyleSheet.create({
   sheet: { maxHeight: "92%", backgroundColor: colors.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingTop: 10, paddingHorizontal: 16, gap: 14,
-    shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 40, shadowOffset: { width: 0, height: -10 }, elevation: 24 },
+    shadowColor: colors.selvaDeep, shadowOpacity: 0.2, shadowRadius: 40, shadowOffset: { width: 0, height: -10 }, elevation: 24 },
   grip: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.grip },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   cell: { width: "48.5%", flexGrow: 1 },
-  wd: { gap: 8, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.warnSoft },
+  wd: { gap: 8, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft },
   btn: { minHeight: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
-  income: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.selva },
+  income: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.md, backgroundColor: colors.selva },
   incomeIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  list: { backgroundColor: colors.crema, borderRadius: 20, paddingVertical: 4, paddingHorizontal: 14 },
+  list: { backgroundColor: colors.crema, borderRadius: radius.md, paddingVertical: 4, paddingHorizontal: 14 },
   listRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 11 },
 });
 

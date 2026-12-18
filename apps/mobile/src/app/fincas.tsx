@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
-import { canWrite, colors, num, plural, shadow } from "@trazagro/shared";
+import { canWrite, colors, num, plural, shadow, radius } from "@trazagro/shared";
 import { alertCounts } from "../db/finca";
 import { useFarm } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -64,16 +64,18 @@ export default function FincasScreen() {
                     {`Registro ICA: ${f.icaRegistration || "pendiente"}`}
                   </Txt>
                   {f.isDemo ? <StateChip label="Finca de prueba" bg={on ? colors.signal : colors.warnSoft} fg={on ? colors.signalText : colors.warn} /> : null}
-                  {editable ? (
-                    <Tap accessibilityRole="button" accessibilityLabel={`Editar ${f.name}`} hitSlop={6}
-                      onPress={() => router.push({ pathname: "/finca/nueva", params: { id: f.id } })}
-                      style={[s.edit, { backgroundColor: on ? "rgba(255,255,255,0.14)" : colors.greenSoft }]}>
-                      <Icon name="edit" color={on ? colors.onDark : colors.selva} size={16} />
-                      <Txt w="bold" size={13} color={on ? colors.onDark : colors.selva}>Editar</Txt>
-                    </Tap>
-                  ) : null}
+                  {/* Room for «Editar», which sits on top of the card: a button can't go inside another one (web). */}
+                  {editable ? <View style={s.editSpace} /> : null}
                 </View>
               </Tap>
+              {editable ? (
+                <Tap accessibilityRole="button" accessibilityLabel={`Editar ${f.name}`} hitSlop={6}
+                  onPress={() => router.push({ pathname: "/finca/nueva", params: { id: f.id } })}
+                  style={[s.edit, s.editOver, { backgroundColor: on ? "rgba(255,255,255,0.14)" : colors.greenSoft }]}>
+                  <Icon name="edit" color={on ? colors.onDark : colors.selva} size={16} />
+                  <Txt w="bold" size={13} color={on ? colors.onDark : colors.selva}>Editar</Txt>
+                </Tap>
+              ) : null}
             </Rise>
           );
         })}
@@ -91,13 +93,15 @@ export default function FincasScreen() {
 
 const s = StyleSheet.create({
   main: { paddingTop: 16, paddingHorizontal: 16, gap: 12 },
-  demo: { flexDirection: "row", gap: 10, alignItems: "center", backgroundColor: colors.warnSoft, padding: 12, borderRadius: 20 },
-  card: { borderRadius: 26, padding: 16, gap: 12 },
+  demo: { flexDirection: "row", gap: 10, alignItems: "center", backgroundColor: colors.warnSoft, padding: 12, borderRadius: radius.md },
+  card: { borderRadius: radius.lg, padding: 16, gap: 12 },
   cardOn: { backgroundColor: colors.selva },
   cardOff: { backgroundColor: colors.card, ...shadow },
   top: { flexDirection: "row", alignItems: "center", gap: 12 },
   icon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
   bottom: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 },
   edit: { flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 12, borderRadius: 18 },
-  add: { height: 56, borderRadius: 28, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9C2B3", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  editOver: { position: "absolute", right: 16, bottom: 16 },
+  editSpace: { width: 84, height: 36 },
+  add: { height: 56, borderRadius: 28, borderWidth: 2, borderStyle: "dashed", borderColor: colors.stone, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

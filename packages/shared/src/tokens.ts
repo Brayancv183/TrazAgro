@@ -40,6 +40,19 @@ export const colors = {
   tierraDeep: "#4E342E",
   greenSoft: "#E8F5E9",
   amberText: "#5C3F00",
+  // Neutrals that were hand-written across the screens (one token each instead of six near-identical greys)
+  /** Placeholders, faint icons and "not synced" dots. */
+  hint: "#9AA39D",
+  /** Empty borders of radios and checkboxes, disabled buttons. */
+  control: "#B0B8AA",
+  /** Sand borders: dashed "add" buttons, idle chips, ghost buttons. */
+  stone: "#CFC9BB",
+  /** Hairline between rows inside a card, empty bar tracks. */
+  divider: "#EEF2E8",
+  /** Border of a destructive outline button (log out, remove). */
+  dangerLine: "#F5C2C2",
+  /** Rivers and water on the farm map. */
+  agua: "#9CC3E6",
 } as const;
 
 export const fonts = {
@@ -50,7 +63,8 @@ export const fonts = {
   extrabold: "Outfit_800ExtraBold",
 } as const;
 
-export const radius = { sm: 14, md: 20, lg: 24, pill: 999 } as const;
+/** Corner radii actually used by the app: chips and small boxes, notes and rows, cards, sheets and windows. */
+export const radius = { sm: 14, md: 18, lg: 22, xl: 28, pill: 999 } as const;
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
 

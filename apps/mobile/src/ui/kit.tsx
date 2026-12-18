@@ -195,17 +195,28 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: 6 }}>
       <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
-      <TextInput placeholderTextColor="#9AA39D" maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityLabel={label} {...props}
+      <TextInput placeholderTextColor={colors.hint} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityLabel={label} {...props}
         style={[s.input, { fontFamily: fonts.semibold }, props.style]} />
     </View>
   );
 }
 
-export function Empty({ title, text }: { title: string; text: string }) {
+/** Empty list: an ear tag resting on the grass wave, what is missing, and (when there is one) the action that fills it. */
+export function Empty({ title, text, action }: { title: string; text: string; action?: { label: string; onPress: () => void } }) {
   return (
-    <View style={{ alignItems: "center", padding: 32, gap: 6 }}>
-      <Txt w="bold" size={17}>{title}</Txt>
+    <View style={{ alignItems: "center", paddingHorizontal: 32, paddingVertical: 24, gap: 6 }}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width={132} height={74} viewBox="0 0 132 74">
+        <Path d="M0 74V46C30 30 62 32 92 46s30 14 40 6v22z" fill={colors.limaSoft} />
+        <Path d="M0 74V58C34 44 70 48 100 58s24 8 32 4v12z" fill={colors.ring} />
+        <Path d="M66 4a8 8 0 0 1 8 8v4h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5H50a5 5 0 0 1-5-5V21a5 5 0 0 1 5-5h8v-4a8 8 0 0 1 8-8z" fill={colors.pasto} />
+        <Circle cx={66} cy={12} r={3} fill={colors.crema} />
+        <Path d="M56 32h20M56 39h12" stroke={colors.crema} strokeWidth={3} strokeLinecap="round" />
+      </Svg>
+      </View>
+      <Txt w="bold" size={17} style={{ textAlign: "center" }}>{title}</Txt>
       <Txt size={14} color={colors.textMuted} style={{ textAlign: "center" }}>{text}</Txt>
+      {action ? <Button label={action.label} icon="plus" onPress={action.onPress} style={{ marginTop: 10, alignSelf: "stretch" }} /> : null}
     </View>
   );
 }
@@ -295,18 +306,18 @@ export function useKeyboardHeight() {
 }
 
 const s = StyleSheet.create({
-  menuRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 22, padding: 12, minHeight: 64, ...shadow },
+  menuRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.lg, padding: 12, minHeight: 64, ...shadow },
   menuIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   badge: { backgroundColor: colors.warnSoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "92%", backgroundColor: colors.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingTop: 10, paddingHorizontal: 16, gap: 16, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 40, shadowOffset: { width: 0, height: -10 }, elevation: 24 },
-  sheetDesk: { position: "relative", width: 560, borderRadius: 28, paddingTop: 22, paddingHorizontal: 22, paddingBottom: 24 },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "92%", backgroundColor: colors.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingTop: 10, paddingHorizontal: 16, gap: 16, shadowColor: colors.selvaDeep, shadowOpacity: 0.2, shadowRadius: 40, shadowOffset: { width: 0, height: -10 }, elevation: 24 },
+  sheetDesk: { position: "relative", width: 560, borderRadius: radius.xl, paddingTop: 22, paddingHorizontal: 22, paddingBottom: 24 },
   sheetCenter: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 40 },
   grip: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.grip },
   sheetHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   sheetClose: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
   header: { backgroundColor: colors.selva, paddingHorizontal: 18, paddingBottom: 0, gap: 4 },
   headerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, ...shadow },
   chip: { height: 38, paddingHorizontal: 16, borderRadius: 19, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   btn: { minHeight: 56, borderRadius: 28, paddingHorizontal: 22, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   fab: { position: "absolute", right: 18, height: 56, borderRadius: 28, backgroundColor: colors.selva, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,

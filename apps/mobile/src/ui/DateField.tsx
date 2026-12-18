@@ -19,7 +19,7 @@ export function toDay(p: DayParts): string | undefined {
 export function DateField({ label, value, onChange }: { label: string; value: DayParts; onChange: (v: DayParts) => void }) {
   const part = (k: keyof DayParts, ph: string, w: number) => (
     <TextInput maxFontSizeMultiplier={1.2} value={value[k]} onChangeText={(t) => onChange({ ...value, [k]: t.replace(/\D/g, "").slice(0, k === "y" ? 4 : 2) })}
-      keyboardType="number-pad" placeholder={ph} placeholderTextColor="#9AA39D" accessibilityLabel={`${label}: ${ph}`}
+      keyboardType="number-pad" placeholder={ph} placeholderTextColor={colors.hint} accessibilityLabel={`${label}: ${ph}`}
       style={[s.part, { width: w, fontFamily: fonts.bold }]} />
   );
   return (

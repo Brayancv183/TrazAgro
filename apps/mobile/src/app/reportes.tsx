@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { colors, shadow, shortDate, todayDay } from "@trazagro/shared";
+import { colors, shadow, shortDate, todayDay, radius } from "@trazagro/shared";
 import { icaChecks } from "../db/finca";
 import { getPref, loadFarmBundle, setPref } from "../db/repo";
 import { saveFile, shareFile, type OutFile } from "../lib/files";
@@ -18,10 +18,10 @@ import { reportXlsx } from "../lib/excel";
 
 const TILES: { kind: ReportKind; icon: IconName; tint: Tint }[] = [
   { kind: "hato", icon: "tag", tint: "g" },
-  { kind: "sanidad", icon: "syringe", tint: "r" },
-  { kind: "metricas", icon: "chart", tint: "b" },
-  { kind: "finanzas", icon: "money", tint: "y" },
-  { kind: "leche", icon: "milk", tint: "b" },
+  { kind: "sanidad", icon: "syringe", tint: "g" },
+  { kind: "metricas", icon: "chart", tint: "g" },
+  { kind: "finanzas", icon: "money", tint: "e" },
+  { kind: "leche", icon: "milk", tint: "g" },
   { kind: "pesajes", icon: "scale", tint: "g" },
   { kind: "reproduccion", icon: "heart", tint: "r" },
   { kind: "insumos", icon: "box", tint: "e" },
@@ -199,20 +199,20 @@ export default function ReportesScreen() {
 
 const s = StyleSheet.create({
   main: { paddingTop: 16, paddingHorizontal: 16, gap: 14 },
-  ica: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, backgroundColor: colors.selva, borderRadius: 24 },
+  ica: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, backgroundColor: colors.selva, borderRadius: radius.lg },
   icaIcon: { width: 50, height: 50, borderRadius: 25, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
   icaBtn: { height: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.card, justifyContent: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   cell: { width: "48.5%" },
-  tile: { backgroundColor: colors.card, borderRadius: 20, padding: 14, gap: 8, minHeight: 140, ...shadow },
+  tile: { backgroundColor: colors.card, borderRadius: radius.md, padding: 14, gap: 8, minHeight: 140, ...shadow },
   tileIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  recent: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: 18, ...shadow },
+  recent: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   fileTag: { paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8 },
-  format: { flex: 1, minHeight: 68, borderRadius: 18, borderWidth: 2, borderColor: colors.grip, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 6 },
+  format: { flex: 1, minHeight: 68, borderRadius: radius.md, borderWidth: 2, borderColor: colors.grip, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 6 },
   formatOn: { backgroundColor: colors.greenSoft, borderColor: colors.link },
   period: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.grip },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   check: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   btn: { flex: 1, height: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

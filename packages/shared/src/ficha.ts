@@ -50,7 +50,8 @@ function detail(e: AnimalEvent, products: Product[]): string {
   return [p?.name, e.dose].filter(Boolean).join(" · ") || e.notes || "";
 }
 
-export function fichaHtml(f: FichaInput): string {
+/** The ficha's content (without the document shell), so one PDF can hold several animals. */
+function fichaBody(f: FichaInput): { name: string; body: string } {
   const { animal: a, events, products, today } = f;
   const parts = { id: true, salud: true, peso: true, repro: true, ...f.parts };
   const female = a.sex === "hembra";
@@ -102,10 +103,8 @@ export function fichaHtml(f: FichaInput): string {
       <div class="muted">${esc([a.tagVisual && `Arete ${a.tagVisual}`, a.rfid && `Chip ${a.rfid}`, cap(category), a.breed, f.farmName].filter(Boolean).join(" · "))}</div>
       ${a.tags?.length ? `<div class="chips">${a.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
     </div></div></section>`;
-  return docHtml({
-    title: "Ficha del animal", subtitle: [name, f.farmName, f.lotName].filter(Boolean).join(" · "),
-    logo: f.logo, qrApp: f.qrApp, qrDoc: f.qrSvg, qrDocLabel: "Código del animal",
-    code: docCode(a.id, a.updatedAt, today), issued: shortDate(today), seal: true,
+  return {
+    name,
     body: `<style>
       .ident { display: flex; gap: 14px; align-items: center; }
       .ident .photo { width: 130px; height: 98px; object-fit: cover; border-radius: 10px; border: 3px solid #AED581; }
@@ -114,5 +113,50 @@ export function fichaHtml(f: FichaInput): string {
       .chips span { display: inline-block; margin: 4px 4px 0 0; padding: 2px 8px; border-radius: 10px; background: #DCEDC8; color: #1B5E20; font-size: 10.5px; font-weight: 700; }
       .list .d { width: 92px; color: #5B635E; white-space: nowrap; }
     </style>${head}${sections.join("")}${f.note ? `<p class="muted" style="margin-top:12px">${esc(f.note)}</p>` : ""}`,
+  };
+}
+
+export function fichaHtml(f: FichaInput): string {
+  const { animal: a, today } = f;
+  const { name, body } = fichaBody(f);
+  return docHtml({
+    title: "Ficha del animal", subtitle: [name, f.farmName, f.lotName].filter(Boolean).join(" · "),
+    logo: f.logo, qrApp: f.qrApp, qrDoc: f.qrSvg, qrDocLabel: "Código del animal",
+    code: docCode(a.id, a.updatedAt, today), issued: shortDate(today), seal: true, body,
+  });
+}
+
+/**
+ * Several animals in one PDF (a lot for sale, the animals to show a buyer or the vet): first a summary table with one
+ * row per animal, then each animal's ficha on its own page.
+ */
+export function fichasHtml(list: FichaInput[], o: { today: string; farmName?: string; title?: string; logo?: string; qrApp?: string }): string {
+  const rows = list.map((f) => {
+    const a = f.animal;
+    const births = f.events.filter((e) => e.type === "parto").length;
+    const w = weightSummary(f.events);
+    const on = inWithdrawal(withdrawalFor(f.events, f.products), o.today);
+    return `<tr><td><b>${esc(a.tagVisual ?? "—")}</b></td><td>${esc(a.name ?? "")}</td><td>${a.sex === "hembra" ? "H" : "M"}</td>
+      <td>${esc(cap(categoryOf(a.sex, a.birthDate, births, o.today)))}</td><td>${esc(a.breed ?? "")}</td><td>${esc(ageText(a.birthDate, o.today))}</td>
+      <td>${w.lastKg ? `${esc(num(w.lastKg))} kg` : "—"}</td><td>${on.meat || on.milk ? "<b>En retiro</b>" : "Libre"}</td></tr>`;
+  }).join("");
+  const females = list.filter((f) => f.animal.sex === "hembra").length;
+  const kg = list.map((f) => weightSummary(f.events).lastKg ?? 0).reduce((n, x) => n + x, 0);
+  const summary = `<style>
+      .sum { width: 100%; border-collapse: collapse; font-size: 11px; }
+      .sum th { text-align: left; background: #DCEDC8; color: #1B5E20; padding: 5px 6px; }
+      .sum td { padding: 5px 6px; border-bottom: 1px solid #E6E1D6; }
+      .totals { display: flex; gap: 10px; margin: 0 0 12px; }
+      .totals div { flex: 1; background: #F1F7EC; border-radius: 10px; padding: 8px 10px; font-size: 11px; color: #5B635E; }
+      .totals b { display: block; font-size: 18px; color: #1B5E20; }
+      .animal { page-break-before: always; break-before: page; }
+    </style>
+    <section><div class="totals"><div><b>${list.length}</b>animales</div><div><b>${females}</b>hembras</div><div><b>${list.length - females}</b>machos</div>${kg ? `<div><b>${esc(num(kg))} kg</b>último peso sumado</div>` : ""}</div>
+    <table class="sum"><tr><th>Arete</th><th>Nombre</th><th>Sexo</th><th>Categoría</th><th>Raza</th><th>Edad</th><th>Peso</th><th>Retiro</th></tr>${rows}</table></section>`;
+  const fichas = list.map((f) => `<div class="animal">${fichaBody(f).body}</div>`).join("");
+  return docHtml({
+    title: o.title ?? `Fichas de ${list.length} animales`, subtitle: o.farmName, logo: o.logo, qrApp: o.qrApp,
+    code: docCode(...list.map((f) => `${f.animal.id}${f.animal.updatedAt}`), o.today), issued: shortDate(o.today), seal: true,
+    body: summary + fichas,
   });
 }

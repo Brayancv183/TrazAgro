@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Path } from "react-native-svg";
-import { animalLabel, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex } from "@trazagro/shared";
+import { animalLabel, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
 import { countActive, shortLot } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
 import { createAnimal, DuplicateTagError, listAnimals, listLots } from "../../db/repo";
@@ -50,7 +50,7 @@ function NuevoAnimalScreen() {
   const [f, setF] = useState<Form>(() => ({
     ...blank(), motherId, tag: tag && /^\d+$/.test(tag) ? tag : "", rfid: tag && !/^\d+$/.test(tag) ? tag : "",
   }));
-  const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string }>();
+  const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId }>();
   const set = (patch: Partial<Form>) => { setError(undefined); setF((o) => ({ ...o, ...patch })); };
 
   const { data } = useDbQuery(async (d) => ({ animals: await listAnimals(d, farmId), lots: await listLots(d, farmId) }), [farmId]);
@@ -81,7 +81,7 @@ function NuevoAnimalScreen() {
     if (step < 3) return setStep(step + 1);
     try {
       const allowed = await checkNewAnimal(db, farmId);
-      if (!allowed.ok) return setPlanMsg({ kind: "limit", title: allowed.title, text: allowed.text });
+      if (!allowed.ok) return setPlanMsg({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need });
       if (allowed.notice) setPlanMsg({ kind: "gift", ...allowed.notice });
       const animal = await createAnimal(db, {
         farmId, lotId: f.lotId ?? (f.origin === "nacido" ? mother?.lotId : undefined),
@@ -137,7 +137,7 @@ function NuevoAnimalScreen() {
           <BarGhost label="Salir" onPress={() => router.back()} />
           <BarMain label="Registrar otro" onPress={() => { setSaved(undefined); setStep(0); setF(blank()); }} />
         </BottomBar>
-        {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} /> : null}
+        {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} /> : null}
       </View>
     );
   }
@@ -232,7 +232,7 @@ function NuevoAnimalScreen() {
                   ["Nació", `${birthDay ? shortDate(birthDay) : "—"} · ${category}`],
                   ["Origen", f.origin === "nacido" ? (mother ? `${f.sex === "macho" ? "Hijo" : "Hija"} de ${animalLabel(mother)}${mother.name && mother.tagVisual ? ` #${mother.tagVisual}` : ""}` : "Nació aquí") : `Comprado a ${f.seller}`],
                 ].map(([k, v], i, arr) => (
-                  <View key={k} style={[s.sum, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+                  <View key={k} style={[s.sum, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <Txt size={15} color={colors.textMuted}>{k}</Txt>
                     <Txt w="bold" size={15} style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt>
                   </View>
@@ -250,18 +250,18 @@ function NuevoAnimalScreen() {
         <BarGhost label="Atrás" disabled={step === 0} onPress={() => setStep(step - 1)} />
         <BarMain label={step === 3 ? "Guardar animal" : "Siguiente"} onPress={next} />
       </BottomBar>
-      {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} /> : null}
+      {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} /> : null}
     </KeyboardAvoidingView>
   );
 }
 
 const s = StyleSheet.create({
-  reader: { flexDirection: "row", alignItems: "center", gap: 14, padding: 18, borderRadius: 24, backgroundColor: colors.selva },
+  reader: { flexDirection: "row", alignItems: "center", gap: 14, padding: 18, borderRadius: radius.lg, backgroundColor: colors.selva },
   readerIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   two: { flexDirection: "row", gap: 10 },
-  summary: { backgroundColor: colors.card, borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16, ...shadow },
+  summary: { backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 4, paddingHorizontal: 16, ...shadow },
   sum: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 13 },
-  ica: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.warnSoft },
+  ica: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft },
 });
 
 export default function Screen() {

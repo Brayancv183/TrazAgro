@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import QRCode from "qrcode";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { addDays, canManageTeam, fichaHtml, shortDate, todayDay, type Animal, type AnimalEvent, type Lot, type MilkRecord, type Product } from "@trazagro/shared";
@@ -10,10 +11,84 @@ export const SHARE_DAYS = 30;
 
 const Body = z.object({ farmId: z.string().min(1).max(64), animalId: z.string().min(1).max(64) });
 
-const page = (title: string, text: string) => `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · TrazAgro</title><style>body{font-family:Helvetica,Arial,sans-serif;background:#F7F5EF;color:#1F2A1F;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
-div{background:#fff;border-radius:20px;padding:28px;max-width:420px;text-align:center}h1{color:#1B5E20;margin:0 0 8px}</style></head>
-<body><div><h1>${title}</h1><p>${text}</p></div></body></html>`;
+/** Where the QR and the button send people to get the app (the same page as the app's own QR). */
+export const APP_URL = process.env.APP_DOWNLOAD_URL ?? "https://trazagro.com/app";
+
+let qr: Promise<string> | undefined;
+/** QR to download the app, made once (inline SVG in the brand's green). */
+const appQr = () => (qr ??= QRCode.toString(APP_URL, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#1B5E20", light: "#FFFFFF" } }));
+
+/**
+ * Card at the bottom of the pages of a link that no longer works (revoked, sent by mistake, expired): instead of a dead
+ * end, an invitation to the app. The QR is for a page opened on a computer; on a phone, the button. Not printed.
+ */
+const downloadCard = (svg: string) => `<style>
+.dl{max-width:560px;margin:28px auto 8px;padding:20px;border-radius:24px;background:linear-gradient(135deg,#1B5E20,#2E7D32);color:#fff;display:flex;gap:18px;align-items:center;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;box-shadow:0 10px 30px rgba(27,94,32,.25);text-align:left}
+.dl .qr{flex:0 0 120px;width:120px;height:120px;background:#fff;border-radius:16px;padding:8px}.dl .qr svg{width:100%;height:100%;display:block}
+.dl h3{margin:0 0 6px;font-size:19px;line-height:1.2;color:#fff}.dl h3 b{color:#C5E1A5}.dl p{margin:0 0 12px;font-size:14px;line-height:1.45;color:#E8F5E9}
+.dl a{display:inline-block;background:#C5E1A5;color:#1B5E20;font-weight:800;font-size:15px;text-decoration:none;padding:11px 20px;border-radius:999px}
+.dl small{display:block;margin-top:8px;font-size:12px;color:#C8E6C9}
+@media (max-width:520px){.dl{flex-direction:column;text-align:center}.dl .qr{flex-basis:auto}}
+@media print{.dl{display:none}}
+</style><aside class="dl" aria-label="Descarga TrazAgro"><div class="qr">${svg}</div><div>
+<h3>Lleva la historia de tus animales en el <b>celular</b></h3>
+<p>Vacunas, pesajes, partos y retiros de cada animal, siempre a la mano. Gratis y funciona sin señal.</p>
+<a href="${APP_URL}" rel="noopener">Descargar TrazAgro</a><small>Escanea el código con la cámara de tu celular</small></div></aside>`;
+
+type Mood = "missing" | "expired" | "gone";
+
+/** The friendly cow of the error pages: looking around with a magnifier, next to an hourglass, or by an empty corral. */
+const cow = (mood: Mood) => `<svg class="cow" viewBox="0 0 220 200" role="img" aria-hidden="true">
+<ellipse cx="110" cy="186" rx="70" ry="8" fill="#1B5E20" opacity=".10"/>
+<g class="head">
+  <ellipse cx="52" cy="70" rx="24" ry="12" fill="#F2E6D8" transform="rotate(-24 52 70)"/>
+  <ellipse cx="168" cy="70" rx="24" ry="12" fill="#F2E6D8" transform="rotate(24 168 70)"/>
+  <path d="M78 46 q-8 -22 6 -30" stroke="#C9B79C" stroke-width="9" fill="none" stroke-linecap="round"/>
+  <path d="M142 46 q8 -22 -6 -30" stroke="#C9B79C" stroke-width="9" fill="none" stroke-linecap="round"/>
+  <rect x="62" y="40" width="96" height="110" rx="46" fill="#fff" stroke="#E4DCCD" stroke-width="3"/>
+  <path d="M70 66 q14 -20 34 -10 q-6 22 -30 22 z" fill="#2E2A25"/>
+  <path d="M150 104 q-16 6 -14 22 q14 2 18 -10 z" fill="#2E2A25"/>
+  <g class="eyes"><circle cx="92" cy="90" r="6" fill="#1F2A1F"/><circle cx="128" cy="90" r="6" fill="#1F2A1F"/>
+  <circle cx="94" cy="88" r="2" fill="#fff"/><circle cx="130" cy="88" r="2" fill="#fff"/></g>
+  <rect x="74" y="114" width="72" height="40" rx="20" fill="#F4C7C3"/>
+  <ellipse cx="96" cy="132" rx="5" ry="7" fill="#C98C86"/><ellipse cx="124" cy="132" rx="5" ry="7" fill="#C98C86"/>
+</g>
+${mood === "missing" ? `<g class="lupa"><circle cx="176" cy="132" r="20" fill="#E8F5E9" fill-opacity=".7" stroke="#1B5E20" stroke-width="7"/>
+  <path d="M190 148 l18 20" stroke="#1B5E20" stroke-width="10" stroke-linecap="round"/></g>
+  <text class="q" x="24" y="40" font-size="34" font-weight="800" fill="#7CB342">?</text>`
+: mood === "expired" ? `<g class="reloj" transform="translate(176 120)">
+  <path d="M-18 -30 h36 M-18 30 h36" stroke="#8D6E63" stroke-width="6" stroke-linecap="round"/>
+  <path d="M-14 -27 q0 20 14 27 q-14 7 -14 27 h28 q0 -20 -14 -27 q14 -7 14 -27 z" fill="#FFF8E1" stroke="#8D6E63" stroke-width="4"/>
+  <path class="arena-a" d="M-9 -20 h18 q-2 12 -9 18 q-7 -6 -9 -18z" fill="#F9A825"/>
+  <path class="arena-b" d="M-10 25 h20 q-3 -9 -10 -12 q-7 3 -10 12z" fill="#F9A825"/></g>`
+: `<g transform="translate(150 150)"><path d="M0 0 v-40 M50 0 v-40 M-4 -30 h58 M-4 -14 h58" stroke="#8D6E63" stroke-width="6" stroke-linecap="round"/></g>`}
+</svg>`;
+
+/** Pages for links that don't work: kind words, a small animation (still for people who ask for less motion), no data. */
+const page = (title: string, text: string, mood: Mood = "missing", qrSvg = "") => `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1B5E20"><title>${title} · TrazAgro</title><style>
+*{box-sizing:border-box}body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:radial-gradient(120% 80% at 50% 0%,#E8F5E9 0%,#F7F5EF 60%);color:#1F2A1F;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px}
+main{max-width:400px;width:100%;text-align:center;animation:in .6s cubic-bezier(.2,.8,.2,1) both}
+.brand{font-weight:800;font-size:18px;letter-spacing:-.3px;color:#1B5E20;margin-bottom:8px}.brand b{color:#7CB342}
+.cow{width:220px;height:200px;display:block;margin:0 auto}
+.head{transform-origin:110px 150px;animation:look 3.2s ease-in-out infinite}
+.eyes{transform-origin:110px 90px;animation:blink 4s infinite}
+.lupa{transform-origin:176px 132px;animation:search 2.4s ease-in-out infinite}
+.q{animation:float 2.4s ease-in-out infinite}
+.reloj{animation:flip 3s ease-in-out infinite}.arena-a{transform-origin:0 -2px;animation:drain 3s linear infinite}.arena-b{transform-origin:0 25px;animation:fill 3s linear infinite}
+h1{font-size:26px;line-height:1.15;color:#1B5E20;margin:18px 0 10px;letter-spacing:-.4px}
+p{font-size:16px;line-height:1.5;color:#4A5A4A;margin:0 auto 22px;max-width:330px}
+@keyframes in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes look{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes search{0%,100%{transform:translate(0,0)}25%{transform:translate(-10px,-8px)}50%{transform:translate(4px,-14px)}75%{transform:translate(8px,2px)}}
+@keyframes float{0%,100%{transform:translateY(0);opacity:.6}50%{transform:translateY(-8px);opacity:1}}
+@keyframes flip{0%,80%{transform:translate(176px,120px) rotate(0)}100%{transform:translate(176px,120px) rotate(180deg)}}
+@keyframes drain{0%{transform:scaleY(1)}80%,100%{transform:scaleY(0)}}@keyframes fill{0%{transform:scaleY(0)}80%,100%{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head>
+<body><main><div class="brand">Traz<b>Agro</b></div>${cow(mood)}<h1>${title}</h1><p>${text}</p>
+${downloadCard(qrSvg)}</main></body></html>`;
 
 /**
  * Read-only links to an animal's ficha. The owner or an admin creates one from the app (and can revoke them); whoever opens
@@ -57,9 +132,9 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
     const [link] = await db.query<{ farm_id: string; animal_id: string; expires_at: string | Date }>(
       "SELECT farm_id, animal_id, expires_at FROM share_links WHERE token = $1", [req.params.token],
     );
-    if (!link) return reply.code(404).send(page("Enlace no encontrado", "Revisa que el enlace esté completo o pide uno nuevo."));
+    if (!link) return reply.code(404).send(page("¡Uy! Esta vaca no está por aquí", "Este enlace ya no existe: puede que lo hayan anulado o que te llegara por error o incompleto. Si necesitas la ficha, pídele a quien te lo envió uno nuevo.", "missing", await appQr()));
     const expires = new Date(link.expires_at);
-    if (expires.getTime() < Date.now()) return reply.code(410).send(page("Este enlace venció", "Pídele a quien te lo envió que comparta la ficha otra vez."));
+    if (expires.getTime() < Date.now()) return reply.code(410).send(page("Este enlace ya cumplió su tiempo", "Los enlaces de una ficha duran " + SHARE_DAYS + " días, para cuidar los datos de la finca. Pídele a quien te lo envió uno nuevo: le toma un segundo.", "expired", await appQr()));
 
     const rows = await db.query<{ table_name: string; payload: Record<string, unknown> }>(
       `SELECT table_name, payload FROM records WHERE farm_id = $1 AND (
@@ -70,7 +145,7 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
     const of = <T>(t: string) => rows.filter((r) => r.table_name === t).map((r) => r.payload as T);
     const animals = of<Animal>("animals");
     const animal = animals.find((a) => a.id === link.animal_id);
-    if (!animal) return reply.code(404).send(page("Animal no encontrado", "Puede que lo hayan borrado de la finca."));
+    if (!animal) return reply.code(404).send(page("Este animal ya no está en la finca", "Puede que lo hayan vendido o sacado del registro. Pregúntale a quien te envió el enlace.", "gone", await appQr()));
     const today = todayDay();
     const mother = animal.motherId ? animals.find((a) => a.id === animal.motherId) : undefined;
     const milk = of<MilkRecord>("milk").filter((m) => !m.deleted && m.date > addDays(today, -7));

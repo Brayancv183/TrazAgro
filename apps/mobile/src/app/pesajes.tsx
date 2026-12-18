@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { animalLabel, colors, daysBetween, num, shadow, shortDate, todayDay, WEIGH_EVERY_DAYS, weightSummary, type AnimalEvent } from "@trazagro/shared";
+import { animalLabel, colors, daysBetween, num, shadow, shortDate, todayDay, WEIGH_EVERY_DAYS, weightSummary, type AnimalEvent, radius } from "@trazagro/shared";
 import { listAnimals, listFarmEvents, listLots } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -156,7 +156,7 @@ function HowTile({ icon, title, sub, white, onPress, label }: { icon: IconName; 
         <Icon name={icon} color={white || !onPress ? colors.selva : colors.onDark} size={20} />
       </View>
       <Txt w="extrabold" size={14} color={white ? colors.text : colors.onDark} style={{ lineHeight: 16 }}>{title}</Txt>
-      <Txt w="bold" size={11} color={white ? colors.selva : onPress ? colors.onDarkMuted : colors.signal}>{sub}</Txt>
+      <Txt w="bold" size={11} color={white ? colors.textMuted : colors.onDarkMuted}>{sub}</Txt>
     </>
   );
   const style = [s.howTile, { backgroundColor: white ? colors.card : "rgba(255,255,255,0.12)" }, !onPress && { opacity: 0.85 }];
@@ -185,14 +185,14 @@ const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 14 },
   lotGroup: { flexDirection: "row", gap: 4, padding: 4, backgroundColor: colors.card, borderRadius: 999, borderWidth: 1, borderColor: colors.outline },
   lotBtn: { height: 40, paddingHorizontal: 12, borderRadius: 999, justifyContent: "center" },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 10, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 10, ...shadow },
   chart: { flexDirection: "row", alignItems: "flex-end", gap: 10, height: 140 },
   bar: { width: "100%", borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
   line: { flexDirection: "row", alignItems: "center", minHeight: 36 },
   slow: { paddingVertical: 10, paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.warnSoft },
-  how: { backgroundColor: colors.selva, borderRadius: 22, padding: 16, gap: 12 },
-  howTile: { gap: 6, paddingVertical: 12, paddingHorizontal: 10, borderRadius: 20, minHeight: 124 },
+  how: { backgroundColor: colors.selva, borderRadius: radius.lg, padding: 16, gap: 12 },
+  howTile: { gap: 6, paddingVertical: 12, paddingHorizontal: 10, borderRadius: radius.md, minHeight: 124 },
   howIc: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   bestRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 20, paddingVertical: 8, paddingLeft: 10, paddingRight: 14, ...shadow },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 8, paddingLeft: 10, paddingRight: 14, ...shadow },
 });

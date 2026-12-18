@@ -36,12 +36,19 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [x] **Probado (17 dic) · Usuarios y permisos:** el dueño agrega a alguien por celular; cada rol ve solo lo suyo (el vaquero no ve costos ni alertas de inventario, "Solo ver" no cambia nada); quitar y cambiar rol.
 - [ ] **POR PROBAR · VetConecta:** asistente (necesita `ANTHROPIC_API_KEY`), consulta por WhatsApp, directorio de veterinarios (ahora se verifica desde el **panel de administrador** → Veterinarios, ya no a mano en la base).
 - [ ] **POR PROBAR · Enlace de la ficha:** necesita el servidor publicado y la finca guardada en la nube. (En la casa basta el PC como servidor y un celular en la misma Wi-Fi; ver `docs/GUIA_PRUEBAS_7.0.md`.)
+- [ ] **POR PROBAR · Cambios del 18 dic** (con Expo Go basta; ya revisados en el computador):
+  - [ ] Avisos de plan como ventana flotante y amable («¡Uy, parece que estás creciendo!»), con el plan siguiente y su precio: al crear otra finca, al pasar el tope de animales y en Usuarios con plan Gratis.
+  - [ ] Eliminar lote: Lotes → lápiz → «Eliminar este lote» → confirmar. Sus animales quedan sin lote; en el otro celular del equipo el lote también desaparece.
+  - [ ] Eliminar finca (solo el dueño): Mis fincas → Editar → «Eliminar esta finca» → escribir ELIMINAR. Necesita internet si la finca ya está en la nube; desaparece también de los celulares del equipo y del otro celular del dueño.
+  - [ ] Compartir varios: Animales → «Compartir», o el botón de compartir en cada lote. Elegir vacas o el lote entero → un PDF con resumen y la ficha de cada una, o «A un usuario» (precio por animal). El comprador ve «Recibir los N» y los recibe de un toque.
+  - [ ] Enlace de ficha vencido o que no existe: página nueva con una vaquita animada (lupa si no existe, reloj de arena si venció).
 - [ ] **POR PROBAR · Cambios del 17 dic** (con Expo Go basta):
   - [ ] Costos: al anotar un gasto o un ingreso sale «Notas (opcional)», de varias líneas.
   - [ ] Agenda: «+ Recordarme algo» → qué, día y hora → llega la notificación a esa hora (también sin internet). Sale en el calendario con punto morado y se puede quitar. Por ahora solo en ese celular.
   - [ ] Precios con puntos de miles: pasar un animal, venta en la baja, compra al registrar un animal, precio por litro en Leche e Inventario.
   - [ ] Plan Gratis trabaja solo: en Usuarios, un dueño en Gratis ve «El plan Gratis es para trabajar solo» y «Ver planes»; en la prueba gratis o en Esencial sí puede agregar personas.
   - [ ] Android: en la pantalla de entrar, con el teclado abierto, «FUNCIONA SIN INTERNET» ya no se monta sobre el botón.
+  - [ ] Servidor en blanco (17 dic, la base de pruebas se dañó): al entrar de nuevo, el celular del **dueño** vuelve a subir sola su finca completa (antes la habría borrado del celular). Al equipo hay que agregarlo otra vez; para eso el dueño necesita un plan de pago o la prueba: ponérselo a mano en el panel de administrador → Clientes → Plan.
 - [ ] **POR PROBAR · Panel de administrador (17 dic):** entrar con 300 000 0000 en desarrollo (código SMS en pantalla + app autenticadora), ver clientes, poner un plan a mano, verificar un veterinario, publicar una oferta y ver que llegue a la app. Pasos en `docs/PANEL_ADMIN.md`.
 - [x] **Probado (17 dic) · iPhone con Expo Go:** la app en un iPhone sin compilar (Expo Go + `npx expo start`); permitir «Red local» la primera vez. Ver `docs/GUIA_PRUEBAS_7.0.md`.
 
@@ -74,6 +81,7 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [ ] **Clave de Claude:** `ANTHROPIC_API_KEY` en el servidor para VetConecta, midiendo el costo por pregunta.
 - [ ] **Versiones de tienda:** Google Play y TestFlight / App Store (cuenta Apple Developer).
 - [ ] **Fotos en almacenamiento de archivos:** S3 o R2 cuando haya muchas fincas; hoy van en la base de datos.
+- [ ] **Copias de la base antes de cualquier cambio grande del servidor:** el 17 dic la base de pruebas se dañó (estaba dentro de OneDrive, que sincroniza los archivos mientras el servidor escribe). Ya se movió a `~/.trazagro/pglite`, fuera de OneDrive. En producción (Neon) esto se cubre con las copias automáticas y probando restaurar una.
 - [ ] **Revisión general del 17 dic — lo que queda para producción** (lo demás quedó corregido, ver sección 7.1):
   - [ ] **`JWT_SECRET` no se cambia nunca** una vez publicado: cierra todas las sesiones de la app y deja sin servir las apps autenticadoras del panel (hay que reiniciarlas, ver `docs/PANEL_ADMIN.md`). Guardarlo en el gestor de claves de Railway y en un lugar seguro aparte.
   - [ ] **Costo de VetConecta:** hoy usa el modelo más capaz de Claude con respuestas largas. Medir el costo real de 20 preguntas, poner un **tope de gasto mensual** en la consola de Anthropic y decidir si conviene un modelo más barato.

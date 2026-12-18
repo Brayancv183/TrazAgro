@@ -52,6 +52,8 @@ export const api = {
   push: (token: string, changes: SyncChange[], device?: string) => call<PushResponse>("/sync/push", { method: "POST", token, device, body: JSON.stringify({ changes }) }),
   pull: (token: string, since: number, device?: string) => call<PullResponse>(`/sync/pull?since=${since}`, { token, device }),
   myFarms: (token: string) => call<MyFarm[]>("/me/farms", { token }),
+  deletedFarms: (token: string) => call<string[]>("/me/farms/deleted", { token }),
+  deleteFarm: (token: string, farmId: string) => call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}`, { method: "DELETE", token }),
   members: (token: string, farmId: string) => call<Member[]>(`/farms/${encodeURIComponent(farmId)}/members`, { token }),
   invite: (token: string, farmId: string, phone: string, role: Role, fullName?: string) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members`, { method: "POST", token, body: JSON.stringify({ phone, role, fullName }) }),

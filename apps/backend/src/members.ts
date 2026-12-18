@@ -21,6 +21,30 @@ export function memberRoutes(app: FastifyInstance, db: Db) {
     return res;
   });
 
+  /** Farms this account deleted, so its other phones drop them instead of uploading them again. */
+  app.get("/me/farms/deleted", { onRequest: [app.authenticate] }, async (req) => {
+    const rows = await db.query<{ farm_id: string }>("SELECT farm_id FROM deleted_farms WHERE owner = $1", [req.user.sub]);
+    return rows.map((r) => r.farm_id);
+  });
+
+  /**
+   * Deletes a farm from the cloud: its records, photos, links, team and pending sales. Only the owner. The team's phones
+   * drop it on their next sync (the farm is no longer theirs); the owner's other phones learn it from /me/farms/deleted.
+   */
+  app.delete<{ Params: { farmId: string } }>("/farms/:farmId", { onRequest: [app.authenticate] }, async (req, reply) => {
+    const farmId = req.params.farmId;
+    if ((await farmRoles(db, req.user.sub)).get(farmId) !== "dueno") return reply.code(403).send({ error: "Solo el dueño puede eliminar la finca" });
+    await db.tx(async (t) => {
+      await t.query("DELETE FROM records WHERE farm_id = $1", [farmId]);
+      await t.query("DELETE FROM photos WHERE farm_id = $1", [farmId]);
+      await t.query("DELETE FROM share_links WHERE farm_id = $1", [farmId]);
+      await t.query("DELETE FROM transfers WHERE from_farm = $1 AND status = 'pendiente'", [farmId]);
+      await t.query("DELETE FROM farm_members WHERE farm_id = $1", [farmId]);
+      await t.query("INSERT INTO deleted_farms (farm_id, owner) VALUES ($1, $2) ON CONFLICT DO NOTHING", [farmId, req.user.sub]);
+    });
+    return { ok: true };
+  });
+
   app.get<{ Params: { farmId: string } }>("/farms/:farmId/members", { onRequest: [app.authenticate] }, async (req, reply) => {
     if (!(await farmRoles(db, req.user.sub)).has(req.params.farmId)) return reply.code(403).send({ error: "No tienes acceso a esta finca" });
     const rows = await db.query<{ user_id: string; phone: string; full_name: string | null; role: Role }>(

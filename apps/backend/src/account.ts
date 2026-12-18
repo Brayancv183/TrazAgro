@@ -35,6 +35,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
         await t.query("DELETE FROM transfers WHERE from_farm = ANY($1) AND status = 'pendiente'", [owned]);
       }
       await t.query("DELETE FROM farm_members WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM deleted_farms WHERE owner = $1", [userId]);
       await t.query("DELETE FROM share_links WHERE created_by = $1", [userId]);
       await t.query("DELETE FROM transfers WHERE from_user = $1 OR (to_phone = $2 AND status = 'pendiente')", [userId, phone]);
       await t.query("UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = $1", [userId]);

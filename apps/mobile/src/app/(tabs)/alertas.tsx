@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, farmAlerts, noveltiesFor, plural, shadow, todayDay, type Alert, type AlertLevel } from "@trazagro/shared";
+import { colors, farmAlerts, noveltiesFor, plural, shadow, todayDay, type Alert, type AlertLevel, radius } from "@trazagro/shared";
 import { markAlertsRead, readAlertIds } from "../../db/campo";
 import { loadFarmBundle } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
@@ -185,12 +185,12 @@ const s = StyleSheet.create({
   header: { backgroundColor: colors.selva, paddingHorizontal: 16, paddingBottom: 6, gap: 14 },
   headRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
   markAll: { height: 40, paddingHorizontal: 12, borderRadius: 999, justifyContent: "center" },
-  push: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: 18, ...shadow },
+  push: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   main: { paddingTop: 16, paddingHorizontal: 16, gap: 16 },
-  card: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 14, borderRadius: 20 },
+  card: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 14, borderRadius: radius.md },
   ic: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.link },
   kind: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 16, backgroundColor: colors.crema },
-  track: { width: 46, height: 26, borderRadius: 13, backgroundColor: "#C9D3C2", padding: 3 },
+  track: { width: 46, height: 26, borderRadius: 13, backgroundColor: colors.control, padding: 3 },
   knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: "#FFFFFF" },
 });

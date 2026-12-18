@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { agenda, colors, shadow, shortDate, todayDay, type AgendaItem } from "@trazagro/shared";
+import { agenda, colors, shadow, shortDate, todayDay, type AgendaItem, radius } from "@trazagro/shared";
 import { loadFarmBundle } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -15,11 +15,11 @@ import { HeaderAction, SectionLabel } from "../ui/campo/parts";
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 /** Colour bar per kind (Agenda.dc): vaccines amber, weighing blue, reproduction pink, inventory brown, end of withdrawal green. */
-const BAR: Record<AgendaItem["kind"], string> = { salud: "#F9A825", pesaje: "#1976D2", reproduccion: "#C2185B", inventario: colors.tierra };
+const BAR: Record<AgendaItem["kind"], string> = { salud: colors.hoja, pesaje: colors.info, reproduccion: colors.rosa, inventario: colors.tierra };
 const barOf = (i: AgendaItem) => (i.id.startsWith("retiro") ? colors.link : BAR[i.kind]);
 const HORIZON = 400;
 /** Colour of the reminders the person writes, apart from the computed tasks. */
-const NOTE_BAR = "#6A4C93";
+const NOTE_BAR = colors.textMuted;
 const TIMES = [{ t: "06:00", label: "6 a. m." }, { t: "12:00", label: "12 m." }, { t: "18:00", label: "6 p. m." }];
 /** "18:30" → "6:30 p. m." */
 const timeLabel = (t: string) => {
@@ -227,7 +227,7 @@ function Task({ item, today, late, onOpen, onDo }: { item: AgendaItem; today: st
 
 const s = StyleSheet.create({
   main: { paddingTop: 12, paddingHorizontal: 16, gap: 14 },
-  calendar: { backgroundColor: colors.card, borderRadius: 24, padding: 14, gap: 8, ...shadow },
+  calendar: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 8, ...shadow },
   calHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   nav: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
   week: { flexDirection: "row" },
@@ -236,8 +236,8 @@ const s = StyleSheet.create({
   cell: { width: `${100 / 7}%`, height: 42, alignItems: "center", justifyContent: "center" },
   day: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", gap: 2 },
   dot: { width: 5, height: 5, borderRadius: 3 },
-  none: { padding: 18, borderRadius: 20, backgroundColor: colors.card },
-  task: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  none: { padding: 18, borderRadius: radius.md, backgroundColor: colors.card },
+  task: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   taskMain: { flexDirection: "row", alignItems: "center", gap: 12 },
   bar: { width: 6, alignSelf: "stretch", borderRadius: 3 },
   addNote: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },

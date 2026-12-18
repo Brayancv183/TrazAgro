@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Image, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { colors, fonts, normalizePhone } from "@trazagro/shared";
+import { colors, fonts, normalizePhone, radius } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession, saveSession } from "../lib/session";
@@ -15,6 +15,7 @@ import { Txt } from "../ui/kit";
 import { Tap } from "../ui/motion";
 import { PillInput, StatusCard } from "../ui/cuenta/parts";
 import { DownloadQr, StoreBadges } from "../ui/web/StoreBadges";
+import { BrandLoader } from "../ui/BrandLoader";
 
 /** Desde este ancho se muestra la versión de computador: foto a la izquierda y formulario a la derecha. */
 const WIDE = 960;
@@ -78,7 +79,7 @@ export default function IngresarScreen() {
       <Brand />
       {busy === "sync" ? (
         <View style={{ paddingVertical: 40, alignItems: "center", gap: 14 }}>
-          <ActivityIndicator color={colors.selva} size="large" />
+          <BrandLoader size={64} label="Trayendo los datos de tu finca" />
           <Txt w="bold" size={18}>Trayendo los datos de tu finca…</Txt>
           <Txt size={14} color={colors.textMuted} style={{ textAlign: "center" }}>La primera vez puede tardar un poco si tienes muchos animales y fotos.</Txt>
         </View>
@@ -109,7 +110,7 @@ export default function IngresarScreen() {
         <>
           <Tap accessibilityRole="button" accessibilityLabel="Cambiar número" onPress={() => { setCodeSent(false); setCode(""); setMessage(undefined); }}
             style={{ alignSelf: "flex-start", minHeight: 32, justifyContent: "center" }}>
-            <Txt w="bold" size={14} color={colors.link}>← Cambiar número</Txt>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Icon name="back" color={colors.link} size={16} width={2.4} /><Txt w="bold" size={14} color={colors.link}>Cambiar número</Txt></View>
           </Tap>
           <View style={{ gap: 8 }}>
             <Txt w="extrabold" size={34} style={{ letterSpacing: -0.9, lineHeight: 38 }}>Escribe el código</Txt>
@@ -239,7 +240,7 @@ function Brand() {
 function BackToSite() {
   return (
     <Tap accessibilityRole="link" accessibilityLabel="Volver a trazagro.com" onPress={() => Linking.openURL(SITE)} style={{ marginTop: 28, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <Txt w="semibold" size={14} color={colors.textMuted}>← Volver a trazagro.com</Txt>
+      <Icon name="back" color={colors.textMuted} size={16} /><Txt w="semibold" size={14} color={colors.textMuted}>Volver a trazagro.com</Txt>
     </Tap>
   );
 }
@@ -284,11 +285,11 @@ function formatPhone(p: string) {
 
 const s = StyleSheet.create({
   primary: { height: 58, borderRadius: 29, backgroundColor: colors.selva, flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center" },
-  note: { flexDirection: "row", gap: 10, alignItems: "flex-start", padding: 14, borderRadius: 18, backgroundColor: colors.greenSoft },
-  dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
-  digit: { flex: 1, height: 62, borderRadius: 18, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.line, alignItems: "center", justifyContent: "center" },
+  note: { flexDirection: "row", gap: 10, alignItems: "flex-start", padding: 14, borderRadius: radius.md, backgroundColor: colors.greenSoft },
+  dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
+  digit: { flex: 1, height: 62, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.line, alignItems: "center", justifyContent: "center" },
   legal: { marginTop: 6, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.line },
-  appCard: { flexDirection: "row", flexWrap: "wrap", gap: 18, alignItems: "center", marginTop: 10, padding: 18, borderRadius: 24, backgroundColor: "rgba(8,36,12,0.72)", borderWidth: 1, borderColor: "rgba(174,213,129,0.3)" },
+  appCard: { flexDirection: "row", flexWrap: "wrap", gap: 18, alignItems: "center", marginTop: 10, padding: 18, borderRadius: radius.lg, backgroundColor: "rgba(8,36,12,0.72)", borderWidth: 1, borderColor: "rgba(174,213,129,0.3)" },
   kicker: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 99, backgroundColor: "rgba(174,213,129,0.16)", borderWidth: 1, borderColor: "rgba(174,213,129,0.45)" },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.lima },
 });

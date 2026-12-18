@@ -2,7 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { addDays, colors, shadow, shortDate, todayDay } from "@trazagro/shared";
+import { addDays, colors, shadow, shortDate, todayDay, radius } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 import { useDbQuery } from "../lib/useDb";
 import { useOffers } from "../lib/offers";
@@ -65,9 +65,9 @@ export function OfferNudge({ offer: offerId, fact, qty }: { offer: string; fact?
 }
 
 const s = StyleSheet.create({
-  card: { padding: 14, gap: 12, borderRadius: 22, backgroundColor: colors.card, borderLeftWidth: 4, borderLeftColor: colors.pasto, ...shadow },
+  card: { padding: 14, gap: 12, borderRadius: radius.lg, backgroundColor: colors.card, borderLeftWidth: 4, borderLeftColor: colors.pasto, ...shadow },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  icon: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center" },
+  icon: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center" },
   close: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginTop: -4, marginRight: -4 },
   foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   deal: { flexShrink: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.limaSoft },

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { addDays, colors, herdMetrics, money, num, shadow, todayDay, type Category } from "@trazagro/shared";
+import { addDays, colors, herdMetrics, money, num, shadow, todayDay, type Category, radius } from "@trazagro/shared";
 import { listMilk, loadFarmBundle } from "../db/repo";
 import { useFarmId } from "../lib/farm";
 import { RequireWrite } from "../ui/NoPermission";
@@ -12,9 +12,9 @@ import { HeaderAction, Segmented } from "../ui/finca/parts";
 
 const CATEGORY: { id: Category; label: string; color: string }[] = [
   { id: "vaca", label: "Vacas", color: colors.selva },
-  { id: "novilla", label: "Novillas", color: "#66BB6A" },
-  { id: "ternera", label: "Terneras", color: "#A5D6A7" },
-  { id: "ternero", label: "Terneros", color: "#BCAAA4" },
+  { id: "novilla", label: "Novillas", color: colors.pasto },
+  { id: "ternera", label: "Terneras", color: colors.lima },
+  { id: "ternero", label: "Terneros", color: colors.stone },
   { id: "novillo", label: "Novillos", color: colors.tierra },
   { id: "toro", label: "Toros", color: colors.text },
 ];
@@ -126,7 +126,7 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 
 function Row({ label, sub, value, last }: { label: string; sub: string; value: string; last?: boolean }) {
   return (
-    <View style={[s.row, !last && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }]}>
+    <View style={[s.row, !last && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
       <View style={{ flex: 1 }}>
         <Txt w="bold" size={14}>{label}</Txt>
         <Txt size={12} color={colors.textMuted}>{sub}</Txt>
@@ -138,7 +138,7 @@ function Row({ label, sub, value, last }: { label: string; sub: string; value: s
 
 const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 14 },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   stack: { flexDirection: "row", height: 16, borderRadius: 8, overflow: "hidden", gap: 2 },
   legend: { flexDirection: "row", flexWrap: "wrap", rowGap: 8, columnGap: 12 },
@@ -147,11 +147,11 @@ const s = StyleSheet.create({
   dotSm: { width: 8, height: 8, borderRadius: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   kpiCell: { width: "48.5%" },
-  kpi: { backgroundColor: colors.card, borderRadius: 20, padding: 14, gap: 4, ...shadow },
+  kpi: { backgroundColor: colors.card, borderRadius: radius.md, padding: 14, gap: 4, ...shadow },
   gain: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  track: { height: 12, borderRadius: 6, backgroundColor: "#EEF2E8", overflow: "hidden" },
+  track: { height: 12, borderRadius: 6, backgroundColor: colors.divider, overflow: "hidden" },
   fill: { height: 12, borderRadius: 6 },
-  listCard: { backgroundColor: colors.card, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
+  listCard: { backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 },
 });
 

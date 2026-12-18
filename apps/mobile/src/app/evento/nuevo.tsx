@@ -5,8 +5,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import {
   addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
-  type Animal, type Product, type ProductKind,
-} from "@trazagro/shared";
+  type Animal, type Product, type ProductKind, radius } from "@trazagro/shared";
 import { findByTag, listAnimals, listFarmEvents, listLots, listProducts, recordEvents, type RecordableType } from "../../db/repo";
 import { useFarmId } from "../../lib/farm";
 import { RequireWrite } from "../../ui/NoPermission";
@@ -171,7 +170,7 @@ function RegistrarEventoScreen() {
         <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 6, paddingBottom: 140, alignItems: "center", gap: 12 }}>
           <Rise index={0}><SavedMark /></Rise>
           <Rise index={1} style={{ alignItems: "center", gap: 8 }}>
-            <Txt w="extrabold" size={26}>{saved.kg ? `${num(saved.kg)} kg guardados` : "¡Guardado!"}</Txt>
+            <Txt w="extrabold" size={26}>{saved.kg ? `${num(saved.kg)} kg guardados` : "Guardado"}</Txt>
             <Txt w="bold" size={17} style={{ textAlign: "center" }}>
               {saved.n === 1 ? `${typeUi.label} de ${one?.name ?? "1 animal"}` : `${typeUi.label} de ${saved.n} animales`}
             </Txt>
@@ -281,7 +280,7 @@ function RegistrarEventoScreen() {
                 <View style={{ gap: 6 }}>
                   <Txt w="semibold" size={14} color={colors.textMuted}>{chosen.length > 1 ? "Dosis por animal" : "Dosis"}</Txt>
                   <View style={[s.doseBox, !product && { opacity: 0.5 }]}>
-                    <TextInput maxFontSizeMultiplier={1.2} value={dose} editable={!!product} keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D"
+                    <TextInput maxFontSizeMultiplier={1.2} value={dose} editable={!!product} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.hint}
                       onChangeText={(t) => reset(() => setDose(t.replace(/[^\d,.]/g, "").replace(".", ",")))}
                       accessibilityLabel={`Dosis en ${product ? written : "la unidad del producto"}`}
                       style={[s.doseInput, { fontFamily: fonts.extrabold }, noOutline]} />
@@ -335,7 +334,7 @@ function RegistrarEventoScreen() {
                       </View>
                       <View style={s.kgBox}>
                         <TextInput maxFontSizeMultiplier={1.2} value={girths[a.id] ?? ""} onChangeText={(t) => reset(() => setGirth(a.id, t))}
-                          keyboardType="number-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Perímetro del pecho de ${a.name ?? a.tagVisual} en centímetros`}
+                          keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Perímetro del pecho de ${a.name ?? a.tagVisual} en centímetros`}
                           style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
                         <Txt w="bold" size={14} color={colors.textMuted}>cm</Txt>
                       </View>
@@ -363,7 +362,7 @@ function RegistrarEventoScreen() {
                         </View>
                         <View style={s.kgBox}>
                           <TextInput maxFontSizeMultiplier={1.2} value={weights[a.id] ?? ""} onChangeText={(t) => reset(() => setWeights((w) => ({ ...w, [a.id]: t.replace(/[^\d.,]/g, "") })))}
-                            keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`}
+                            keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`}
                             style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
                           <Txt w="bold" size={14} color={colors.textMuted}>kg</Txt>
                         </View>
@@ -488,7 +487,7 @@ function ScanCard({ farmId, pool, onFound }: { farmId: string; pool: Animal[]; o
         <View style={{ gap: 8 }}>
           <View style={s.scanField}>
             <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setMsg(undefined); setCode(t); }} onSubmitEditing={read} blurOnSubmit={false}
-              placeholder="Arete o chip" placeholderTextColor="#9AA39D" autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número del arete o del chip"
+              placeholder="Arete o chip" placeholderTextColor={colors.hint} autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número del arete o del chip"
               style={[{ flex: 1, minWidth: 0, width: 10, minHeight: 52, fontFamily: fonts.extrabold, fontSize: 20, color: colors.text }, noOutline]} />
             <Tap accessibilityRole="button" accessibilityLabel="Elegir por arete" onPress={read} disabled={!code.trim()} style={s.scanGo}>
               <Icon name="check" color={colors.onDark} size={20} width={2.6} />
@@ -511,7 +510,7 @@ function Method({ icon, bg, fg, label, sub, soon, on, index, onPress }: { icon: 
           <Txt w="extrabold" size={17}>{label}</Txt>
           <Txt size={13} color={colors.textMuted}>{sub}</Txt>
         </View>
-        {soon ? <Tag label="PRONTO" bg={colors.sand} fg={colors.textMuted} /> : on ? <Icon name="check" color={colors.selva} size={22} width={2.6} /> : null}
+        {soon ? <Tag label="Pronto" bg={colors.sand} fg={colors.textMuted} /> : on ? <Icon name="check" color={colors.selva} size={22} width={2.6} /> : null}
       </Tap>
     </Rise>
   );
@@ -521,7 +520,7 @@ function Method({ icon, bg, fg, label, sub, soon, on, index, onPress }: { icon: 
 function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: string; last?: { kg: number; date: string }; today: string; onChange: (t: string) => void }) {
   const w = kg(value);
   const r = 66, len = 2 * Math.PI * r;
-  const ring = w > 0 ? colors.link : "#F9A825";
+  const ring = w > 0 ? colors.link : colors.warn;
   const gain = w > 0 && last ? w - last.kg : undefined;
   return (
     <Rise index={4} style={{ gap: 12 }}>
@@ -535,7 +534,7 @@ function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: s
         </Svg>
       </View>
       <View style={s.bigKg}>
-        <TextInput maxFontSizeMultiplier={1.2} value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor="#9AA39D"
+        <TextInput maxFontSizeMultiplier={1.2} value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor={colors.hint}
           accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`} style={[{ flex: 1, minWidth: 0, fontFamily: fonts.extrabold, fontSize: 22, color: colors.text, minHeight: 54 }, noOutline]} />
         <Txt w="bold" size={15} color={colors.textMuted}>kg</Txt>
       </View>
@@ -557,7 +556,7 @@ function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: s
 
 /** Tinted note row (Evento.dc "notes"): yellow for waiting days, green for inventory, red for problems. */
 function Note({ icon, title, text, tone }: { icon: IconName; title: string; text?: string; tone: "ok" | "warn" | "danger" }) {
-  const pal = { ok: [colors.limaSoft, colors.selva, colors.selva], warn: [colors.warnSoft, "#6B4A00", colors.signalText], danger: [colors.dangerSoft, colors.danger, colors.urgentText] }[tone];
+  const pal = { ok: [colors.limaSoft, colors.selva, colors.selva], warn: [colors.warnSoft, colors.amberText, colors.signalText], danger: [colors.dangerSoft, colors.danger, colors.urgentText] }[tone];
   return (
     <View style={[s.note, { backgroundColor: pal[0] }]}>
       <Icon name={icon} color={pal[1]} size={20} />
@@ -576,7 +575,7 @@ function ProductNotes({ product, day, today, used, vaccine }: { product: Product
     <>
       {vaccine ? <Note icon="calendar" tone="ok" title={`Próxima dosis: ${shortDate(addDays(day, REVACCINATE_DAYS), today)}`} text="Aparece en la agenda para que no se pase." /> : null}
       {w.milkUntil || w.meatUntil ? (
-        <Note icon="drop" tone="warn" title="Días de retiro calculados solos"
+        <Note icon="retiro" tone="warn" title="Días de retiro calculados solos"
           text={[w.milkUntil && `Leche: hasta el ${shortDate(w.milkUntil, today)}`, w.meatUntil && `Carne: hasta el ${shortDate(w.meatUntil, today)}`].filter(Boolean).join(" · ")} />
       ) : <Note icon="check" tone="ok" title="Sin días de retiro" text="Este producto no restringe la leche ni la carne." />}
       {used !== undefined ? (
@@ -606,14 +605,14 @@ function AnimalPick({ a, on, sub, onPress }: { a: Animal; on: boolean; sub: stri
 const kg = (v?: string) => Number((v ?? "").replace(",", ".")) || 0;
 
 const s = StyleSheet.create({
-  doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 18, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
+  doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: radius.md, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
   doseInput: { flex: 1, fontSize: 24, color: colors.text, paddingVertical: 12, minWidth: 0 },
   doseSwitch: { flexDirection: "row", gap: 4, padding: 4, alignSelf: "stretch", alignItems: "center", backgroundColor: colors.limaSoft },
   doseOpt: { paddingHorizontal: 12, minHeight: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   doseOptOn: { backgroundColor: colors.selva },
   doseUnit: { alignSelf: "stretch", justifyContent: "center", paddingHorizontal: 18, backgroundColor: colors.limaSoft },
-  photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 20, backgroundColor: colors.card },
-  photo: { width: 88, height: 66, borderRadius: 14, backgroundColor: colors.sand },
+  photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: radius.md, backgroundColor: colors.card },
+  photo: { width: 88, height: 66, borderRadius: radius.sm, backgroundColor: colors.sand },
   photoLink: { minHeight: 36, justifyContent: "center", alignSelf: "flex-start" },
   photoBtn: { flex: 1, minHeight: 48, borderRadius: 24, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   steps: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 8, marginBottom: 4 },
@@ -624,31 +623,31 @@ const s = StyleSheet.create({
   nodeDone: { backgroundColor: colors.onDark },
   nodeIdle: { backgroundColor: colors.selva, borderWidth: 2, borderColor: "rgba(174,213,129,0.6)" },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
-  tile: { height: 112, borderRadius: 24, padding: 14, justifyContent: "space-between", backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
+  tile: { height: 112, borderRadius: radius.lg, padding: 14, justifyContent: "space-between", backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
   tileOn: { borderColor: colors.selva, shadowOpacity: 0.15, shadowRadius: 22 },
   tileIcon: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  scanCard: { padding: 18, borderRadius: 24, backgroundColor: colors.selva, gap: 14 },
+  scanCard: { padding: 18, borderRadius: radius.lg, backgroundColor: colors.selva, gap: 14 },
   scanIc: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  scanField: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.card, borderRadius: 28, paddingLeft: 18, paddingRight: 6 },
+  scanField: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.card, borderRadius: radius.xl, paddingLeft: 18, paddingRight: 6 },
   scanGo: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  target: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2 },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  target: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2 },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.selva },
   listHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
-  pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingVertical: 6, paddingLeft: 10, paddingRight: 14, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2, ...shadow },
-  check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
-  method: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 24, backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
+  pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingVertical: 6, paddingLeft: 10, paddingRight: 14, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2, ...shadow },
+  check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
+  method: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
   methodOn: { borderColor: colors.selva },
   methodIc: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
   bigKg: { flexDirection: "row", alignItems: "center", gap: 6, height: 58, paddingHorizontal: 20, borderRadius: 29, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.selva },
-  mini: { flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 12, ...shadow },
-  weighRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 22, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, ...shadow },
+  mini: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
+  weighRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, ...shadow },
   kgBox: { flexDirection: "row", alignItems: "center", gap: 4, width: 112, height: 50, borderRadius: 25, paddingHorizontal: 14, borderWidth: 2, borderColor: colors.selva, backgroundColor: colors.card },
   kgInput: { flex: 1, minWidth: 0, fontSize: 20, color: colors.text, textAlign: "right", minHeight: 44 },
-  summary: { backgroundColor: colors.card, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
+  summary: { backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
   sum: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 14 },
-  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20 },
+  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md },
 });
 
 export default function Screen() {

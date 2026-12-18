@@ -2,7 +2,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useSQLiteContext } from "expo-sqlite";
 import { useRouter } from "expo-router";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, inPacks, money, num, PACKS, packPlural, plural, shadow, shortDate, todayDay, type Product, type ProductKind } from "@trazagro/shared";
+import { colors, daysBetween, EXPIRY_WARN_DAYS, inPacks, money, num, PACKS, packPlural, plural, shadow, shortDate, todayDay, type Product, type ProductKind, radius } from "@trazagro/shared";
 import { adjustStock, listProducts, saveProduct } from "../db/repo";
 import { productPhotos, setProductPhoto } from "../db/photos";
 import { pickPhoto } from "../ui/animales/photo";
@@ -79,7 +79,7 @@ export default function InventarioScreen() {
           {expiring.length ? (
             <Rise index={0}>
               <Tap accessibilityRole="link" onPress={() => router.push("/alertas")} style={s.expiring}>
-                <Icon name="clock" color={colors.warn} size={22} />
+                <Icon name="retiro" color={colors.warn} size={22} />
                 <View style={{ flex: 1, gap: 1 }}>
                   <Txt w="extrabold" size={14} color={colors.signalText}>{`${plural(expiring.length, "producto vence", "productos vencen")} en menos de ${EXPIRY_WARN_DAYS} días`}</Txt>
                   <Txt size={12} color={colors.signalText} numberOfLines={2}>{expiring.slice(0, 3).map((p) => `${p.name} (${shortDate(p.expiresOn!, today)})`).join(" · ")}</Txt>
@@ -93,7 +93,7 @@ export default function InventarioScreen() {
               <Txt size={13} color={colors.selva} style={{ flex: 1, lineHeight: 18 }}>Lo que aplicas a un animal se <Txt w="bold" size={13} color={colors.selva}>descuenta solo</Txt> del inventario.</Txt>
             </View>
           </Rise>
-          {data && !products.length ? <Empty title="Nada por aquí" text="Agrega lo que tienes en la bodega para saber cuándo comprar." /> : null}
+          {data && !products.length ? <Empty title="La bodega está vacía" text="Anota tus vacunas, medicinas e insumos y te avisamos cuándo comprar o qué se vence." action={canEdit ? { label: "Agregar insumo", onPress: () => setEditing({ kind }) } : undefined} /> : null}
           {products.map((p, i) => {
             const st = status(p);
             const bad = isLow(p);
@@ -265,7 +265,7 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
           ) : null}
         </View>
       ) : null}
-      <Chip label={hasExpiry ? "Tiene fecha de vencimiento ✓" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
+      <Chip label={hasExpiry ? "Tiene fecha de vencimiento" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
       {hasExpiry ? <DateField label="Vence el" value={expires} onChange={(v) => { setError(undefined); setExpires(v); }} /> : null}
       {kind !== "herramienta" ? (
         <View style={{ gap: 4 }}>
@@ -371,14 +371,14 @@ function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: numb
 
 const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 10 },
-  expiring: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.warnSoft },
-  auto: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tint },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 14, gap: 10, ...shadow },
+  expiring: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft },
+  auto: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.tint },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 10, ...shadow },
   icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", gap: 8 },
-  thumb: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.sand },
+  thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.sand },
   photoRow: { flexDirection: "row", gap: 12, alignItems: "center" },
-  photoBig: { width: 84, height: 84, borderRadius: 18, backgroundColor: colors.sand },
+  photoBig: { width: 84, height: 84, borderRadius: radius.md, backgroundColor: colors.sand },
   photoEmpty: { alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.grip },
   act: { flex: 1, minHeight: 42, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

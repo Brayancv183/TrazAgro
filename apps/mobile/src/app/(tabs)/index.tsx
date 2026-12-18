@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Text as SvgText } from "react-native-svg";
-import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage } from "@trazagro/shared";
+import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage, radius } from "@trazagro/shared";
 import { loadFarmBundle } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
@@ -21,22 +21,22 @@ import { refreshReminders } from "../../lib/notify";
 import { useBrandRefresh } from "../../ui/BrandRefresh";
 import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
 import { IncomingTransfers } from "../../ui/IncomingTransfers";
+import { TINT, type Tint } from "../../ui/finca/parts";
 
 type Backup = { kind: "none" } | { kind: "expired" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
 
-/** "¿Qué quieres anotar?" grid (SheetCrear.dc): 3 columns, tinted round icons. */
-const TINT = { g: [colors.greenSoft, colors.selva], r: [colors.rosaSoft, colors.rosa], b: [colors.infoSoft, colors.info], y: [colors.warnSoft, colors.amberText], e: [colors.tierraSoft, colors.tierraDeep] } as const;
-const CREATE: { icon: IconName; label: string; href: Href; tint: keyof typeof TINT; money?: boolean }[] = [
+/** "¿Qué quieres anotar?" grid (SheetCrear.dc): 3 columns, round icons tinted by kind (see TINT). */
+const CREATE: { icon: IconName; label: string; href: Href; tint: Tint; money?: boolean }[] = [
   { icon: "syringe", label: "Vacuna o tratamiento", href: { pathname: "/evento/nuevo", params: { kind: "vacuna" } }, tint: "g" },
-  { icon: "scale", label: "Pesaje", href: { pathname: "/evento/nuevo", params: { kind: "pesaje" } }, tint: "b" },
-  { icon: "tag", label: "Nuevo animal", href: "/animal/nuevo", tint: "e" },
+  { icon: "scale", label: "Pesaje", href: { pathname: "/evento/nuevo", params: { kind: "pesaje" } }, tint: "g" },
+  { icon: "tag", label: "Nuevo animal", href: "/animal/nuevo", tint: "g" },
   { icon: "heart", label: "Parto o servicio", href: "/reproduccion", tint: "r" },
   { icon: "move", label: "Mover de lote", href: "/lotes", tint: "g" },
-  { icon: "money", label: "Gasto o ingreso", href: "/costos", tint: "y", money: true },
-  { icon: "milk", label: "Leche del día", href: "/leche", tint: "e" },
-  { icon: "calendar", label: "Tarea en agenda", href: "/agenda", tint: "y" },
-  { icon: "box", label: "Compra de insumo", href: "/inventario", tint: "b" },
-  { icon: "store", label: "Comprar en la Tienda", href: "/tienda", tint: "g" },
+  { icon: "money", label: "Gasto o ingreso", href: "/costos", tint: "e", money: true },
+  { icon: "milk", label: "Leche del día", href: "/leche", tint: "g" },
+  { icon: "calendar", label: "Tarea en agenda", href: "/agenda", tint: "g" },
+  { icon: "box", label: "Compra de insumo", href: "/inventario", tint: "e" },
+  { icon: "store", label: "Comprar en la Tienda", href: "/tienda", tint: "e" },
 ];
 
 function greeting() {
@@ -345,21 +345,21 @@ const s = StyleSheet.create({
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   urgentPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   legendDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.urgent },
-  offer: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 22, backgroundColor: colors.tierra },
+  offer: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: colors.tierra },
   offerPct: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  allGood: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  allGood: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.md, backgroundColor: colors.card, ...shadow },
   allGoodIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   dash: { position: "absolute", left: 21, top: 26, bottom: 26, width: 0, borderLeftWidth: 2, borderStyle: "dashed", borderColor: colors.pasto },
   routeRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 5 },
   node: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", zIndex: 1 },
   nodeUrgent: { backgroundColor: colors.urgent, borderWidth: 5, borderColor: colors.dangerSoft },
   nodeIdle: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.ring },
-  routeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  routeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   routeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
   more: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 44, alignSelf: "center", paddingHorizontal: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  gridItem: { width: "31%", flexGrow: 1, alignItems: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 20, backgroundColor: colors.crema },
+  gridItem: { width: "31%", flexGrow: 1, alignItems: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: radius.md, backgroundColor: colors.crema },
   gridIcon: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
-  farmRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.crema, borderWidth: 2, borderColor: "transparent" },
+  farmRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.crema, borderWidth: 2, borderColor: "transparent" },
   farmIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
 });

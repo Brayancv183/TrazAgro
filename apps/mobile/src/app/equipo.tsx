@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { canManageTeam, colors, normalizePhone, plural, ROLE_DETAIL, ROLE_LABEL, ROLES, type Member, type Role } from "@trazagro/shared";
+import { canManageTeam, colors, normalizePhone, plural, ROLE_DETAIL, ROLE_LABEL, ROLES, type Member, type Role, radius } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession, type Session } from "../lib/session";
@@ -10,6 +10,7 @@ import { effectivePlan, getPlanState } from "../lib/plan";
 import { Icon } from "../ui/Icon";
 import { Button, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
+import { PlanSheet } from "../ui/PlanSheet";
 import { Avatar, CuentaHeader, DoneMark, GlassTag, HeaderPill, ListRow, PillInput, RadioPill, ROLE_SHORT, RoleChip, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
 
 const fmt = (p: string) => { const d = p.replace(/^\+57/, ""); return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : p; };
@@ -21,6 +22,7 @@ export default function EquipoScreen() {
   const { farm, role } = useFarm();
   /** Gratis is for working alone (the server refuses invitations); the owner sees why before trying. */
   const [solo, setSolo] = useState(false);
+  const [upsell, setUpsell] = useState(false);
   const [session, setSession] = useState<Session | null>();
   const [members, setMembers] = useState<Member[]>();
   const [error, setError] = useState<string>();
@@ -54,14 +56,15 @@ export default function EquipoScreen() {
       if (after) after(); else { setInviting(false); setEditing(undefined); }
       await load();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 402) { setInviting(false); setSolo(true); return; }
+      if (e instanceof ApiError && e.status === 402) { setInviting(false); setSolo(true); setUpsell(true); return; }
       setSheetErr(e instanceof ApiError ? e.message : "No se pudo. Revisa tu conexión.");
     }
   }
 
   const blocked = !farm ? "Primero registra una finca." : farm.isDemo ? "La finca de prueba no se comparte. Registra tu finca para invitar a tu equipo." : session === null ? "Inicia sesión para invitar a tu equipo." : undefined;
-  const canInvite = !blocked && manage && !solo;
-  const openInvite = () => { setMsg(undefined); setSheetErr(undefined); setInvited(undefined); setInviting(true); };
+  const canInvite = !blocked && manage;
+  const openInvite = () => {
+    if (solo) return setUpsell(true); setMsg(undefined); setSheetErr(undefined); setInvited(undefined); setInviting(true); };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.crema }} behavior="padding">
@@ -81,7 +84,7 @@ export default function EquipoScreen() {
           {!blocked && manage && solo ? (
             <Rise index={0} style={{ gap: 10 }}>
               <StatusCard icon="users" tone="warn" title="El plan Gratis es para trabajar solo. Para agregar al vaquero, al administrador o al veterinario, la finca necesita el plan Esencial o uno mayor." />
-              <Button label="Ver planes" onPress={() => router.push("/suscripcion")} />
+              <Button label="Ver planes" onPress={() => setUpsell(true)} />
             </Rise>
           ) : null}
           {error ? <StatusCard icon="cloudOff" tone="danger" title={error} /> : null}
@@ -125,7 +128,7 @@ export default function EquipoScreen() {
               {ROLES.map((r, i) => (
                 <ListRow key={r} last={i === ROLES.length - 1} style={{ minHeight: 0, paddingVertical: 9, gap: 10 }}>
                   <RoleChip role={r} width={104} />
-                  <Txt size={13} color="#3E4640" style={{ flex: 1, lineHeight: 18 }}>{ROLE_DETAIL[r]}</Txt>
+                  <Txt size={13} color={colors.textMuted} style={{ flex: 1, lineHeight: 18 }}>{ROLE_DETAIL[r]}</Txt>
                 </ListRow>
               ))}
             </SoftCard>
@@ -157,6 +160,8 @@ export default function EquipoScreen() {
             onRemove={() => run(() => api.removeMember(session!.token, farm!.id, editing.userId), "Ya no tiene acceso a la finca")} />
         ) : null}
       </Sheet>
+      <PlanSheet open={upsell} onClose={() => setUpsell(false)} kind="limit" need="esencial" title="¡Tu finca ya necesita equipo!"
+        text="Qué bueno que más gente te ayude en la finca. Para invitar al vaquero, al administrador o al veterinario, cada uno con su rol, pasa al siguiente nivel." />
     </KeyboardAvoidingView>
   );
 }
@@ -242,10 +247,10 @@ function MemberForm({ member, canAdmin, farmName, error, onRole, onRemove }: {
 }
 
 const s = StyleSheet.create({
-  person: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingLeft: 12, paddingRight: 10, backgroundColor: colors.card, borderRadius: 22,
+  person: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingLeft: 12, paddingRight: 10, backgroundColor: colors.card, borderRadius: radius.lg,
     shadowColor: colors.selva, shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   check: { width: 22, height: 22, borderRadius: 6, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  remove: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: "#F5C2C2", backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
-  confirm: { gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.dangerSoft },
+  remove: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: colors.dangerLine, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  confirm: { gap: 10, padding: 14, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   confirmBtn: { height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
 });
