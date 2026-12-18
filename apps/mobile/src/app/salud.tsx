@@ -61,7 +61,9 @@ export default function SaludScreen() {
         right={canEdit ? <HeaderAction label="Registrar" accessibilityLabel="Registrar vacuna o tratamiento" onPress={() => router.push({ pathname: "/evento/nuevo", params: { kind: "vacuna" } })} /> : undefined} />
 
       <View style={s.main}>
-          <OfferNudge where="salud" />
+          <OfferNudge offer="of-vacunas" qty={aftosa.total - aftosa.vaccinated || bruce.total - bruce.vaccinated}
+            fact={aftosa.total > aftosa.vaccinated ? `Te ${aftosa.total - aftosa.vaccinated === 1 ? "falta 1 vacuna" : `faltan ${aftosa.total - aftosa.vaccinated} vacunas`} de aftosa en este ciclo`
+              : bruce.total > bruce.vaccinated ? `${plural(bruce.total - bruce.vaccinated, "ternera está", "terneras están")} sin vacuna de brucelosis` : undefined} />
         <Rise index={0} style={s.card}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
             <Txt w="extrabold" size={15} style={{ flex: 1 }}>{aftosa.label}</Txt>

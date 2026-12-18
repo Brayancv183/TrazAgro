@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { canWrite, normalizePhone, todayDay } from "@trazagro/shared";
+import { canManageTeam, normalizePhone, todayDay } from "@trazagro/shared";
 import type { Db } from "./db";
+import { roomForAnimal } from "./plans";
 import { farmRoles } from "./sync";
 
 /**
@@ -30,9 +31,13 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
     if (!body.success || !phone) return reply.code(400).send({ error: "Escribe un celular colombiano válido" });
     const { farmId, animalId, price } = body.data;
     const role = (await farmRoles(db, req.user.sub)).get(farmId);
-    if (!role || !canWrite(role, "animals")) return reply.code(403).send({ error: "No puedes pasar animales de esta finca" });
+    // Giving an animal away is a sale: only those who handle the farm's business, never a cowhand.
+    if (!role || !canManageTeam(role)) return reply.code(403).send({ error: "Solo el dueño o un administrador pueden pasar animales a otra persona" });
     const [animal] = await db.query<{ payload: Record<string, unknown> }>("SELECT payload FROM records WHERE table_name = 'animals' AND id = $1 AND farm_id = $2", [animalId, farmId]);
     if (!animal) return reply.code(404).send({ error: "Este animal todavía no está en la nube. Guárdalo en la nube y vuelve a intentar." });
+    if ((animal.payload.status ?? "activo") !== "activo") return reply.code(409).send({ error: "Este animal ya no está activo en la finca (vendido, muerto o dado de baja)" });
+    const [pending] = await db.query("SELECT 1 FROM transfers WHERE from_farm = $1 AND animal_id = $2 AND status = 'pendiente'", [farmId, animalId]);
+    if (pending) return reply.code(409).send({ error: "Este animal ya tiene un pase pendiente: espera a que lo acepten o lo rechacen" });
     const events = await db.query<{ payload: Record<string, unknown> }>("SELECT payload FROM records WHERE table_name = 'events' AND farm_id = $1 AND payload->>'animalId' = $2", [farmId, animalId]);
     const [farm] = await db.query<{ payload: { name?: string } }>("SELECT payload FROM records WHERE table_name = 'farms' AND id = $1", [farmId]);
     const id = randomUUID();
@@ -58,7 +63,7 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
     const body = Accept.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Elige la finca" });
     const role = (await farmRoles(db, req.user.sub)).get(body.data.farmId);
-    if (!role || !canWrite(role, "animals")) return reply.code(403).send({ error: "No puedes recibir animales en esa finca" });
+    if (!role || !canManageTeam(role)) return reply.code(403).send({ error: "Solo el dueño o un administrador pueden recibir animales en esa finca" });
     const [tr] = await db.query<{ from_farm: string; from_farm_name: string; animal_id: string; to_phone: string; status: string; price: number | null; payload: { animal: Record<string, unknown>; events: Record<string, unknown>[] } }>(
       "SELECT from_farm, from_farm_name, animal_id, to_phone, status, price, payload FROM transfers WHERE id = $1", [req.params.id],
     );
@@ -67,7 +72,18 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
     const now = new Date().toISOString();
     const today = todayDay();
     const newId = randomUUID();
-    await db.tx(async (t) => {
+    // Sold, dead or given away since the offer: it can't arrive twice.
+    const [still] = await db.query<{ payload: Record<string, unknown> }>("SELECT payload FROM records WHERE table_name = 'animals' AND id = $1 AND farm_id = $2", [tr.animal_id, tr.from_farm]);
+    if (!still || (still.payload.status ?? "activo") !== "activo") {
+      await db.query("UPDATE transfers SET status = 'rechazado' WHERE id = $1", [req.params.id]);
+      return reply.code(409).send({ error: "Ese animal ya no está disponible en la finca de quien te lo pasó" });
+    }
+    const full = await roomForAnimal(db, body.data.farmId);
+    if (full) return reply.code(403).send({ error: full });
+    const done = await db.tx(async (t) => {
+      // Claim the offer first: two taps on «Aceptar» (or two phones) can't bring the animal in twice.
+      const claimed = await t.query("UPDATE transfers SET status = 'aceptado', accepted_farm = $2, accepted_at = now() WHERE id = $1 AND status = 'pendiente' RETURNING id", [req.params.id, body.data.farmId]);
+      if (!claimed.length) return false;
       // Buyer's farm: the animal with its history, new ids, no lot or mother (they belong to the other farm).
       await put(t, "animals", newId, body.data.farmId, { ...tr.payload.animal, id: newId, farmId: body.data.farmId, lotId: undefined, motherId: undefined, fatherId: undefined, origin: "comprado", status: "activo", createdAt: now, updatedAt: now });
       for (const e of tr.payload.events) {
@@ -81,8 +97,17 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
       if (old) await put(t, "animals", tr.animal_id, tr.from_farm, { ...old.payload, status: "vendido", updatedAt: now });
       const exitId = randomUUID();
       await put(t, "events", exitId, tr.from_farm, { id: exitId, farmId: tr.from_farm, animalId: tr.animal_id, type: "baja", date: today, notes: `Vendido para cría o leche · a otro usuario de TrazAgro (${tr.to_phone})`, createdAt: now });
-      await t.query("UPDATE transfers SET status = 'aceptado', accepted_farm = $2, accepted_at = now() WHERE id = $1", [req.params.id, body.data.farmId]);
+      // The price goes to the books of both farms, as when an animal is bought or sold by hand in the app.
+      if (tr.price && tr.price > 0) {
+        const label = String(tr.payload.animal.name ?? (tr.payload.animal.tagVisual ? `#${tr.payload.animal.tagVisual}` : "animal"));
+        const buy = randomUUID();
+        await put(t, "movements", buy, body.data.farmId, { id: buy, farmId: body.data.farmId, kind: "gasto", category: "Compra de animales", amount: tr.price, date: today, description: `Compra de ${label} a ${tr.from_farm_name}`, animalId: newId, createdAt: now });
+        const sell = randomUUID();
+        await put(t, "movements", sell, tr.from_farm, { id: sell, farmId: tr.from_farm, kind: "ingreso", category: "Venta de animales", amount: tr.price, date: today, description: `Venta de ${label} a otro usuario de TrazAgro (${tr.to_phone})`, animalId: tr.animal_id, createdAt: now });
+      }
+      return true;
     });
+    if (!done) return reply.code(409).send({ error: "Este animal ya fue recibido o rechazado" });
     return { animalId: newId };
   });
 

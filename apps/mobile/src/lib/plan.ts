@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { addDays, NEXT_PLAN, PLANS, shortDate, todayDay, TRIAL_DAYS, type Plan, type PlanId } from "@trazagro/shared";
+import { addDays, NEXT_PLAN, PLANS, planForMoreFarms, shortDate, todayDay, TRIAL_DAYS, type Plan, type PlanId } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 
 /**
@@ -38,19 +38,20 @@ export type LimitResult =
   | { ok: true; notice?: { title: string; text: string } }
   | { ok: false; title: string; text: string; need?: PlanId };
 
-/** Before creating a farm: plans up to Pro allow 3 farms; more needs Gremio / Multi-finca. */
+/** Before creating a farm: Gratis allows 1, Esencial and Pro 3; more needs the next plan with room. */
 export async function checkNewFarm(db: SQLiteDatabase): Promise<LimitResult> {
   const plan = effectivePlan(await getPlanState(db));
   const { farms } = await usage(db);
   if (plan.farms === null || farms < plan.farms) return { ok: true };
+  const need = planForMoreFarms(farms);
   return {
-    ok: false, need: "gremio", title: `Tu plan permite ${plan.farms} fincas`,
-    text: `Ya tienes ${farms}. Para manejar más fincas necesitas el plan ${PLANS.gremio.name}. Tus fincas y sus datos siguen intactos.`,
+    ok: false, need, title: `Tu plan permite ${plan.farms === 1 ? "1 finca" : `${plan.farms} fincas`}`,
+    text: `Ya tienes ${farms}. Para manejar más fincas necesitas el plan ${PLANS[need].name}. Tus fincas y sus datos siguen intactos.`,
   };
 }
 
 /**
- * Before registering an animal in a real farm. Passing 20 animals on Gratis ends the free plan and gives
+ * Before registering an animal in a real farm. Passing the Gratis animal limit ends the free plan and gives
  * TRIAL_DAYS of the next plan as a gift (once). Over a paid plan's limit, new animals wait for the upgrade.
  */
 export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promise<LimitResult> {

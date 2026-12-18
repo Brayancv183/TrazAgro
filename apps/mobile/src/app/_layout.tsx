@@ -1,15 +1,25 @@
 import { Stack } from "expo-router";
-import { SQLiteProvider } from "expo-sqlite";
+import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { useFonts, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold } from "@expo-google-fonts/outfit";
 import { colors, fonts } from "@trazagro/shared";
 import { migrate } from "../db/schema";
 import { FarmProvider } from "../lib/farm";
 import { setupNotifications } from "../lib/notify";
+import { startAutoSync } from "../sync/auto";
+import { DesktopShell } from "../ui/web/DesktopShell";
+import { OffersLoader } from "../lib/offers";
 
 setupNotifications();
+
+/** Automatic backup: on returning to the app, after saving and when the signal comes back. */
+function AutoSync() {
+  const db = useSQLiteContext();
+  useEffect(() => startAutoSync(db), [db]);
+  return null;
+}
 
 export default function RootLayout() {
   const [dbError, setDbError] = useState<Error>();
@@ -35,11 +45,15 @@ export default function RootLayout() {
   return (
     <SQLiteProvider databaseName="trazagro.db" onInit={migrate} onError={setDbError}>
       <StatusBar style="light" />
+      <AutoSync />
+      <OffersLoader />
       <FarmProvider>
+        <DesktopShell>
         {/* iPhone-like push: slide from the right, full-screen swipe back on both platforms. */}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.crema }, animation: "ios_from_right", gestureEnabled: true, fullScreenGestureEnabled: true, animationMatchesGesture: true }}>
           <Stack.Screen name="bienvenida" options={{ animation: "fade", gestureEnabled: false }} />
         </Stack>
+        </DesktopShell>
       </FarmProvider>
     </SQLiteProvider>
   );

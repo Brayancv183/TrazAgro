@@ -7,6 +7,8 @@ const KEY = "trazagro.session";
 export interface Session {
   token: string;
   user: SessionUser;
+  /** Last time the server renewed the session (sync/auto.ts); it expires after 6 months without renewing. */
+  renewedAt?: string;
 }
 
 // SecureStore (Keychain / Keystore) on phones; it has no web version, so the web preview uses localStorage.
@@ -31,5 +33,13 @@ export async function loadSession(): Promise<Session | null> {
   }
 }
 
-export const saveSession = (s: Session) => store.set(JSON.stringify(s));
-export const clearSession = () => store.del();
+// Screens that depend on being signed in (the computer layout) are told when the session is saved or cleared.
+const listeners = new Set<() => void>();
+export function onSessionChange(fn: () => void) {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+const changed = () => listeners.forEach((fn) => fn());
+
+export const saveSession = async (s: Session) => { await store.set(JSON.stringify(s)); changed(); };
+export const clearSession = async () => { await store.del(); changed(); };

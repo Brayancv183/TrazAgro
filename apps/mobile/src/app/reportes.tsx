@@ -69,7 +69,7 @@ export default function ReportesScreen() {
     try {
       const r = await buildReport(db, farmId, picked, period, { onlyActive });
       if (!r) return;
-      const out: OutFile = format === "pdf" ? { kind: "pdf", name: `${r.fileBase}.pdf`, html: reportHtml(r, { logo: await logoDataUri(), qrApp: await appQr() }) } : { kind: "xlsx", name: `${r.fileBase}.xlsx`, base64: reportXlsx(r) };
+      const out: OutFile = format === "pdf" ? { kind: "pdf", name: `${r.fileBase}.pdf`, html: reportHtml(r, { logo: await logoDataUri(), qrApp: await appQr() }) } : { kind: "xlsx", name: `${r.fileBase}.xlsx`, base64: await reportXlsx(r) };
       const res = how === "share" ? await shareFile(out, r.title) : await saveFile(out, r.title);
       if (res === "cancelled") return;
       const list = [{ kind: picked, date: today, file: format === "pdf" ? "PDF" : "CSV" } as Recent, ...(data?.recent ?? [])].slice(0, 5);

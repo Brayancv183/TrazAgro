@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Text as SvgText } from "react-native-svg";
-import { colors, fonts, money, num, plural } from "@trazagro/shared";
+import { colors, fonts, GPS_MONTHLY, money, num, plural } from "@trazagro/shared";
 import { listAnimals, listLots } from "../db/repo";
 import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
@@ -52,7 +52,7 @@ export default function MapaScreen() {
     if (r !== "cancelled") setAsked(true);
   }
 
-  const gpsKit = CATALOG.filter((c) => c.group === "gps");
+  const gpsKit = CATALOG.filter((c) => c.group === "gps" && !c.service);
 
   return (
     <View style={{ flex: 1, backgroundColor: "#DCE8D2" }}>
@@ -156,7 +156,7 @@ export default function MapaScreen() {
               </View>
               <View style={s.state}>
                 <View style={[s.dotLive, { backgroundColor: "#A0A8A2" }]} />
-                <Txt size={13} color={colors.textMuted} style={{ flex: 1 }}>Con las orejeras GPS LoRa y un gateway en la casa verás cada animal en el mapa y te avisamos si sale del potrero. Sin plan de datos mensual.</Txt>
+                <Txt size={13} color={colors.textMuted} style={{ flex: 1 }}>{`Con las orejeras GPS LoRa y un gateway en la casa verás cada animal en el mapa y te avisamos si sale del potrero. Plan GPS: ${money(GPS_MONTHLY)} por collar al mes, aparte de tu plan.`}</Txt>
               </View>
               <Txt size={13} color={colors.textMuted}>{gpsKit.map((c) => `${c.name}: ${money(c.price)}`).join(" · ")}</Txt>
               <View style={{ flexDirection: "row", gap: 8 }}>

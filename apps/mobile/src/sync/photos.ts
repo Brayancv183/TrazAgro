@@ -56,7 +56,7 @@ export async function syncPhotos(db: SQLiteDatabase, token: string): Promise<{ u
     try {
       await api.uploadPhoto(token, {
         id: p.id!, farmId: p.farm_id!, animalId: p.animal_id ?? undefined, eventId: p.event_id ?? undefined, productId: p.product_id ?? undefined,
-        note: p.note ?? undefined, createdAt: p.created_at!, mime: img.mime, base64: img.base64,
+        movementId: p.movement_id ?? undefined, note: p.note ?? undefined, createdAt: p.created_at!, mime: img.mime, base64: img.base64,
       });
       await db.runAsync("UPDATE photos SET uploaded = 1 WHERE id = ?", p.id!);
       up += 1;
@@ -70,18 +70,23 @@ export async function syncPhotos(db: SQLiteDatabase, token: string): Promise<{ u
     let remote;
     try { remote = await api.farmPhotos(token, farmId); } catch { continue; }
     const have = new Set((await db.getAllAsync<{ id: string }>("SELECT id FROM photos WHERE farm_id = ?", farmId)).map((r) => r.id));
-    const withPhoto = new Set((await db.getAllAsync<{ product_id: string }>("SELECT product_id FROM photos WHERE farm_id = ? AND product_id IS NOT NULL", farmId)).map((r) => r.product_id));
-    // A product keeps one photo: only the newest one of each product comes down, and only if this phone has none.
-    const newestPerProduct = new Map<string, string>();
-    for (const m of remote) if (m.productId) newestPerProduct.set(m.productId, m.id);
-    const missing = remote.filter((m) => !have.has(m.id) && (!m.productId || (!withPhoto.has(m.productId) && newestPerProduct.get(m.productId) === m.id)));
+    const owners = await db.getAllAsync<{ product_id: string | null; movement_id: string | null }>(
+      "SELECT product_id, movement_id FROM photos WHERE farm_id = ? AND (product_id IS NOT NULL OR movement_id IS NOT NULL)", farmId);
+    const withPhoto = new Set(owners.map((r) => r.product_id ?? r.movement_id!));
+    // A product or a movement (receipt) keeps one photo: only the newest one comes down, and only if this phone has none.
+    const newestPerOwner = new Map<string, string>();
+    for (const m of remote) { const o = m.productId ?? m.movementId; if (o) newestPerOwner.set(o, m.id); }
+    const missing = remote.filter((m) => {
+      const o = m.productId ?? m.movementId;
+      return !have.has(m.id) && (!o || (!withPhoto.has(o) && newestPerOwner.get(o) === m.id));
+    });
     for (const m of missing.slice(0, DOWNLOAD_BATCH - down)) {
       try {
         const img = await api.photo(token, m.id);
         const uri = await storePhoto(m.id, img.mime, img.base64);
         await db.runAsync(
-          "INSERT OR IGNORE INTO photos (id,farm_id,animal_id,event_id,product_id,uri,note,created_at,uploaded) VALUES (?,?,?,?,?,?,?,?,1)",
-          m.id, m.farmId, m.animalId ?? null, m.eventId ?? null, m.productId ?? null, uri, m.note ?? null, m.createdAt,
+          "INSERT OR IGNORE INTO photos (id,farm_id,animal_id,event_id,product_id,movement_id,uri,note,created_at,uploaded) VALUES (?,?,?,?,?,?,?,?,?,1)",
+          m.id, m.farmId, m.animalId ?? null, m.eventId ?? null, m.productId ?? null, m.movementId ?? null, uri, m.note ?? null, m.createdAt,
         );
         down += 1;
       } catch {

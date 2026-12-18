@@ -3,10 +3,10 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import {
-  addDays, animalLabel, colors, daysBetween, GESTATION_DAYS, monthsBetween, plural, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay,
+  addDays, animalLabel, brucelosisCoverage, colors, daysBetween, GESTATION_DAYS, monthsBetween, plural, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay,
   type Animal, type ReproState, type ReproStatus,
 } from "@trazagro/shared";
-import { listAllAnimals, listAnimals, listFarmEvents, recordSimple } from "../db/repo";
+import { listAllAnimals, listAnimals, listFarmEvents, listProducts, recordSimple } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
 import { DateField, splitDay, toDay } from "../ui/DateField";
@@ -46,7 +46,7 @@ export default function ReproduccionScreen() {
   const [action, setAction] = useState<Action>();
   const [saved, setSaved] = useState<string>();
   const { data, reload } = useDbQuery(async (d) => {
-    const [animals, events, everyone] = await Promise.all([listAnimals(d, farmId), listFarmEvents(d, farmId), listAllAnimals(d, farmId)]);
+    const [animals, events, everyone, products] = await Promise.all([listAnimals(d, farmId), listFarmEvents(d, farmId), listAllAnimals(d, farmId), listProducts(d, farmId)]);
     const cows = animals
       .filter((a) => a.sex === "hembra" && monthsBetween(a.birthDate, today) >= 15)
       .map((cow) => ({ cow, status: reproStatus(events.filter((e) => e.animalId === cow.id), today) }));
@@ -54,7 +54,9 @@ export default function ReproduccionScreen() {
     const calves = everyone.filter((a) => a.origin === "nacido" && a.motherId && a.birthDate >= addDays(today, -365)).sort((x, y) => y.birthDate.localeCompare(x.birthDate));
     const birthsThisMonth = events.filter((e) => e.type === "parto" && e.date.slice(0, 7) === today.slice(0, 7)).length;
     const services = new Map(events.filter((e) => e.type === "servicio").map((e) => [`${e.animalId}:${e.date}`, e.notes ?? ""]));
-    return { cows, calves, byId, birthsThisMonth, services };
+    // Heifers 3-8 months old without brucelosis: what the Tienda suggestion is about.
+    const bruce = brucelosisCoverage(animals, events, products, today);
+    return { cows, calves, byId, birthsThisMonth, services, bruceMissing: bruce.total - bruce.vaccinated };
   }, [farmId]);
 
   const cows = data?.cows ?? [];
@@ -132,7 +134,8 @@ export default function ReproduccionScreen() {
           right={canEdit ? <HeaderAction label="Servicio o parto" onPress={() => { setSaved(undefined); setPicking(true); }} /> : undefined} />
 
         <View style={s.main}>
-          <OfferNudge where="reproduccion" />
+          <OfferNudge offer="of-vacunas" qty={data?.bruceMissing}
+            fact={data?.bruceMissing ? `${plural(data.bruceMissing, "ternera está", "terneras están")} en edad de brucelosis sin vacunar` : undefined} />
           {saved ? <Banner icon="check" tone="ok" title={saved} /> : null}
           <Rise index={0} style={{ flexDirection: "row", gap: 10 }}>
             <View style={[s.stat, { backgroundColor: colors.selva }]}>

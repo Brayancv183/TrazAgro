@@ -22,7 +22,7 @@ export default function NuevaFincaScreen() {
   const { selectFarm, refresh } = useFarm();
   const [name, setName] = useState("");
   const [municipality, setMunicipality] = useState("");
-  const [department, setDepartment] = useState("Huila");
+  const [department, setDepartment] = useState("");
   const [hectares, setHectares] = useState("");
   const [ica, setIca] = useState("");
   const [error, setError] = useState<string>();
@@ -82,8 +82,8 @@ export default function NuevaFincaScreen() {
           <Rise index={1} style={{ gap: 12 }}>
             <FField label="Nombre de la finca" value={name} onChangeText={(t) => { setError(undefined); setName(t); }} placeholder="Ej: Finca La Esperanza" autoCapitalize="words" />
             <View style={s.two}>
-              <View style={{ flex: 1 }}><FField label="Municipio" value={municipality} onChangeText={(t) => { setError(undefined); setMunicipality(t); }} placeholder="Ej: Pitalito" autoCapitalize="words" /></View>
-              <View style={{ flex: 1 }}><FField label="Departamento" value={department} onChangeText={(t) => { setError(undefined); setDepartment(t); }} autoCapitalize="words" /></View>
+              <View style={{ flex: 1 }}><FField label="Municipio" value={municipality} onChangeText={(t) => { setError(undefined); setMunicipality(t); }} placeholder="Ej: Montería" autoCapitalize="words" /></View>
+              <View style={{ flex: 1 }}><FField label="Departamento" value={department} onChangeText={(t) => { setError(undefined); setDepartment(t); }} placeholder="Ej: Córdoba" autoCapitalize="words" /></View>
             </View>
             <View style={s.two}>
               <View style={{ flex: 1 }}><FField label="Hectáreas (opcional)" value={hectares} onChangeText={(t) => { setError(undefined); setHectares(t); }} keyboardType="decimal-pad" placeholder="Ej: 45" /></View>

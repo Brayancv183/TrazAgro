@@ -37,7 +37,8 @@ export const toEvent = (r: Row): AnimalEvent => ({
 export const toProduct = (r: Row): Product => ({
   id: r.id, farmId: r.farm_id, name: r.name, kind: r.kind, unit: r.unit, stock: r.stock,
   withdrawalMilkDays: r.withdrawal_milk_days, withdrawalMeatDays: r.withdrawal_meat_days, expiresOn: r.expires_on ?? undefined,
-  minStock: r.min_stock ?? undefined,
+  minStock: r.min_stock ?? undefined, mlPerDose: r.ml_per_dose ?? undefined,
+  packSize: r.pack_size ?? undefined, packName: r.pack_name ?? undefined,
 });
 
 async function isDemoFarm(db: SQLiteDatabase, farmId: string) {
@@ -45,12 +46,17 @@ async function isDemoFarm(db: SQLiteDatabase, farmId: string) {
   return !!r?.is_demo;
 }
 
+let outboxListener: (() => void) | undefined;
+/** Called after every change waiting to go up (the automatic backup, sync/auto.ts, listens to it). */
+export function setOutboxListener(fn: (() => void) | undefined) { outboxListener = fn; }
+
 export async function outbox(db: SQLiteDatabase, farmId: string, table: string, id: string, op: "insert" | "update", payload: object) {
   if (await isDemoFarm(db, farmId)) return;
   await db.runAsync(
     "INSERT INTO sync_outbox (table_name, record_id, op, payload, created_at) VALUES (?,?,?,?,?)",
     table, id, op, JSON.stringify(payload), new Date().toISOString(),
   );
+  outboxListener?.();
 }
 
 export const toMovement = (r: Row): Movement => ({

@@ -20,3 +20,6 @@ apps/backend/.data/
 
 # Playwright screenshots
 apps/mobile/e2e/shots/
+
+# Archivos temporales de Word mientras un documento está abierto
+~$*

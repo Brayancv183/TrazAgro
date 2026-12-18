@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { APPEND_ONLY, canSeeMoney, canWrite, isNewer, ROLE_LABEL, SYNC_TABLES, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
 import type { Db } from "./db";
+import { roomForAnimal, roomForFarm } from "./plans";
+import { badRecord } from "./records";
 
 const PAGE = 500;
 
@@ -33,6 +35,8 @@ type Applied = string | undefined | { conflict: Record<string, unknown> };
  */
 async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncChange, origin: string | null): Promise<Applied> {
   if (c.payload.id !== c.id) return "El id no coincide con el registro";
+  const bad = badRecord(c.table, c.payload);
+  if (bad) return bad;
   const farmId = c.table === "farms" ? c.id : String(c.payload.farmId ?? "");
   if (!farmId) return "Falta farmId";
 
@@ -41,7 +45,9 @@ async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncCha
   );
 
   if (c.table === "farms" && !existing) {
-    // Whoever creates a farm owns it.
+    // Whoever creates a farm owns it, if their plan has room for one more.
+    const full = await roomForFarm(db, userId);
+    if (full) return full;
     await db.query("INSERT INTO farm_members (farm_id, user_id, role) VALUES ($1, $2, 'dueno') ON CONFLICT DO NOTHING", [farmId, userId]);
     mine.set(farmId, "dueno");
   }
@@ -51,6 +57,11 @@ async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncCha
   if (existing && existing.farm_id !== farmId) return "El registro pertenece a otra finca";
 
   if (existing && APPEND_ONLY.has(c.table)) return undefined;
+  // A new active animal counts against the owner's plan (existing data is never locked).
+  if (c.table === "animals" && (c.payload.status ?? "activo") === "activo" && (!existing || (existing.payload.status ?? "activo") !== "activo")) {
+    const full = await roomForAnimal(db, farmId);
+    if (full) return full;
+  }
   if (existing && !isNewer(c.payload, existing.payload)) return sameContent(c.payload, existing.payload) ? undefined : { conflict: existing.payload };
   await db.query(
     `INSERT INTO records (table_name, id, farm_id, payload, origin) VALUES ($1, $2, $3, $4, $5)

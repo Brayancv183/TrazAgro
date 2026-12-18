@@ -71,6 +71,9 @@ export default function LecheScreen() {
   const max = Math.max(1, ...days.map((d) => d.liters));
   const week = days.slice(-7);
   const weekAvg = week.reduce((n, d) => n + d.liters, 0) / 7;
+  // Liters this week against the week before: a real drop is what the sal mineralizada suggestion talks about.
+  const prevWeek = days.slice(0, 7).reduce((n, d) => n + d.liters, 0);
+  const drop = prevWeek > 0 ? Math.round((1 - (weekAvg * 7) / prevWeek) * 100) : 0;
   const todayL = days[days.length - 1]?.liters ?? 0;
   const perCowAvg = (id: string) => {
     const recs = (data?.milk ?? []).filter((m) => m.animalId === id && m.date > addDays(today, -7));
@@ -175,7 +178,7 @@ export default function LecheScreen() {
         </GreenHeader>
 
         <View style={s.main}>
-          <OfferNudge where="leche" />
+          <OfferNudge offer="of-sal" fact={drop >= 5 ? `La leche bajó ${drop} % esta semana frente a la anterior` : undefined} />
           {saved ? <Banner icon="check" tone="ok" title={saved} /> : null}
           {canMoney ? (
             <Tap accessibilityRole="button" accessibilityLabel="Anotar venta de leche en Costos" onPress={openSell} style={s.sell}>
@@ -276,7 +279,7 @@ export default function LecheScreen() {
             </View>
             {sellAuto ? (
               <>
-                <Field label="Precio por litro" value={sellPrice} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} />
+                <Field label="Precio por litro" value={sellPrice.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} />
                 <Txt size={13} color={colors.textMuted}>Cada vez que anotes un ordeño se suma su venta en Costos: litros × precio. No tienes que anotarla dos veces. Las correcciones de un ordeño no cambian el ingreso ya anotado.</Txt>
                 <Button label="Guardar precio" disabled={!(sellP > 0)} onPress={saveSale} />
               </>
@@ -284,7 +287,7 @@ export default function LecheScreen() {
               <>
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}><Field label="Litros vendidos" value={sellLiters} onChangeText={(t) => setSellLiters(clean(t))} keyboardType="decimal-pad" style={noOutline} /></View>
-                  <View style={{ flex: 1 }}><Field label="Precio por litro" value={sellPrice} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} /></View>
+                  <View style={{ flex: 1 }}><Field label="Precio por litro" value={sellPrice.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} /></View>
                 </View>
                 <Txt size={12} color={tooMuch ? colors.danger : colors.textMuted}>
                   {tooMuch ? `Es más de lo producido: en los últimos 30 días quedan ${num(available)} L sin vender.` : `Quedan ${num(available)} L producidos sin vender en los últimos 30 días.`}

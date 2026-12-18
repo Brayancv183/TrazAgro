@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, money, PLAN_LIST, shortDate, todayDay } from "@trazagro/shared";
+import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, YEAR_MONTHS } from "@trazagro/shared";
 import { effectivePlan, getPlanState } from "../lib/plan";
 import { useDbQuery } from "../lib/useDb";
 import { useFarm } from "../lib/farm";
@@ -24,11 +24,11 @@ export default function SuscripcionScreen() {
   const onTrial = !!state?.trial && state.trial.until >= today;
   const [yearly, setYearly] = useState(false);
   const [asked, setAsked] = useState<string>();
-  const price = (m: number) => money(yearly ? m * 10 : m);
+  const price = (m: number) => money(yearly ? m * YEAR_MONTHS : m);
   const per = yearly ? "/ año" : "/ mes";
 
   async function want(plan: (typeof PLANS)[number]) {
-    const text = `Hola, quiero el plan ${plan.name} (${plan.from ? "desde " : ""}${price(plan.month)} ${per}) de TrazAgro para ${farm?.name ?? "mi finca"}.`;
+    const text = `Hola, quiero el plan ${plan.name} (${plan.from ? "desde " : ""}${price(plan.month)}${plan.per ? ` ${plan.per}` : ""} ${per}) de TrazAgro para ${farm?.name ?? "mi finca"}.`;
     const r = await shareText("Plan TrazAgro", text);
     if (r !== "cancelled") setAsked(plan.name);
   }
@@ -63,7 +63,7 @@ export default function SuscripcionScreen() {
               {onTrial ? "$0 " : current && current.month ? `${price(current.month)} ` : "$0 "}<Txt w="bold" size={14} color={colors.onDarkMuted}>{onTrial ? `hasta el ${shortDate(state!.trial!.until)}` : current && current.month ? per : "para siempre"}</Txt>
             </Txt>
             <Txt size={13} color="#DDE7DE" style={{ lineHeight: 19 }}>
-              {current ? `${current.animals === null ? "Animales ilimitados" : `Hasta ${current.animals} animales`} · ${current.farms === null ? "fincas ilimitadas" : `hasta ${current.farms} fincas`}${current.storeDiscount ? ` · ${current.storeDiscount} % en la Tienda` : ""}. Si pasas el tope, tus datos nunca se bloquean.` : ""}
+              {current ? `${current.animals === null ? "Animales ilimitados" : `Hasta ${current.animals} animales`} · ${current.farms === null ? "fincas ilimitadas" : `hasta ${current.farms} ${current.farms === 1 ? "finca" : "fincas"}`}${current.storeDiscount ? ` · ${current.storeDiscount} % en la Tienda` : ""}. Si pasas el tope, tus datos nunca se bloquean.` : ""}
             </Txt>
           </View>
         </Rise>
@@ -78,7 +78,7 @@ export default function SuscripcionScreen() {
                 {p.id === "pro" ? <View style={[s.badge, { backgroundColor: colors.limaSoft }]}><Txt w="extrabold" size={11} color={colors.selva}>Recomendado</Txt></View> : null}
               </View>
               <Txt w="extrabold" size={24} style={{ letterSpacing: -0.5 }}>
-                {`${p.from ? "Desde " : ""}${price(p.month)}${p.from ? "+" : ""} `}<Txt w="bold" size={14} color={colors.textMuted}>{per}</Txt>
+                {`${p.from ? "Desde " : ""}${price(p.month)} `}<Txt w="bold" size={14} color={colors.textMuted}>{`${p.per ? `${p.per} ` : ""}${per}`}</Txt>
               </Txt>
               <Txt size={13} color={colors.textMuted} style={{ lineHeight: 19 }}>{p.desc}</Txt>
               <Tap accessibilityRole="button" accessibilityLabel={`Lo quiero: ${p.name}`} onPress={() => want(p)} style={[s.want, p.id === "pro" && { backgroundColor: colors.selva }]}>
@@ -88,7 +88,24 @@ export default function SuscripcionScreen() {
           </Rise>
         ))}
 
-        <Rise index={5}>
+        <Rise index={PLANS.length + 1}>
+          <View style={s.card}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Icon name="gps" color={colors.info} size={22} />
+              <Txt w="extrabold" size={18} style={{ flex: 1 }}>Plan GPS</Txt>
+              <View style={[s.badge, { backgroundColor: colors.infoSoft }]}><Txt w="extrabold" size={11} color={colors.info}>Aparte</Txt></View>
+            </View>
+            <Txt w="extrabold" size={24} style={{ letterSpacing: -0.5 }}>
+              {`${price(GPS_MONTHLY)} `}<Txt w="bold" size={14} color={colors.textMuted}>{`por collar ${per}`}</Txt>
+            </Txt>
+            <Txt size={13} color={colors.textMuted} style={{ lineHeight: 19 }}>Se suma a cualquier plan · cada animal en el mapa, geocerca y aviso si sale del potrero · necesita orejeras GPS y un gateway</Txt>
+            <Tap accessibilityRole="button" accessibilityLabel="Pedir el plan GPS en la Tienda" onPress={() => router.push("/tienda")} style={s.want}>
+              <Txt w="bold" size={14} color={colors.selva}>Pedirlo en la Tienda</Txt>
+            </Tap>
+          </View>
+        </Rise>
+
+        <Rise index={PLANS.length + 2}>
           <Tap accessibilityRole="link" accessibilityLabel="Aretes y GPS para tu finca" onPress={() => router.push("/tienda")} style={s.shop}>
             <View style={s.shopIcon}><Icon name="tag" color="#FFFFFF" size={22} /></View>
             <View style={{ flex: 1, gap: 2 }}>

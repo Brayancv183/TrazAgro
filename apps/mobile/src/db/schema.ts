@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { seedDemo, seedDemoV5 } from "./seed";
 
-const DATABASE_VERSION = 12;
+const DATABASE_VERSION = 15;
 
 /** Runs before the app renders (SQLiteProvider onInit). Each block upgrades one version. */
 export async function migrate(db: SQLiteDatabase) {
@@ -207,6 +207,24 @@ ALTER TABLE lots ADD COLUMN rest_days INTEGER;
     // Photos backed up in the cloud: 1 once this phone uploaded it (or it came down from the cloud).
     await db.execAsync("ALTER TABLE photos ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;");
     version = 12;
+  }
+
+  if (version === 12) {
+    // How many ml one dose is, so a dose can be written in ml or in dosis.
+    await db.execAsync("ALTER TABLE products ADD COLUMN ml_per_dose REAL;");
+    version = 13;
+  }
+
+  if (version === 13) {
+    // Contenido por envase: a «frasco de 500 ml» to buy in frascos and apply in ml.
+    await db.execAsync("ALTER TABLE products ADD COLUMN pack_size REAL; ALTER TABLE products ADD COLUMN pack_name TEXT;");
+    version = 14;
+  }
+
+  if (version === 14) {
+    // Foto del recibo: a photo tied to a Costos movement.
+    await db.execAsync("ALTER TABLE photos ADD COLUMN movement_id TEXT;");
+    version = 15;
   }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);

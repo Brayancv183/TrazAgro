@@ -8,6 +8,8 @@ import { colors, fonts, normalizePhone, plural } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { clearSession, loadSession, saveSession, type Session } from "../lib/session";
+import { getPref, setPref } from "../db/core";
+import { EXPIRED_PREF } from "../sync/auto";
 import { clearAccountData, conflictDiff, discardRejected, dropConflict, keepMine, runSync, syncStatus, type SyncStatus } from "../sync/engine";
 import { Icon } from "../ui/Icon";
 import { Button, HeaderButton, Txt } from "../ui/kit";
@@ -43,11 +45,19 @@ export default function CuentaScreen() {
   const [devCode, setDevCode] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [erase, setErase] = useState<string>(); // undefined: closed; text: what they typed to confirm
   const [message, setMessage] = useState<Msg>();
 
   const refresh = useCallback(async () => {
-    setSession(await loadSession());
+    const s = await loadSession();
+    setSession(s);
     setStatus(await syncStatus(db));
+    // The session ran out (6 months without a backup): bring the number back and say why they must enter again.
+    const expired = s ? undefined : await getPref(db, EXPIRED_PREF);
+    if (expired) {
+      setPhone((p) => p || expired.replace("+57", ""));
+      setMessage((m) => m ?? { tone: "warn", text: "Tu sesión venció porque pasaron 6 meses sin guardar en la nube. Tus datos siguen en este celular: entra de nuevo con tu número para seguir respaldándolos." });
+    }
   }, [db]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
@@ -74,7 +84,8 @@ export default function CuentaScreen() {
 
   const verify = () => act(async () => {
     const res = await api.verifyCode(phone, code.trim());
-    await saveSession(res);
+    await saveSession({ ...res, renewedAt: new Date().toISOString() });
+    await setPref(db, EXPIRED_PREF, "");
     setCodeSent(false);
     setCode("");
     const r = await runSync(db, res.token);
@@ -96,9 +107,33 @@ export default function CuentaScreen() {
     act(async () => {
       await clearAccountData(db);
       await clearSession();
+      await setPref(db, EXPIRED_PREF, "");
       setConfirmLogout(false);
     });
   };
+
+  // A lost or stolen phone: every session of the account ends, this one too. Unsent changes would be lost, so they go first.
+  const logoutEverywhere = () => {
+    if (status?.pending) return setMessage({ tone: "warn", text: `Primero toca «Guardar en la nube ahora»: tienes ${status.pending} cambios sin subir que se perderían.` });
+    act(async () => {
+      await api.logoutAll(session!.token);
+      await clearAccountData(db);
+      await clearSession();
+      await setPref(db, EXPIRED_PREF, "");
+      setMessage({ tone: "ok", text: "Se cerró la sesión en todos los celulares. Para volver a entrar usa tu número y el código por SMS." });
+    });
+  };
+
+  // Google Play and Ley 1581: the person can erase their account and data from the app.
+  const deleteAccount = () => act(async () => {
+    await api.deleteAccount(session!.token);
+    await clearAccountData(db);
+    await clearSession();
+    await setPref(db, EXPIRED_PREF, "");
+    setErase(undefined);
+    setPhone("");
+    setMessage({ tone: "ok", text: "Tu cuenta se borró. Si vuelves a entrar con tu número empiezas con una cuenta nueva y vacía." });
+  });
 
   if (session === undefined) return <View style={{ flex: 1, backgroundColor: colors.crema }} />;
 
@@ -238,6 +273,37 @@ export default function CuentaScreen() {
           )}
           <Txt size={13} color={colors.textMuted} style={{ textAlign: "center", paddingHorizontal: 8 }}>Al cerrar sesión se borran de este celular tus fincas; vuelven al iniciar sesión otra vez.</Txt>
         </Rise>
+
+        <Rise index={6} style={{ gap: 10, marginTop: 8 }}>
+          <Tap accessibilityRole="button" accessibilityLabel="Cerrar sesión en todos los celulares" disabled={busy} onPress={logoutEverywhere} style={{ alignSelf: "center", padding: 10 }}>
+            <Txt w="semibold" size={14} color={colors.danger} style={{ textDecorationLine: "underline" }}>¿Perdiste el celular? Cerrar sesión en todos</Txt>
+          </Tap>
+          {erase === undefined ? (
+            <Tap accessibilityRole="button" accessibilityLabel="Borrar mi cuenta" disabled={busy} onPress={() => setErase("")} style={{ alignSelf: "center", padding: 10 }}>
+              <Txt w="semibold" size={14} color={colors.danger} style={{ textDecorationLine: "underline" }}>Borrar mi cuenta</Txt>
+            </Tap>
+          ) : (
+            <View accessibilityRole="alert" style={s.confirm}>
+              <Txt w="bold" size={15} color={colors.urgentText}>¿Borrar tu cuenta para siempre?</Txt>
+              <Txt size={14} color={colors.urgentText} style={{ lineHeight: 20 }}>
+                Se borran tu cuenta, las fincas donde eres el dueño con sus animales, fotos y registros (también para las personas de tu equipo) y tu acceso a las fincas de otros. No se puede deshacer.
+              </Txt>
+              <Txt w="semibold" size={13} color={colors.urgentText}>Escribe BORRAR para confirmar</Txt>
+              <TextInput value={erase} onChangeText={setErase} autoCapitalize="characters" autoCorrect={false} placeholder="BORRAR"
+                accessibilityLabel="Escribe BORRAR para confirmar" style={s.eraseInput} placeholderTextColor={colors.textMuted} />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <View style={{ flex: 1 }}><Tap accessibilityRole="button" accessibilityLabel="Cancelar" onPress={() => setErase(undefined)} style={[s.confirmBtn, { backgroundColor: colors.card }]}>
+                  <Txt w="bold" size={14}>Cancelar</Txt>
+                </Tap></View>
+                <View style={{ flex: 1.6 }}><Tap accessibilityRole="button" accessibilityLabel="Borrar mi cuenta para siempre"
+                  disabled={busy || erase.trim().toUpperCase() !== "BORRAR"} onPress={deleteAccount}
+                  style={[s.confirmBtn, { backgroundColor: colors.danger, opacity: erase.trim().toUpperCase() === "BORRAR" ? 1 : 0.45 }]}>
+                  <Txt w="bold" size={14} color={colors.onDark}>{busy ? "Borrando…" : "Borrar para siempre"}</Txt>
+                </Tap></View>
+              </View>
+            </View>
+          )}
+        </Rise>
       </View>
     </ScrollView>
   );
@@ -348,7 +414,7 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
             <Path d="M0 150V100C90 60 170 70 240 105s110 30 150 10v35z" fill={colors.pasto} />
             <Path d="M0 150v-20c100-30 200-20 280 0s90 10 110 0v20z" fill={colors.link} />
           </Svg>
-          <Txt w="semibold" size={11} color={colors.onDark} style={{ position: "absolute", left: 0, right: 0, bottom: 12 + insets.bottom, textAlign: "center", letterSpacing: 2.6 }}>FUNCIONA SIN INTERNET</Txt>
+          <Txt w="semibold" size={11} color={colors.onDark} style={{ position: "absolute", left: 0, right: 0, bottom: 12 + Math.min(insets.bottom, 34), textAlign: "center", letterSpacing: 2.6 }}>FUNCIONA SIN INTERNET</Txt>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -377,5 +443,6 @@ const s = StyleSheet.create({
   dev: { flexDirection: "row", gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   logout: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: "#F5C2C2", backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   confirm: { gap: 10, padding: 14, borderRadius: 20, backgroundColor: colors.dangerSoft },
+  eraseInput: { height: 48, borderRadius: 14, backgroundColor: colors.card, paddingHorizontal: 14, fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   confirmBtn: { minHeight: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
 });

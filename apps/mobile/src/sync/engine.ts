@@ -3,13 +3,14 @@ import { APPEND_ONLY, SYNC_TABLES, type SyncChange, type SyncTable } from "@traz
 import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
 import { syncPhotos } from "./photos";
+import { setPref } from "../db/core";
 
 /** Local columns per synced table. Payload keys are camelCase versions of these. */
 const COLUMNS: Record<SyncTable, string[]> = {
   farms: ["id", "name", "municipality", "department", "hectares", "ica_registration", "created_at", "updated_at"],
   lots: ["id", "farm_id", "name", "purpose", "max_days", "rest_days"],
   animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "tags", "status", "created_at", "updated_at"],
-  products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on", "min_stock"],
+  products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on", "min_stock", "ml_per_dose", "pack_size", "pack_name"],
   events: ["id", "farm_id", "animal_id", "type", "date", "product_id", "dose", "quantity", "weight_kg", "weight_method", "calf_id", "notes", "created_by", "created_at"],
   movements: ["id", "farm_id", "kind", "category", "amount", "date", "description", "animal_id", "receipt_uri", "created_at"],
   milk: ["id", "farm_id", "date", "session", "animal_id", "liters", "created_at", "updated_at", "deleted"],
@@ -69,7 +70,7 @@ const TABLE_LABEL: Record<SyncTable, string> = { farms: "Finca", lots: "Lote", a
 const FIELD_LABEL: Record<string, string> = {
   name: "Nombre", tagVisual: "Arete", rfid: "Chip", sex: "Sexo", breed: "Raza", birthDate: "Nacimiento", lotId: "Lote", status: "Estado",
   liters: "Litros", session: "Ordeño", date: "Fecha", stock: "Cantidad", unit: "Unidad", purpose: "Uso", tags: "Etiquetas", notes: "Nota",
-  municipality: "Municipio", hectares: "Hectáreas", deleted: "Borrado", minStock: "Mínimo", expiresOn: "Vence",
+  municipality: "Municipio", hectares: "Hectáreas", deleted: "Borrado", minStock: "Mínimo", mlPerDose: "ml por dosis", expiresOn: "Vence",
 };
 
 function conflictLabel(table: SyncTable, p: Record<string, unknown>) {
@@ -215,6 +216,14 @@ async function doSync(db: SQLiteDatabase, token: string): Promise<SyncResult> {
     result.photosDown = p.down;
   } catch {
     // Next sync tries again.
+  }
+  // 5. The plan as the server enforces it, so the phone warns at the same limits.
+  try {
+    const plan = await api.myPlan(token);
+    await setPref(db, "plan", plan.plan);
+    await setPref(db, "plan_trial", plan.trial ? JSON.stringify(plan.trial) : plan.trialUsed ? JSON.stringify({ plan: "esencial", until: "2000-01-01" }) : "");
+  } catch {
+    // Keeps the last known plan.
   }
   return result;
 }

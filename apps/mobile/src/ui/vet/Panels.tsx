@@ -81,7 +81,7 @@ export function CercaPanel() {
         </View>
       ) : null}
       {list && !others.length ? (
-        <Empty title={`Todavía no hay veterinarios en ${farm?.municipality ?? "tu zona"}`} text="Estamos sumando veterinarios verificados del Huila. Si conoces uno, invítalo a registrarse aquí." />
+        <Empty title={`Todavía no hay veterinarios en ${farm?.municipality ?? "tu zona"}`} text="Estamos sumando veterinarios verificados en todo el país. Si conoces uno, invítalo a registrarse aquí." />
       ) : null}
       {others.map((v) => (
         <View key={v.id} style={s.card}>
@@ -131,7 +131,7 @@ function VetForm({ mine, onDone }: { mine?: VetListing; onDone: () => void }) {
   const [license, setLicense] = useState(mine?.license ?? "");
   const [phone, setPhone] = useState(mine?.phone.replace(/^\+57/, "") ?? "");
   const [municipality, setMunicipality] = useState(mine?.municipality ?? farm?.municipality ?? "");
-  const [department, setDepartment] = useState(mine?.department ?? farm?.department ?? "Huila");
+  const [department, setDepartment] = useState(mine?.department ?? farm?.department ?? "");
   const [services, setServices] = useState<string[]>(mine?.services ?? []);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);

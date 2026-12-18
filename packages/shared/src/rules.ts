@@ -106,6 +106,38 @@ export function doseAmount(dose: string): number | undefined {
   return m ? Number(m[0]) : undefined;
 }
 
+/** Measure units that can be converted between each other: [family, factor to the family's base]. */
+const MEASURE: [RegExp, "vol" | "mass", number][] = [
+  [/^(ml|cc|mililitros?|cm3)$/, "vol", 1],
+  [/^(l|lt|lts|litros?)$/, "vol", 1000],
+  [/^(g|gr|grs|gramos?)$/, "mass", 1],
+  [/^(kg|kgs|kilos?|kilogramos?)$/, "mass", 1000],
+];
+const measureOf = (unit: string) => MEASURE.find(([re]) => re.test(unit.trim().toLowerCase().replace(/\.$/, "")));
+
+/**
+ * The dose expressed in the product's inventory unit, so the right amount leaves the inventory. "200 ml" of a product
+ * kept in litros takes 0,2 l; a dose in ml of a product kept in frascos cannot be converted (a frasco can hold any
+ * amount), so it returns a problem instead of taking 200 frascos.
+ */
+export function doseInUnit(dose: string, productUnit: string): { amount?: number; problem?: string } {
+  const m = dose.replace(",", ".").match(/(\d+(?:\.\d+)?)\s*([a-zA-ZáéíóúÁÉÍÓÚ0-9.]*)/);
+  if (!m) return {};
+  const n = Number(m[1]);
+  const written = m[2]!.toLowerCase();
+  if (!written) return { amount: n };
+  const from = measureOf(written);
+  const to = measureOf(productUnit);
+  if (from && to) {
+    if (from[1] !== to[1]) return { problem: `La dosis está en ${written} y el producto se lleva en ${productUnit}: no se pueden convertir.` };
+    return { amount: Math.round(((n * from[2]) / to[2]) * 1000) / 1000 };
+  }
+  if (from && !to) {
+    return { problem: `Este producto se lleva en ${productUnit}, no en ${written}. Escribe la dosis en ${productUnit}, o en Inventario cambia la unidad del producto a ${written} (por ejemplo, 4 frascos de 500 ml = 2000 ml) para descontar exacto.` };
+  }
+  return { amount: n };
+}
+
 export function inWithdrawal(w: Withdrawal, today: string): { milk: boolean; meat: boolean } {
   return { milk: !!w.milkUntil && today <= w.milkUntil, meat: !!w.meatUntil && today <= w.meatUntil };
 }
@@ -194,4 +226,56 @@ export function weightFromTape(girthCm: number, lengthCm?: number): number | und
   if (!(girthCm >= 60 && girthCm <= 260)) return undefined;
   const kg = lengthCm && lengthCm >= 50 && lengthCm <= 250 ? (girthCm * girthCm * lengthCm) / 10838 : 0.0000851 * girthCm ** 3;
   return Math.round(kg);
+}
+
+/** Containers a product can come in (Inventario «Contenido por envase»). */
+export const PACKS = ["frasco", "bulto", "caja", "sobre", "tarro", "galón"] as const;
+
+/** «frasco» → «frascos», «galón» → «galones». */
+export function packPlural(name: string, n: number): string {
+  if (n === 1) return name;
+  if (name === "galón") return "galones";
+  return /[aeiou]$/i.test(name) ? `${name}s` : `${name}es`;
+}
+
+/**
+ * Stock in containers, in words: 1.250 ml in frascos of 500 → «2 frascos y medio», 1.400 → «2,8 frascos»,
+ * 1.000 → «2 frascos». Undefined without a container size.
+ */
+export function inPacks(stock: number, packSize?: number, packName = "frasco"): string | undefined {
+  if (!packSize || packSize <= 0 || stock <= 0) return undefined;
+  const n = stock / packSize;
+  const whole = Math.floor(n + 1e-9);
+  const rest = n - whole;
+  if (rest < 0.005) return `${whole} ${packPlural(packName, whole)}`;
+  if (Math.abs(rest - 0.5) < 0.005) return whole ? `${whole} ${packPlural(packName, whole)} y medio` : `medio ${packName}`;
+  const tenths = Math.round(n * 10) / 10;
+  return `${String(tenths).replace(".", ",")} ${packPlural(packName, tenths === 1 ? 1 : 2)}`;
+}
+
+const isDosisUnit = (u: string) => /^dosis$/i.test(u.trim());
+const isMlUnit = (u: string) => /^(ml|cc)$/i.test(u.trim());
+
+/**
+ * Units a dose can be written in for a product: always its own unit and, when the product says how many ml one dose
+ * is, the other one too (ml ↔ dosis).
+ */
+export function doseUnits(unit: string, mlPerDose?: number): string[] {
+  const u = unit.trim();
+  if (mlPerDose && mlPerDose > 0) {
+    if (isDosisUnit(u)) return [u, "ml"];
+    if (isMlUnit(u)) return [u, "dosis"];
+  }
+  return [u];
+}
+
+/** A dose written in `written` (one of `doseUnits`) as an amount in the product's own unit, rounded to 0,01. */
+export function doseToStock(value: number, written: string, unit: string, mlPerDose?: number): number | undefined {
+  if (!(value > 0)) return undefined;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (written.trim().toLowerCase() === unit.trim().toLowerCase()) return value;
+  if (!mlPerDose || mlPerDose <= 0) return undefined;
+  if (isDosisUnit(unit) && isMlUnit(written)) return round(value / mlPerDose);
+  if (isMlUnit(unit) && isDosisUnit(written)) return round(value * mlPerDose);
+  return undefined;
 }

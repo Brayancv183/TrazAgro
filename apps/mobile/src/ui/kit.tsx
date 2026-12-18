@@ -7,6 +7,7 @@ import { colors, fonts, radius, shadow } from "@trazagro/shared";
 import { Icon, type IconName } from "./Icon";
 import { EASE, Tap } from "./motion";
 import { MAX_FONT_SCALE, useScale } from "./scale";
+import { useDesktop } from "./web/desktop";
 
 type Weight = keyof typeof fonts;
 
@@ -162,11 +163,15 @@ export function Button({ label, onPress, kind = "primary", icon, disabled, style
   );
 }
 
-/** Floating selva action button with a lima "+": round, or extended with a label ("Anotar", "Nuevo"). Sits above the tab bar. */
+/**
+ * Floating selva action button with a lima "+": round, or extended with a label ("Anotar", "Nuevo"). Sits above the tab bar;
+ * on the computer there is no tab bar, so it drops to the corner.
+ */
 export function Fab({ label, accessibilityLabel, onPress, bottom = 98 }: { label?: string; accessibilityLabel: string; onPress: () => void; bottom?: number }) {
+  const desktop = useDesktop();
   return (
     <Tap accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress}
-      style={[s.fab, { bottom }, label ? { paddingLeft: 16, paddingRight: 20 } : { width: 58, height: 58, borderRadius: 29 }]}>
+      style={[s.fab, { bottom: desktop ? Math.max(28, bottom - 70) : bottom }, label ? { paddingLeft: 16, paddingRight: 20 } : { width: 58, height: 58, borderRadius: 29 }]}>
       <Icon name="plus" color={colors.lima} size={label ? 22 : 26} width={2.8} />
       {label ? <Txt w="bold" size={16} color={colors.onDark}>{label}</Txt> : null}
     </Tap>
@@ -230,6 +235,8 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
   const { height: screenH } = useWindowDimensions();
+  // On the computer a sheet rising from the bottom of a wide window looks lost: it opens as a centered window instead.
+  const desktop = useDesktop();
   const [mounted, setMounted] = useState(open);
   const v = useState(() => new Animated.Value(0))[0];
   const travel = Dimensions.get("window").height;
@@ -248,14 +255,17 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: v }]}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Cerrar" />
       </Animated.View>
+      <View style={desktop ? s.sheetCenter : StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View accessibilityViewIsModal
-        style={[s.sheet, {
+        style={[s.sheet, desktop ? [s.sheetDesk, {
+          maxHeight: screenH - 80, opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+        }] : {
           // With the keyboard open the sheet sits right on top of it and its content scrolls, so the field being typed in stays visible.
           bottom: keyboard, maxHeight: keyboard ? screenH - keyboard - insets.top - 12 : "92%",
           paddingBottom: keyboard ? 14 : insets.bottom + 28,
           transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }) }],
         }]}>
-        <View style={s.grip} />
+        {desktop ? null : <View style={s.grip} />}
         <View style={s.sheetHead}>
           <Txt w="extrabold" size={22} style={{ flex: 1 }}>{title}</Txt>
           <Tap accessibilityRole="button" accessibilityLabel="Cerrar" onPress={onClose} style={s.sheetClose}>
@@ -267,6 +277,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
           {children}
         </ScrollView>
       </Animated.View>
+      </View>
     </Modal>
   );
 }
@@ -288,6 +299,8 @@ const s = StyleSheet.create({
   menuIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   badge: { backgroundColor: colors.warnSoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "92%", backgroundColor: colors.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingTop: 10, paddingHorizontal: 16, gap: 16, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 40, shadowOffset: { width: 0, height: -10 }, elevation: 24 },
+  sheetDesk: { position: "relative", width: 560, borderRadius: 28, paddingTop: 22, paddingHorizontal: 22, paddingBottom: 24 },
+  sheetCenter: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 40 },
   grip: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: colors.grip },
   sheetHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   sheetClose: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },

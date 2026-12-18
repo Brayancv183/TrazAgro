@@ -1,4 +1,4 @@
-import type { Member, MyFarm, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
+import type { Member, MyFarm, PlanId, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
 
 /** A veterinarian of "Veterinarios cerca" (server: apps/backend/src/vets.ts). */
 export interface VetListing {
@@ -6,7 +6,7 @@ export interface VetListing {
 }
 
 /** A photo stored in the cloud, without the image (server: apps/backend/src/photos.ts). */
-export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; note?: string; createdAt: string; mime: string }
+export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; movementId?: string; note?: string; createdAt: string; mime: string }
 
 /** An animal another user wants to pass to this person (server: apps/backend/src/transfers.ts). */
 export interface IncomingTransfer {
@@ -14,8 +14,12 @@ export interface IncomingTransfer {
   animal: { name?: string; tagVisual?: string; sex?: string; breed?: string; birthDate?: string };
 }
 
-/** Server address. Set EXPO_PUBLIC_API_URL for a phone on the same Wi-Fi or for the deployed server. */
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
+/**
+ * Server address. Set EXPO_PUBLIC_API_URL for a phone on the same Wi-Fi or for the deployed server. Only development
+ * falls back to this computer: a release build without an address never sends a session anywhere (app.config.js
+ * also refuses to build the store version without an https:// address).
+ */
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? "http://localhost:4000" : "");
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -24,6 +28,7 @@ export class ApiError extends Error {
 }
 
 async function call<T>(path: string, init: RequestInit & { token?: string; device?: string } = {}): Promise<T> {
+  if (!API_URL) throw new ApiError(0, "Esta versión de la app no tiene servidor configurado");
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -42,6 +47,8 @@ async function call<T>(path: string, init: RequestInit & { token?: string; devic
 export const api = {
   requestCode: (phone: string) => call<OtpRequestResponse>("/auth/otp/request", { method: "POST", body: JSON.stringify({ phone }) }),
   verifyCode: (phone: string, code: string) => call<OtpVerifyResponse>("/auth/otp/verify", { method: "POST", body: JSON.stringify({ phone, code }) }),
+  /** A fresh 6-month session for a valid one. */
+  refresh: (token: string) => call<{ token: string }>("/auth/refresh", { method: "POST", token }),
   push: (token: string, changes: SyncChange[], device?: string) => call<PushResponse>("/sync/push", { method: "POST", token, device, body: JSON.stringify({ changes }) }),
   pull: (token: string, since: number, device?: string) => call<PullResponse>(`/sync/pull?since=${since}`, { token, device }),
   myFarms: (token: string) => call<MyFarm[]>("/me/farms", { token }),
@@ -56,6 +63,8 @@ export const api = {
     call<{ ok: true }>("/vets", { method: "POST", token, body: JSON.stringify(vet) }),
   shareAnimal: (token: string, farmId: string, animalId: string) =>
     call<{ url: string; expiresAt: string }>("/share/animal", { method: "POST", token, body: JSON.stringify({ farmId, animalId }) }),
+  revokeLinks: (token: string, farmId: string, animalId: string) =>
+    call<{ revoked: number }>("/share/animal", { method: "DELETE", token, body: JSON.stringify({ farmId, animalId }) }),
   vetAsk: (token: string, messages: { role: "user" | "assistant"; content: string }[]) =>
     call<{ answer: string }>("/vet/ask", { method: "POST", token, body: JSON.stringify({ messages }) }),
   uploadPhoto: (token: string, p: CloudPhoto & { base64: string }) => call<{ ok: true }>("/photos", { method: "POST", token, body: JSON.stringify(p) }),
@@ -69,4 +78,10 @@ export const api = {
   rejectTransfer: (token: string, id: string) => call<{ ok: true }>(`/transfers/${encodeURIComponent(id)}/reject`, { method: "POST", token }),
   removeMember: (token: string, farmId: string, userId: string) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members/${userId}`, { method: "DELETE", token }),
+  /** Erases the account, the farms they own (for the whole team) and their access to others' farms. */
+  /** The plan the server enforces (no payments yet: set by hand or by the trial). */
+  myPlan: (token: string) => call<{ plan: PlanId; until?: string; trial?: { plan: PlanId; until: string }; trialUsed: boolean; effective: PlanId }>("/me/plan", { token }),
+  /** Ends every session of the account, this one included (lost or stolen phone). */
+  logoutAll: (token: string) => call<{ ok: true }>("/auth/logout-all", { method: "POST", token }),
+  deleteAccount: (token: string) => call<{ ok: true; farmsDeleted: number }>("/me", { method: "DELETE", token }),
 };
