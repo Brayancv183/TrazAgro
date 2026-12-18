@@ -15,7 +15,8 @@ import { Button, EarTag, Empty, Fab, GreenHeader, Kicker, Sheet, Txt, Wave } fro
 import { Rise, Tap } from "../../ui/motion";
 import { useScale } from "../../ui/scale";
 import { TAB_BAR_SPACE } from "../../ui/TabBar";
-import { CATALOG, OFFERS } from "../../ui/cuenta/catalog";
+import { CATALOG } from "../../ui/cuenta/catalog";
+import { useOffers } from "../../lib/offers";
 import { refreshReminders } from "../../lib/notify";
 import { useBrandRefresh } from "../../ui/BrandRefresh";
 import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
@@ -61,6 +62,7 @@ export default function InicioScreen() {
   const [creating, setCreating] = useState(false);
   const [picking, setPicking] = useState(false);
   const today = todayDay();
+  const offers = useOffers();
   const { data, reload } = useDbQuery(async (d) => (farm ? loadFarmBundle(d, farm.id) : null), [farm?.id]);
   const { data: alertsOff } = useDbQuery((d) => getAlertsOff(d, farm?.id ?? ""), [farm?.id]);
   const { scrollProps, overlay } = useBrandRefresh(async () => {
@@ -158,7 +160,7 @@ export default function InicioScreen() {
             </View>
           </Rise>
 
-          {OFFERS.filter((o) => o.until >= today && o.where.includes("inicio")).slice(0, 1).map((o) => {
+          {offers.filter((o) => o.until >= today && o.where.includes("inicio")).slice(0, 1).map((o) => {
             const item = CATALOG.find((c) => c.id === o.productId);
             return (
               <Rise key={o.id} index={5}>

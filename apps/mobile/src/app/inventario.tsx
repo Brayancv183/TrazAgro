@@ -276,7 +276,7 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
       {product.id ? null : (
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><FField label="Cantidad que tienes" value={stock} onChangeText={setStock} keyboardType="decimal-pad" placeholder="Ej: 100" /></View>
-          <View style={{ flex: 1 }}><FField label="Lo que costó (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /></View>
+          <View style={{ flex: 1 }}><FField label="Lo que costó (opcional)" value={price.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /></View>
         </View>
       )}
       {error ? <Banner icon="note" tone="danger" title={error} /> : null}
@@ -307,7 +307,7 @@ function BuyForm({ product, onSave }: { product: Product; onSave: (qty: number, 
       <Txt w="semibold" size={14} color={colors.textMuted}>¿Por qué entra?</Txt>
       <View style={s.chips}>{ADD_WHY.map((w) => <Chip key={w.id} label={w.label} active={why.id === w.id} onPress={() => setWhy(w)} />)}</View>
       <QtyField product={product} qty={qty} setQty={setQty} inPack={inPack} setInPack={setInPack} placeholder="Ej: 2" />
-      {why.price ? <FField label="Lo que pagaste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
+      {why.price ? <FField label="Lo que pagaste (opcional)" value={price.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
       {product.expiresOn ? <DateField label="Vencimiento del lote nuevo" value={expires} onChange={setExpires} /> : null}
       {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como gasto en Costos.</Txt> : null}
       <Button label="Sumar al inventario" disabled={!(total > 0) || !!wholeError(product.unit, total)} onPress={() => onSave(total, amount, product.expiresOn ? toDay(expires) : undefined, why.why)} />
@@ -361,7 +361,7 @@ function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: numb
       <View style={s.chips}>{OUT_WHY.map((w) => <Chip key={w.id} label={w.label} active={why === w.id} onPress={() => setWhy(w.id)} />)}</View>
       <QtyField product={product} qty={qty} setQty={setQty} inPack={inPack} setInPack={setInPack} placeholder={`Hay ${num(product.stock)}`} />
       {n > product.stock ? <Txt size={13} color={colors.danger}>{`Solo hay ${num(product.stock)} ${product.unit}.`}</Txt> : null}
-      {why === "vendi" ? <FField label="En cuánto la vendiste (opcional)" value={price} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
+      {why === "vendi" ? <FField label="En cuánto la vendiste (opcional)" value={price.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={setPrice} keyboardType="number-pad" placeholder="$" /> : null}
       {amount ? <Txt size={13} color={colors.textMuted}>Se anota {money(amount)} como ingreso en Costos.</Txt> : null}
       <Txt size={12} color={colors.textMuted}>Lo que aplicas a un animal se descuenta solo; no hace falta descartarlo.</Txt>
       <Button kind="danger" label="Descartar" disabled={!(n > 0 && n <= product.stock) || !!wholeError(product.unit, n)} onPress={() => onSave(n, amount || undefined)} />

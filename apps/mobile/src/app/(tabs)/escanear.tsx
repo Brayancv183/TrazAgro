@@ -33,7 +33,7 @@ const BRIGHT = "#66BB6A";
 export default function EscanearScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
-  const { farm, can } = useFarm();
+  const { farm, farms, can, selectFarm } = useFarm();
   const canEdit = can("events");
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [mode, setMode] = useState<Mode>("rfid");
@@ -43,6 +43,8 @@ export default function EscanearScreen() {
   const [batch, setBatch] = useState<Animal[]>([]);
   const [found, setFound] = useState<Animal>();
   const [notFound, setNotFound] = useState<string>();
+  /** A TrazAgro QR whose animal isn't on this phone (or not in this farm): an explanation, never "register it". */
+  const [qrMiss, setQrMiss] = useState<string>();
   const [last, setLast] = useState<string>();
   const { data: lots } = useDbQuery((d) => (farm ? listLots(d, farm.id) : Promise.resolve([])), [farm?.id]);
   const lotName = (a: Animal) => lots?.find((l) => l.id === a.lotId)?.name.split(" · ")[0];
@@ -51,13 +53,33 @@ export default function EscanearScreen() {
     const c = (raw ?? code).trim();
     if (!c || !farm) return input.current?.focus();
     setNotFound(undefined);
+    setQrMiss(undefined);
     // A TrazAgro QR label carries the animal id; anything else is looked up as an ear tag or chip number.
     const qr = parseAnimalCode(c);
     const byId = qr.id ? await getAnimal(db, qr.id) : null;
-    const a = byId && byId.farmId === farm.id ? byId : await findByTag(db, farm.id, qr.tag ?? c);
+    // The animal is in another farm of this phone: outside the corral, switch to that farm and open its ficha.
+    if (byId && byId.farmId !== farm.id && byId.status === "activo") {
+      const other = farms.find((f) => f.id === byId.farmId);
+      setCode("");
+      if (other && !corral) {
+        await selectFarm(other.id);
+        return router.push({ pathname: "/animal/[id]", params: { id: byId.id } });
+      }
+      setFound(undefined);
+      return setQrMiss(`${animalLabel(byId)} es de la finca ${other?.name ?? "otra finca"}${corral ? ": sal del corral y cámbiate de finca para leerlo." : "."}`);
+    }
+    const a = byId && byId.farmId === farm.id ? byId : qr.id ? (qr.tag ? await findByTag(db, farm.id, qr.tag) : null) : await findByTag(db, farm.id, c);
     setCode("");
     input.current?.focus();
-    if (!a || a.status !== "activo") { setFound(undefined); return setNotFound(c); }
+    if (!a || a.status !== "activo") {
+      setFound(undefined);
+      if (!qr.id) return setNotFound(c);
+      // Its QR is TrazAgro's but the animal isn't here: it belongs to someone else's farm or hasn't reached this phone yet.
+      return setQrMiss(byId ? `${animalLabel(byId)} ya no está activo en la finca (vendido, muerto o dado de baja).`
+        : "Este animal no está en este celular. Si es de tu finca, actualiza (desliza hacia abajo en Inicio) para traer lo último de la nube; si es de otra finca, pídele al dueño que te agregue en Usuarios.");
+    }
+    // A TrazAgro QR names one animal: open its ficha right away.
+    if (!corral && qr.id && raw) return router.push({ pathname: "/animal/[id]", params: { id: a.id } });
     if (!corral) return setFound(a);
     setLast(batch.some((b) => b.id === a.id) ? `${animalLabel(a)} ya estaba en el corral` : `Agregado: ${animalLabel(a)}`);
     setBatch((b) => (b.some((x) => x.id === a.id) ? b : [a, ...b]));
@@ -72,7 +94,7 @@ export default function EscanearScreen() {
   }
 
   const reader = (dark: boolean) => (
-    <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setNotFound(undefined); setCode(t); }} onSubmitEditing={() => lookup()}
+    <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setNotFound(undefined); setQrMiss(undefined); setCode(t); }} onSubmitEditing={() => lookup()}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       placeholder="Arete o chip" placeholderTextColor={dark ? "rgba(221,231,222,0.55)" : "#9AA39D"} autoFocus returnKeyType="search" autoCapitalize="characters"
       blurOnSubmit={false} accessibilityLabel="Número del arete o del chip"
@@ -81,9 +103,9 @@ export default function EscanearScreen() {
 
   if (corral) {
     return (
-      <Corral batch={batch} last={last} canEdit={canEdit} reader={reader(false)} notFound={notFound} lotName={lotName}
+      <Corral batch={batch} last={last} canEdit={canEdit} reader={reader(false)} notFound={notFound} qrMiss={qrMiss} lotName={lotName}
         onAdd={() => lookup()} hasCode={!!code.trim()}
-        onExit={() => { setCorral(false); setBatch([]); setLast(undefined); setNotFound(undefined); }}
+        onExit={() => { setCorral(false); setBatch([]); setLast(undefined); setNotFound(undefined); setQrMiss(undefined); }}
         onRemove={(id) => setBatch((b) => b.filter((x) => x.id !== id))}
         onRegister={() => router.push({ pathname: "/evento/nuevo", params: { animalIds: batch.map((a) => a.id).join(",") } })}
         onNewAnimal={(tag) => router.push({ pathname: "/animal/nuevo", params: { tag } })} />
@@ -120,7 +142,7 @@ export default function EscanearScreen() {
           </View>
         </View>
 
-        <Rise index={1} key={found?.id ?? notFound ?? "idle"} style={s.sheet}>
+        <Rise index={1} key={found?.id ?? notFound ?? qrMiss ?? "idle"} style={s.sheet}>
           {found ? (
             <>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -147,6 +169,14 @@ export default function EscanearScreen() {
                 </Grow>
               </View>
             </>
+          ) : qrMiss ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={[s.short, { backgroundColor: colors.warnSoft }]}><Icon name="tag" color={colors.warn} size={22} /></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Txt w="extrabold" size={16}>Código QR de TrazAgro</Txt>
+                <Txt size={13} color={colors.textMuted}>{qrMiss}</Txt>
+              </View>
+            </View>
           ) : notFound ? (
             <>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -232,8 +262,8 @@ function RfidWaves() {
  * Modo corral, kept simple for the manga: read ear tags one after the other (a Bluetooth reader types them and
  * presses Enter), see the count and the list, then one button registers the same thing for all of them.
  */
-function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAdd, onExit, onRemove, onRegister, onNewAnimal }: {
-  batch: Animal[]; last?: string; canEdit: boolean; reader: React.ReactNode; notFound?: string; lotName: (a: Animal) => string | undefined; hasCode: boolean;
+function Corral({ batch, last, canEdit, reader, notFound, qrMiss, lotName, hasCode, onAdd, onExit, onRemove, onRegister, onNewAnimal }: {
+  batch: Animal[]; last?: string; canEdit: boolean; reader: React.ReactNode; notFound?: string; qrMiss?: string; lotName: (a: Animal) => string | undefined; hasCode: boolean;
   onAdd: () => void; onExit: () => void; onRemove: (id: string) => void; onRegister: () => void; onNewAnimal: (tag: string) => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -265,6 +295,11 @@ function Corral({ batch, last, canEdit, reader, notFound, lotName, hasCode, onAd
               <Icon name="plus" color={colors.onDark} size={22} width={2.6} />
             </Tap>
           </Rise>
+          {qrMiss ? (
+            <View style={s.warnRow}>
+              <Txt w="bold" size={14} color={colors.signalText} style={{ flex: 1 }}>{qrMiss}</Txt>
+            </View>
+          ) : null}
           {notFound ? (
             <View style={s.warnRow}>
               <Txt w="bold" size={14} color={colors.signalText} style={{ flex: 1 }}>{`No hay un animal activo con “${notFound}”`}</Txt>

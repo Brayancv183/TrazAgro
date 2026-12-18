@@ -80,7 +80,7 @@ if (run("campo")) {
   await r.step("vacuna a un lote", async () => {
     await app.go("/evento/nuevo");
     await app.tap("Siguiente"); await app.tap("Todo el Lote 1");
-    await app.tap("Siguiente"); await app.tap("Aftosa"); await app.fill("Ej: 2 dosis", "1");
+    await app.tap("Siguiente"); await app.tap("Vacuna: producto del inventario", 800); await app.tap("Aftosa bivalente", 600); await app.fill("0", "1");
     await app.tap("Siguiente"); await app.tap("Guardar registro", 1500);
     r.check("vacuna guardada", !!(await app.btn("Registrar otro")));
   });
@@ -119,8 +119,8 @@ if (run("finca")) {
   });
   await r.step("inventario compra y descarte", async () => {
     await app.go("/inventario");
-    await app.tap("Comprar Aftosa bivalente"); await app.wait(700);
-    await app.fill("Ej: 50", "10"); await app.tap("Sumar al inventario"); await app.wait(1000);
+    await app.tap("Agregar Aftosa bivalente"); await app.wait(700);
+    await app.fill("Ej: 2", "10"); await app.tap("Sumar al inventario"); await app.wait(1000);
     r.check("38 + 10 = 48", await app.has("48"));
     await app.tap("Descartar Aftosa bivalente"); await app.wait(700);
     await app.fill("Hay 48", "3"); await app.tap("Descartar", 400); await app.wait(1000);
@@ -131,7 +131,7 @@ if (run("finca")) {
     await app.tap("Registrar otra finca"); await app.wait(900);
     await app.tap("Guardar finca"); await app.wait(500);
     r.check("campos obligatorios", await app.has("Escribe el nombre, el municipio y el departamento."));
-    await app.fill("Ej: Finca La Esperanza", "Finca Prueba UI"); await app.fill("Ej: Pitalito", "Neiva");
+    await app.fill("Ej: Finca La Esperanza", "Finca Prueba UI"); await app.fill("Ej: Montería", "Neiva"); await app.fill("Ej: Córdoba", "Huila");
     await app.fill("Ej: 45", "abc"); await app.tap("Guardar finca"); await app.wait(500);
     r.check("hectáreas inválidas", await app.has("Revisa las hectáreas."));
   });
@@ -185,9 +185,9 @@ if (run("cuenta")) {
       r.check("código de desarrollo", !!code);
       await a.fill("••••••", code ?? ""); await a.tap("Entrar", 6000);
       await a.go("/finca/nueva");
-      await a.fill("Ej: Finca La Esperanza", "Finca Equipo QA"); await a.fill("Ej: Pitalito", "Garzón");
+      await a.fill("Ej: Finca La Esperanza", "Finca Equipo QA"); await a.fill("Ej: Montería", "Garzón"); await a.fill("Ej: Córdoba", "Huila");
       await a.tap("Guardar finca", 2500);
-      await a.go("/cuenta"); await a.tap("Sincronizar ahora", 4000);
+      await a.go("/cuenta"); await a.tap("Guardar en la nube ahora", 4000);
       await a.go("/equipo"); await a.wait(1500);
       await a.tap("Agregar persona", 900);
       await a.fill("Número de celular", "320 111 " + String(Date.now()).slice(-4));

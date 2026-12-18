@@ -23,7 +23,11 @@ const limits = process.env.NODE_ENV === "production" ? DEFAULT_LIMITS
 // limit would block everyone. Railway is detected; elsewhere set TRUST_PROXY=1 when there is a proxy in front.
 const trustProxy = process.env.TRUST_PROXY === "1" || (process.env.TRUST_PROXY !== "0" && !!process.env.RAILWAY_ENVIRONMENT);
 const corsOrigins = production ? (process.env.CORS_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean) : true;
-const app = await buildApp({ db, sms, jwtSecret: secret, logger: true, limits, trustProxy, publicUrl: process.env.PUBLIC_URL, corsOrigins });
+// Admin panel (apps/admin): only these phones get in, with the SMS code and an authenticator app. Empty = closed.
+// In development the test number 300 000 0000 gets in (the SMS code shows on screen, as in the app).
+const adminPhones = (process.env.ADMIN_PHONES ?? (production ? "" : "3000000000")).split(",").map((p) => p.trim()).filter(Boolean);
+const app = await buildApp({ db, sms, jwtSecret: secret, logger: true, limits, trustProxy, publicUrl: process.env.PUBLIC_URL, corsOrigins, adminPhones });
+if (!adminPhones.length) app.log.info("Panel de administrador cerrado: falta ADMIN_PHONES");
 if (production && !trustProxy) app.log.warn("TRUST_PROXY no está activo: si hay un proxy delante, todos compartirán la misma IP en los límites");
 const port = Number(process.env.PORT ?? 4000);
 

@@ -12,7 +12,8 @@ import { useDbQuery } from "../lib/useDb";
 import { Icon } from "../ui/Icon";
 import { Chip, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
-import { CATALOG, OFFERS, QUOTED, unitPrice } from "../ui/cuenta/catalog";
+import { CATALOG, QUOTED, unitPrice } from "../ui/cuenta/catalog";
+import { useOffers } from "../lib/offers";
 import { effectivePlan, getPlanState } from "../lib/plan";
 import { CuentaHeader, SectionKicker, SoftCard, StatusCard } from "../ui/cuenta/parts";
 
@@ -80,8 +81,9 @@ export default function TiendaScreen() {
   const { data: planState } = useDbQuery((d) => getPlanState(d), []);
   const plan = planState ? effectivePlan(planState, today) : undefined;
   const planPct = plan?.storeDiscount ?? 0;
-  const priceOf = (c: Item) => unitPrice(c.id, c.price, planPct, today);
-  const offers = OFFERS.filter((o) => o.until >= today && o.productId);
+  const allOffers = useOffers();
+  const priceOf = (c: Item) => unitPrice(c.id, c.price, planPct, today, allOffers);
+  const offers = allOffers.filter((o) => o.until >= today && o.productId);
   const total = CATALOG.reduce((n, c) => n + (cart[c.id] ?? 0) * priceOf(c).price, 0);
   const listPrice = CATALOG.reduce((n, c) => n + (cart[c.id] ?? 0) * c.price, 0);
   const count = Object.values(cart).reduce((a, b) => a + b, 0) + (withRestock ? restock.length : 0);

@@ -14,6 +14,7 @@ Monorepo con **pnpm** + **Turborepo**:
 TrazAgro/
 ├── apps/
 │   ├── mobile/     App Expo (SDK 58, Expo Router, SQLite local) — Android, iOS y web de prueba
+│   ├── admin/      Panel de administrador (Vite + React): CRM, planes, ofertas, veterinarios — ver docs/PANEL_ADMIN.md
 │   └── backend/    Servidor Fastify + Postgres (login por SMS y sincronización)
 ├── packages/
 │   └── shared/     Tipos, reglas de negocio, colores de marca y contrato de sincronización

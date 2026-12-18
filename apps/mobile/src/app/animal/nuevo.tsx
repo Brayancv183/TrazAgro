@@ -207,7 +207,7 @@ function NuevoAnimalScreen() {
               ) : (
                 <>
                   <WizField label="¿A quién se lo compraste?" value={f.seller} onChangeText={(t) => set({ seller: t })} placeholder="Ej: Finca Los Naranjos" />
-                  {money ? <WizField label="Precio" value={f.price} onChangeText={(t) => set({ price: t.replace(/\D/g, "") })} keyboardType="number-pad" placeholder="Ej: 2800000" /> : null}
+                  {money ? <WizField label="Precio" value={f.price.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => set({ price: t.replace(/\D/g, "") })} keyboardType="number-pad" placeholder="Ej: 2.800.000" /> : null}
                   <DateField label="Llegó el" value={f.bought} onChange={(bought) => set({ bought })} />
                   <DashedButton label={f.guide ? "Guía de movilización lista" : "Foto de la guía de movilización"} done={!!f.guide} onPress={() => photo("guide")} />
                   {money ? <Note icon="money">El precio se anota solo en Costos › Compra de animales.</Note> : null}

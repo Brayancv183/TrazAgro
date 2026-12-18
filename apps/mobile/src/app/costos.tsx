@@ -303,8 +303,12 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
           );
         })}
       </View>
-      <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Detalle (opcional)" placeholderTextColor="#9AA39D"
-        placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos" : "Ej: Leche de la quincena"} style={[s.detail, { fontFamily: fonts.regular }]} />
+      <View style={{ gap: 6 }}>
+        <Txt w="bold" size={13} color={colors.textMuted}>Notas (opcional)</Txt>
+        <TextInput maxFontSizeMultiplier={1.2} value={description} onChangeText={setDescription} accessibilityLabel="Notas (opcional)" placeholderTextColor="#9AA39D"
+          multiline maxLength={300} textAlignVertical="top"
+          placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos, almacén El Ganadero" : "Ej: Leche de la quincena, pagó Colanta"} style={[s.detail, { fontFamily: fonts.regular, minHeight: 64, paddingTop: 12 }]} />
+      </View>
       <DateField label="Fecha" value={date} onChange={(v) => { setError(undefined); setDate(v); }} />
       <View style={s.photo}>
         {receipt ? <ZoomImage uri={receipt} style={s.thumbForm} caption="Foto del recibo" /> : <Icon name="camera" color={colors.selva} size={22} />}
@@ -345,7 +349,7 @@ const s = StyleSheet.create({
   amount: { flexDirection: "row", alignItems: "center", gap: 6, height: 64, paddingHorizontal: 20, borderRadius: 32, backgroundColor: colors.crema },
   amountInput: { flex: 1, minWidth: 0, fontSize: 28, color: colors.text },
   cat: { height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.card, justifyContent: "center" },
-  detail: { height: 50, paddingHorizontal: 18, borderRadius: 25, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
+  detail: { paddingHorizontal: 18, paddingBottom: 12, borderRadius: 22, backgroundColor: colors.crema, fontSize: 15, color: colors.text },
   thumb: { width: 36, height: 36, borderRadius: 8 },
   thumbForm: { width: 56, height: 56, borderRadius: 12 },
   receiptBig: { width: "100%", height: 320, borderRadius: 18 },

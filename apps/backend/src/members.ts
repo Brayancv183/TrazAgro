@@ -3,7 +3,7 @@ import { z } from "zod";
 import { canManageTeam, normalizePhone, ROLES, type Member, type MyFarm, type Role } from "@trazagro/shared";
 import type { Db } from "./db";
 import { farmRoles } from "./sync";
-import { effective, planState } from "./plans";
+import { effective, ownerOf, planOf, planState } from "./plans";
 
 const Invite = z.object({ phone: z.string().min(7).max(20), role: z.enum(ROLES as [Role, ...Role[]]), fullName: z.string().max(80).optional() });
 const Change = z.object({ role: z.enum(ROLES as [Role, ...Role[]]) });
@@ -39,6 +39,13 @@ export function memberRoutes(app: FastifyInstance, db: Db) {
     if (!body.success || !phone) return reply.code(400).send({ error: "Escribe un celular colombiano válido" });
     if (body.data.role === "dueno") return reply.code(400).send({ error: "Cada finca tiene un solo dueño" });
     if (body.data.role === "administrador" && me !== "dueno") return reply.code(403).send({ error: "Solo el dueño nombra administradores" });
+    // Working in a team is part of the paid plans (or their free trial). Otherwise several free accounts could share
+    // their farms with each other and one person would run many farms for free.
+    const owner = await ownerOf(db, req.params.farmId);
+    const plan = owner ? await planOf(db, owner) : undefined;
+    if (!plan || plan.id === "gratis") {
+      return reply.code(402).send({ error: "El plan Gratis es para trabajar solo. Para agregar personas a la finca, el dueño necesita el plan Esencial o uno mayor (o estar en la prueba gratis).", plan: "esencial" });
+    }
     // The person may not have an account yet: they get it the first time they log in with this phone.
     const [user] = await db.query<{ id: string }>(
       `INSERT INTO users (phone, full_name) VALUES ($1, $2) ON CONFLICT (phone) DO UPDATE SET full_name = COALESCE(users.full_name, EXCLUDED.full_name) RETURNING id`,
@@ -55,6 +62,10 @@ export function memberRoutes(app: FastifyInstance, db: Db) {
     if (err) return reply.code(err.code).send({ error: err.error });
     const body = Change.safeParse(req.body);
     if (!body.success || body.data.role === "dueno") return reply.code(400).send({ error: "Rol no válido" });
+    // Same rule as inviting: an administrator can't make more administrators (only the owner names them).
+    if (body.data.role === "administrador" && (await farmRoles(db, req.user.sub)).get(req.params.farmId) !== "dueno") {
+      return reply.code(403).send({ error: "Solo el dueño nombra administradores" });
+    }
     await db.query("UPDATE farm_members SET role = $3 WHERE farm_id = $1 AND user_id = $2", [req.params.farmId, req.params.userId, body.data.role]);
     return { ok: true };
   });

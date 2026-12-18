@@ -165,7 +165,7 @@ function BajaScreen() {
       {sale ? (
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><WizField label="¿A quién?" value={buyer} onChangeText={setBuyer} placeholder="Ej: Finca El Porvenir" /></View>
-          {canMoney ? <View style={{ flex: 1 }}><WizField label="Precio de venta" value={price} onChangeText={(t) => setPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="Ej: 2800000" /></View> : null}
+          {canMoney ? <View style={{ flex: 1 }}><WizField label="Precio de venta" value={price.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="Ej: 2.800.000" /></View> : null}
         </View>
       ) : null}
       {sale && canMoney && amount > 0 ? <Txt size={13} color={colors.textMuted}>Se anota un ingreso de {money(amount)} en Costos.</Txt> : null}

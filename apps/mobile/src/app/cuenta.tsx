@@ -414,7 +414,7 @@ function Login({ phone, setPhone, code, setCode, codeSent, onBack, devCode, busy
             <Path d="M0 150V100C90 60 170 70 240 105s110 30 150 10v35z" fill={colors.pasto} />
             <Path d="M0 150v-20c100-30 200-20 280 0s90 10 110 0v20z" fill={colors.link} />
           </Svg>
-          <Txt w="semibold" size={11} color={colors.onDark} style={{ position: "absolute", left: 0, right: 0, bottom: 12 + insets.bottom, textAlign: "center", letterSpacing: 2.6 }}>FUNCIONA SIN INTERNET</Txt>
+          <Txt w="semibold" size={11} color={colors.onDark} style={{ position: "absolute", left: 0, right: 0, bottom: 12 + Math.min(insets.bottom, 34), textAlign: "center", letterSpacing: 2.6 }}>FUNCIONA SIN INTERNET</Txt>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

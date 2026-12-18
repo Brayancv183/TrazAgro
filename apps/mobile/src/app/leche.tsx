@@ -279,7 +279,7 @@ export default function LecheScreen() {
             </View>
             {sellAuto ? (
               <>
-                <Field label="Precio por litro" value={sellPrice} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} />
+                <Field label="Precio por litro" value={sellPrice.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} />
                 <Txt size={13} color={colors.textMuted}>Cada vez que anotes un ordeño se suma su venta en Costos: litros × precio. No tienes que anotarla dos veces. Las correcciones de un ordeño no cambian el ingreso ya anotado.</Txt>
                 <Button label="Guardar precio" disabled={!(sellP > 0)} onPress={saveSale} />
               </>
@@ -287,7 +287,7 @@ export default function LecheScreen() {
               <>
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}><Field label="Litros vendidos" value={sellLiters} onChangeText={(t) => setSellLiters(clean(t))} keyboardType="decimal-pad" style={noOutline} /></View>
-                  <View style={{ flex: 1 }}><Field label="Precio por litro" value={sellPrice} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} /></View>
+                  <View style={{ flex: 1 }}><Field label="Precio por litro" value={sellPrice.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} /></View>
                 </View>
                 <Txt size={12} color={tooMuch ? colors.danger : colors.textMuted}>
                   {tooMuch ? `Es más de lo producido: en los últimos 30 días quedan ${num(available)} L sin vender.` : `Quedan ${num(available)} L producidos sin vender en los últimos 30 días.`}

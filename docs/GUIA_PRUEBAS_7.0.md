@@ -78,7 +78,7 @@ Te da una dirección `https://algo-al-azar.trycloudflare.com`. Úsala así:
 2. Pon esa dirección en `EXPO_PUBLIC_API_URL` de `apps/mobile/eas.json` y **vuelve a compilar** el APK (la dirección queda fija dentro del APK).
 
 Ojo: la dirección `trycloudflare` **cambia cada vez** que abres el túnel, y cada cambio obliga a recompilar. Para no recompilar:
-- Opción rápida: usar **Expo Go** en vez del APK (`$env:EXPO_PUBLIC_API_URL="https://…"; npx expo start --tunnel` en `apps/mobile`). Sirve para pase de animales, fotos, usuarios y enlaces; **no** para QR con cámara, recordatorios ni imprimir (esos necesitan el APK).
+- Opción rápida: usar **Expo Go** en vez del APK (`$env:EXPO_PUBLIC_API_URL="https://…"; npx expo start --tunnel` en `apps/mobile`). Sirve para casi todo, también en **iPhone**; lo único que no se ve igual es el logo de las notificaciones y el ícono (salen los de Expo Go).
 - Opción estable: crear cuenta gratis en ngrok, que da **un dominio fijo** (`ngrok http --url=tu-dominio.ngrok-free.app 4000`). Compilas una vez y sirve siempre que el PC esté prendido con el túnel abierto.
 
 El PC debe quedar **prendido** con servidor y túnel mientras pruebas. Cuando quieras que funcione sin tu PC, eso ya es la sección 3 (Railway + Neon).
@@ -201,15 +201,8 @@ Necesita el APK, no el servidor. Para no esperar días, crea los datos con fecha
 
 **Directorio de veterinarios**:
 1. Celular 2: regístrate como veterinario (nombre, tarjeta profesional, municipio).
-2. Verifícalo a mano: apaga el servidor y en otra terminal:
-   ```powershell
-   cd apps/backend
-   ```
-   ```powershell
-   node -e "import('@electric-sql/pglite').then(async ({PGlite}) => { const db = new PGlite('./.data'); const r = await db.query('UPDATE vets SET verified = true'); console.log('verificados:', r.affectedRows); await db.close(); })"
-   ```
-   (Verifica a todos los registrados: está bien para pruebas.)
-3. Prende el servidor → en el celular 1 aparece en «Veterinarios cerca» y el botón abre WhatsApp con el mensaje.
+2. Verifícalo desde el **panel de administrador**: `pnpm --filter @trazagro/admin dev`, abre http://localhost:5174, entra con 300 000 0000 (pasos en `docs/PANEL_ADMIN.md`) → Veterinarios → verificar.
+3. En el celular 1 aparece en «Veterinarios cerca» y el botón abre WhatsApp con el mensaje.
 
 ### 16. Enlace de la ficha — montaje B (en casa) o C (para cualquiera)
 1. Guarda la finca en la nube.

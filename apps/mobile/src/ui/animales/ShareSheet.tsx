@@ -131,7 +131,7 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
             ) : onTransfer ? (
               <View style={{ gap: 10 }}>
                 <Field label="Celular del comprador" placeholder="300 123 4567" keyboardType="phone-pad" value={buyer} onChangeText={setBuyer} maxLength={16} />
-                <Field label="Precio de venta (opcional)" placeholder="$ 0" keyboardType="number-pad" value={price} onChangeText={(t) => setPrice(t.replace(/\D/g, ""))} maxLength={10} />
+                <Field label="Precio de venta (opcional)" placeholder="$ 0" keyboardType="number-pad" value={price.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setPrice(t.replace(/\D/g, ""))} maxLength={13} />
                 <Button label={sending ? "Enviando…" : "Pasar al comprador"} icon="users" disabled={sending || buyer.replace(/\D/g, "").length < 10} onPress={transfer} />
               </View>
             ) : (

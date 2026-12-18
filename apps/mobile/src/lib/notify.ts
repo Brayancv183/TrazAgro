@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import * as Notifications from "expo-notifications";
 import { agenda, remindersFor, todayDay } from "@trazagro/shared";
 import { getPref, listFarms, loadFarmBundle } from "../db/repo";
+import { listNotes } from "./agendaNotes";
 
 /**
  * Phone reminders that need neither internet nor server: the agenda (palpar, partos, fin de retiro, vacunas, vencimientos)
@@ -52,6 +53,13 @@ export async function refreshReminders(db: SQLiteDatabase, ask = false): Promise
   for (const f of farms) {
     const b = await loadFarmBundle(db, f.id);
     for (const r of remindersFor(agenda(b.animals, b.events, b.products, today, 30), nowLocal())) all.push({ farm: f.name, r });
+  }
+  // Reminders the person wrote in the Agenda, at the time they chose.
+  const now = nowLocal();
+  for (const n of await listNotes(db)) {
+    const farm = farms.find((f) => f.id === n.farmId);
+    const at = `${n.date}T${n.time}`;
+    if (farm && at > now) all.push({ farm: farm.name, r: { id: `nota:${n.id}`, at, title: n.title, body: "Recordatorio de tu agenda" } });
   }
   all.sort((a, b) => a.r.at.localeCompare(b.r.at));
 

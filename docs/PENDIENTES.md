@@ -1,40 +1,49 @@
 # Pendientes de TrazAgro
 
-Lista viva de lo que falta probar, decidir y construir. Actualizada el 8 dic 2026 (ronda 4.0; resumen en `Pendientes_TrazAgro_7.0.docx`, que se genera con `python scripts/generar_pendientes.py`).
+Lista viva de lo que falta probar, decidir y construir. Actualizada el 17 dic 2026 (revisión general de seguridad; antes ronda 4.0; resumen en `Pendientes_TrazAgro_7.0.docx`, que se genera con `python scripts/generar_pendientes.py`).
 Historial: `Cambios_que_faltan_TrazAgro.docx`, `Revision_cambios_TrazAgro.docx` y `Preguntas_y_respuestas_TrazAgro.docx` (primera ronda); `Revision_cambios_TrazAgro_2.0.docx` y `Preguntas_y_respuestas_TrazAgro_2.0.docx` (ronda 2.0); `Revision_cambios_TrazAgro_3.0.docx` y `Preguntas_y_respuestas_TrazAgro_3.0.docx` (ronda 3.0); `Pendientes_TrazAgro_4.0.docx`, `5.0` y `6.0` (este último con tus notas de lo probado el 9 dic).
+Plataforma web para **computador** (la misma app en el navegador): ver `docs/PLATAFORMA_ESCRITORIO.md`.
 
 ## 1. POR PROBAR
 
 Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compartir), **dos celulares** o el **servidor en internet**. Cada uno dice cómo probarlo.
 
-- [ ] **POR PROBAR · Respaldo automático (8 dic)** (APK nuevo, sesión iniciada, finca real):
-  - [ ] Al guardar: anota 3 vacunas seguidas sin pasar por Inicio; a los ~4 s suben juntas (en Cuenta, «Todo está respaldado»).
-  - [ ] Al volver a la app: déjala en segundo plano, cambia algo desde otro celular de la finca, vuelve: llega solo.
-  - [ ] Al volver la señal: modo avión, anota algo (Inicio dice «Sin señal · 1»), quita el modo avión: sube solo en unos segundos.
-- [ ] **POR PROBAR · Sesión que se renueva sola (8 dic):** quien usa la app no vuelve a recibir código; la sesión solo vence tras **6 meses sin sincronizar**. Si vence, Inicio dice «Sesión vencida · Entrar» (antes decía «Sin señal»), Cuenta trae el número escrito y explica; los datos siguen en el celular. Probado en la vista web; falta en el celular.
+- [x] **Probado (17 dic) · Respaldo automático (8 dic)** (APK nuevo, sesión iniciada, finca real):
+  - [x] Al guardar: anota 3 vacunas seguidas sin pasar por Inicio; a los ~4 s suben juntas (en Cuenta, «Todo está respaldado»).
+  - [x] Al volver a la app: déjala en segundo plano, cambia algo desde otro celular de la finca, vuelve: llega solo.
+  - [x] Al volver la señal: modo avión, anota algo (Inicio dice «Sin señal · 1»), quita el modo avión: sube solo en unos segundos.
+- [x] **Probado (17 dic) · Sesión que se renueva sola (8 dic):** quien usa la app no vuelve a recibir código; la sesión solo vence tras **6 meses sin sincronizar**. Si vence, Inicio dice «Sesión vencida · Entrar» (antes decía «Sin señal»), Cuenta trae el número escrito y explica; los datos siguen en el celular. Probado en la vista web; falta en el celular.
 - [ ] **POR PROBAR · SMS con Hablame (8 dic):** crear la cuenta en Hablame, comprar el saldo mínimo ($50.000) y poner `HABLAME_API_KEY` en el servidor. Confirmar en su documentación que la API v5 sea `POST https://www.hablame.co/api/sms/v5/send` con el encabezado `X-Hablame-Key` y el cuerpo `{ priority, messages: [{ to, text }] }` (así está programado en `apps/backend/src/auth.ts`; su documentación no abrió desde aquí). Probar que el código llegue a Claro, Movistar y Tigo. El mensaje va sin tildes para que cuente como un solo SMS.
-- [ ] **POR PROBAR · Te pasaron un animal:** en Inicio sale la tarjeta «Te pasaron …» con «Aceptar» y «No es mío».
-- [ ] **POR PROBAR · Pasar un animal a otro usuario** (dos celulares, dos cuentas, servidor encendido):
+- [x] **Probado (17 dic) · Te pasaron un animal:** en Inicio sale la tarjeta «Te pasaron …» con «Aceptar» y «No es mío».
+- [ ] **POR PROBAR OTRA VEZ (17 dic) · Pasar un animal a otro usuario**: ahora el precio se anota solo en Costos (gasto «Compra de animales» al que recibe, ingreso «Venta de animales» al que lo pasa) y el campo de precio lleva puntos de miles (dos celulares, dos cuentas, servidor encendido):
   - [ ] Enviar: Ficha → Compartir → «A un usuario TrazAgro» → celular del comprador y precio → «Pasar al comprador».
   - [ ] Recibir: el comprador entra con ese celular, elige la finca y acepta; el animal llega con vacunas, pesajes, partos y la nota «Llegó de …».
   - [ ] Vendido: en la finca del vendedor queda vendido con la baja «Vendido para cría o leche».
   - [ ] Con la finca de prueba avisa que no se puede pasar.
-- [ ] **POR PROBAR · Mis pedidos de la Tienda:** hacer un pedido → «MIS PEDIDOS» → «Me llegó» → lo del catálogo entra al inventario y su precio a Costos.
-- [ ] **POR PROBAR · Fotos en la nube:** con cuenta y finca real, tomar una foto → «Guardar en la nube ahora» → en otro celular de la finca aparece (hasta 15 por vez).
-- [ ] **POR PROBAR · Recordatorios en el celular** (Android **y** iPhone):
-  - [ ] Ver cómo llegan: título, texto y **el logo de TrazAgro** en la notificación.
-  - [ ] Palpar, parto y revacunar: el día anterior a las 6 p. m.
-  - [ ] Productos por vencer: una semana antes a las 7 a. m.
-  - [ ] Fin de retiro y otros: el mismo día a las 6:30 a. m.
-  - [ ] Permiso: la primera vez lo pide; si se niega, no llegan. Interruptor en Ajustes.
-- [ ] **POR PROBAR · Leer QR con la cámara:** Escanear → «Código QR» → apuntar al QR impreso → abre la ficha. (No depende de la nube: funciona sin internet, pero necesita el APK nuevo.)
-- [ ] **POR PROBAR · Imprimir QR** (etiqueta y hoja) desde el celular.
-- [ ] **POR PROBAR · Límite del plan:** «Agregar varios» y «Subir Excel» avisan y muestran los planes si te pasas; 4.ª finca bloqueada; animal 21 regala 30 días de Esencial.
-- [ ] **POR PROBAR · Cambios en dos celulares:** cambiar el nombre de un animal en dos celulares sin internet, guardar en la nube en los dos → en Cuenta sale «cambios en dos celulares»; probar «Usar mi versión» y «Dejar la otra».
-- [ ] **POR PROBAR · Reproducción:** «Servicio o parto» → hembra → servicio, sin congelarse en el celular.
-- [ ] **POR PROBAR · Usuarios y permisos:** el dueño agrega a alguien por celular; cada rol ve solo lo suyo (el vaquero no ve costos ni alertas de inventario, "Solo ver" no cambia nada); quitar y cambiar rol.
-- [ ] **POR PROBAR · VetConecta:** asistente (necesita `ANTHROPIC_API_KEY`), consulta por WhatsApp, directorio de veterinarios (verificación a mano: `UPDATE vets SET verified = true`).
-- [ ] **POR PROBAR · Enlace de la ficha:** necesita el servidor publicado y la finca guardada en la nube.
+- [x] **Probado (17 dic) · Mis pedidos de la Tienda:** hacer un pedido → «MIS PEDIDOS» → «Me llegó» → lo del catálogo entra al inventario y su precio a Costos.
+- [x] **Probado (17 dic) · Fotos en la nube:** con cuenta y finca real, tomar una foto → «Guardar en la nube ahora» → en otro celular de la finca aparece (hasta 15 por vez).
+- [x] **Probado (17 dic) · Recordatorios en el celular** (Android **y** iPhone):
+  - [ ] Ver cómo llegan: título, texto y **el logo de TrazAgro** en la notificación. (Con Expo Go sale el logo de Expo Go: es normal. El de TrazAgro solo se ve con el APK o TestFlight.)
+  - [x] Palpar, parto y revacunar: el día anterior a las 6 p. m.
+  - [x] Productos por vencer: una semana antes a las 7 a. m.
+  - [x] Fin de retiro y otros: el mismo día a las 6:30 a. m.
+  - [x] Permiso: la primera vez lo pide; si se niega, no llegan. Interruptor en Ajustes.
+- [ ] **POR PROBAR OTRA VEZ (arreglado 17 dic) · Leer QR con la cámara:** al probarlo decía «No hay un animal activo con trazagro:animal:…» cuando el animal era de otra finca o no había llegado a ese celular. Ahora abre la ficha directo (y si es de otra finca tuya, se cambia sola); si el animal no está en el celular, explica por qué. Escanear → «Código QR» → apuntar al QR impreso → abre la ficha. (No depende de la nube: funciona sin internet, pero necesita el APK nuevo.)
+- [x] **Probado (17 dic) · Imprimir QR** (etiqueta y hoja) desde el celular.
+- [x] **Probado (17 dic) · Límite del plan:** «Agregar varios» y «Subir Excel» avisan y muestran los planes si te pasas; 4.ª finca bloqueada; animal 21 regala 30 días de Esencial.
+- [x] **Probado (17 dic) · Cambios en dos celulares:** cambiar el nombre de un animal en dos celulares sin internet, guardar en la nube en los dos → en Cuenta sale «cambios en dos celulares»; probar «Usar mi versión» y «Dejar la otra».
+- [x] **Probado (17 dic) · Reproducción:** «Servicio o parto» → hembra → servicio, sin congelarse en el celular.
+- [x] **Probado (17 dic) · Usuarios y permisos:** el dueño agrega a alguien por celular; cada rol ve solo lo suyo (el vaquero no ve costos ni alertas de inventario, "Solo ver" no cambia nada); quitar y cambiar rol.
+- [ ] **POR PROBAR · VetConecta:** asistente (necesita `ANTHROPIC_API_KEY`), consulta por WhatsApp, directorio de veterinarios (ahora se verifica desde el **panel de administrador** → Veterinarios, ya no a mano en la base).
+- [ ] **POR PROBAR · Enlace de la ficha:** necesita el servidor publicado y la finca guardada en la nube. (En la casa basta el PC como servidor y un celular en la misma Wi-Fi; ver `docs/GUIA_PRUEBAS_7.0.md`.)
+- [ ] **POR PROBAR · Cambios del 17 dic** (con Expo Go basta):
+  - [ ] Costos: al anotar un gasto o un ingreso sale «Notas (opcional)», de varias líneas.
+  - [ ] Agenda: «+ Recordarme algo» → qué, día y hora → llega la notificación a esa hora (también sin internet). Sale en el calendario con punto morado y se puede quitar. Por ahora solo en ese celular.
+  - [ ] Precios con puntos de miles: pasar un animal, venta en la baja, compra al registrar un animal, precio por litro en Leche e Inventario.
+  - [ ] Plan Gratis trabaja solo: en Usuarios, un dueño en Gratis ve «El plan Gratis es para trabajar solo» y «Ver planes»; en la prueba gratis o en Esencial sí puede agregar personas.
+  - [ ] Android: en la pantalla de entrar, con el teclado abierto, «FUNCIONA SIN INTERNET» ya no se monta sobre el botón.
+- [ ] **POR PROBAR · Panel de administrador (17 dic):** entrar con 300 000 0000 en desarrollo (código SMS en pantalla + app autenticadora), ver clientes, poner un plan a mano, verificar un veterinario, publicar una oferta y ver que llegue a la app. Pasos en `docs/PANEL_ADMIN.md`.
+- [x] **Probado (17 dic) · iPhone con Expo Go:** la app en un iPhone sin compilar (Expo Go + `npx expo start`); permitir «Red local» la primera vez. Ver `docs/GUIA_PRUEBAS_7.0.md`.
 
 ## 2. Necesitan intervención tuya (datos, cuentas o decisiones)
 
@@ -45,8 +54,10 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [ ] **Resolución 219 de 2026 (MinAgricultura):** lo encontrado en internet (8 dic, solo fuentes secundarias, sobre todo Identigan): el DIN es obligatorio en todo el país con cronograma por edad; lo paga el dueño y se compra a **proveedores autorizados por el ICA**; el arete botón RFID debe tener certificación **Full ICAR** y estar en el listado de icar.org. Falta: leer el texto oficial (ICA o MinAgricultura) y el listado de proveedores autorizados. Mientras tanto, en la app y la Tienda decir «arete con chip», no «DIN».
 - [x] **Precios y límites de los planes** (8 dic, tabla intermedia): Gratis 25 animales y 1 finca · Esencial $49.900 hasta 100 · Pro $99.900 hasta 400 · Empresarial $199.900 ilimitado · Gremio desde $15.000 por productor (convenio) · anual = 10 meses. **Plan GPS aparte: $10.000 por collar al mes**, se vende en la Tienda o directo. En `packages/shared/src/plans.ts`.
 - [ ] **AL FINAL DE TODO · Precios, beneficios y ganancias** (decidido el 9 dic): los precios de hoy no están definidos del todo. Cuando la app esté lista: revisar los beneficios de cada plan, ponerles precio, calcular ganancias y **cambiar los precios** en `packages/shared/src/plans.ts`. Para comparar, lo investigado de la competencia el 8 dic: **Identigan** gratis hasta 50 animales y 1 finca; 500 animales $70.000, 1.000 $110.000, 2.500 $180.000 al mes; anual = 10 meses. **Control Ganadero** gratis 30 animales; $50.000 al mes (+IVA), 6 meses $250.000, año $450.000, animales ilimitados y 5 usuarios (falta confirmarlos dentro de las apps).
-- [ ] **Material de feria:** los folletos 1 y 6 ya tienen los precios nuevos; volver a generar las imágenes/PDF con `docs/feria/generar.mjs`. Decidir si se deja «Hecho en el Huila» (origen) ahora que la app es para todo el país.
+- [x] **Material de feria (17 dic):** se deja «Hecho en el Huila» (dice de dónde viene la empresa; la app es para todo el país). Imágenes y PDF regenerados con `node docs/feria/generar.mjs pendon=1 folleto=6`.
 - [ ] **Revisar la integración continua en GitHub** (pestaña Actions), **cada vez que se suba un cambio** (última revisión: 9 dic, bien). Para verla desde aquí hace falta `gh auth login`.
+- [ ] **Dirección del servidor en Ajustes** (17 dic): hoy va fija dentro del APK (`EXPO_PUBLIC_API_URL` en `eas.json`), y por eso los celulares dicen «Sin conexión» cuando el PC cambia de red o de IP (pasó el 12 dic: el APK busca 20.20.3.154 y el PC estaba en 192.168.0.15). Propuesta: un campo para cambiarla en Ajustes, solo en el APK de prueba (nunca en el de tienda). Decidir si se hace.
+- [x] **Decidido (17 dic) · El plan Gratis no tiene equipo:** en Gratis el dueño trabaja solo y no puede agregar personas; en la prueba gratis y desde Esencial sí. Así varias cuentas gratis ya no pueden compartirse fincas para tener fincas sin límite. Quien ya estaba en una finca no se saca.
 - [ ] **Compilar el APK nuevo, cada ronda de cambios:** sin él no se puede probar la sección 1 ni la animación nueva. Última ronda pendiente: 8 dic (planes, Plan GPS, animación).
 
 ## 3. Salir a producción (excluido en esta ronda: necesita cuentas tuyas)
@@ -63,6 +74,14 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [ ] **Clave de Claude:** `ANTHROPIC_API_KEY` en el servidor para VetConecta, midiendo el costo por pregunta.
 - [ ] **Versiones de tienda:** Google Play y TestFlight / App Store (cuenta Apple Developer).
 - [ ] **Fotos en almacenamiento de archivos:** S3 o R2 cuando haya muchas fincas; hoy van en la base de datos.
+- [ ] **Revisión general del 17 dic — lo que queda para producción** (lo demás quedó corregido, ver sección 7.1):
+  - [ ] **`JWT_SECRET` no se cambia nunca** una vez publicado: cierra todas las sesiones de la app y deja sin servir las apps autenticadoras del panel (hay que reiniciarlas, ver `docs/PANEL_ADMIN.md`). Guardarlo en el gestor de claves de Railway y en un lugar seguro aparte.
+  - [ ] **Costo de VetConecta:** hoy usa el modelo más capaz de Claude con respuestas largas. Medir el costo real de 20 preguntas, poner un **tope de gasto mensual** en la consola de Anthropic y decidir si conviene un modelo más barato.
+  - [ ] **Límites de intentos en memoria:** sirven con un solo servidor. Si algún día hay dos o más, pasarlos a la base o a Redis (si no, cada servidor cuenta por su lado).
+  - [ ] **Copias de la base:** además de activarlas en Neon, **probar una restauración** una vez antes de lanzar.
+  - [ ] **Política de datos publicada:** la app enlaza `privacidad.html` de la página web; debe estar publicada antes de la Play Store (la piden) y decir qué datos se guardan, para qué, por cuánto tiempo y cómo borrar la cuenta.
+  - [ ] **Registro de bases de datos ante la SIC (RNBD):** revisar con un abogado si aplica a TrazAgro (depende del tamaño de la empresa).
+  - [ ] **Panel en su propio dominio** con `X-Frame-Options: DENY` y `CORS_ORIGINS` solo con el panel y la página web (pasos en `docs/PANEL_ADMIN.md`).
 
 ## 4. Excluido a propósito en esta ronda (para después)
 
@@ -110,11 +129,12 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [ ] **Alertas automáticas por WhatsApp:** con la API oficial de WhatsApp Business (Meta): necesita el servidor publicado, empresa verificada en Meta, número propio, plantillas aprobadas y el permiso de cada ganadero; se cobra por mensaje. Idea: resumen diario solo en planes de pago. No usar robots no oficiales (riesgo de bloqueo del número).
 - [x] **Contenido por envase** (8 dic): ver «POR PROBAR · Contenido por envase».
 
-- [ ] **Panel de administrador:** (9 dic: las ofertas se terminan de mejorar desde aquí) para publicar las ofertas de cada módulo (hoy están en `apps/mobile/src/ui/cuenta/catalog.ts`), verificar veterinarios, atender consultas y gestionar planes.
+- [x] **Panel de administrador** (17 dic): web aparte en `apps/admin`, con CRM de clientes y prospectos, seguimiento, soporte, planes a mano, ofertas publicadas desde el servidor, verificación de veterinarios y registro de acciones. Entrada con SMS y app autenticadora. Ver `docs/PANEL_ADMIN.md` (cómo publicarlo y lo que falta).
 - [ ] **Borrar fotos en todos lados:** juzgada el 8 dic: no así; mejor una papelera compartida (ver «Ideas explicadas»).
 - [ ] **Leer el número pintado del arete:** con la cámara (OCR). Explicada en «Ideas explicadas».
 - [ ] **Avisos push desde el servidor.** Explicada en «Ideas explicadas».
 - [ ] **Presupuesto** de la finca. Explicada en «Ideas explicadas».
+- [ ] **Recordatorios de la agenda para todo el equipo:** hoy «Recordarme algo» queda solo en el celular donde se anota. Compartirlo con la finca necesita guardarlo en la nube (una tabla nueva que se sincronice).
 - [ ] **Modo noche** (tema oscuro).
 - [ ] **Báscula Bluetooth:** leer el peso directo en la app.
 - [ ] **Peso por foto con IA:** solo como beta cuando se equivoque menos del 10 % frente a la báscula.
@@ -190,6 +210,15 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [x] Contenido por envase en Inventario (frascos, bultos, cajas…).
 - [x] Foto del recibo en Costos, respaldada en la nube y escondida para el vaquero.
 - [x] Explicadas y juzgadas: borrar fotos en todos lados, leer el arete con la cámara, avisos push y presupuesto.
+
+## 7.1 Revisión general del 17 dic (seguridad y calidad)
+
+Revisado: entrada por SMS, sesiones, panel de administrador (SMS + app autenticadora, registro de acciones), sincronización y permisos por rol, pase de animales, fotos y recibos, enlaces de ficha, VetConecta, veterinarios, borrar la cuenta y búsqueda de claves subidas por error al repositorio (ninguna). Tipos, lint, 47 pruebas del servidor y 43 de reglas: todo bien.
+
+- [x] Un administrador ya no puede nombrar administradores: al invitar ya estaba bloqueado, pero al **cambiar el rol** de alguien sí se podía. Ahora solo el dueño los nombra. Con prueba.
+- [x] Aceptar un animal dos veces a la vez: dos toques seguidos en «Aceptar» (o dos celulares) podían meter el animal dos veces. Ahora el pase se aparta primero y el segundo recibe «ya fue recibido». Con prueba.
+- [x] Enlace de la ficha protegido: Google no lo indexa, la clave del enlace no se pasa a otras páginas y no se puede mostrar dentro de otra página. Con prueba.
+- [x] Panel: aviso claro si cambia `JWT_SECRET` (antes daba un error interno al entrar; ahora explica que hay que reiniciar la app autenticadora).
 
 ## 8. Hecho en la ronda 3.0 (revisar con «Revisión de cambios 3.0»)
 

@@ -1,10 +1,12 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useSQLiteContext } from "expo-sqlite";
 import { canManageTeam, colors, normalizePhone, plural, ROLE_DETAIL, ROLE_LABEL, ROLES, type Member, type Role } from "@trazagro/shared";
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession, type Session } from "../lib/session";
+import { effectivePlan, getPlanState } from "../lib/plan";
 import { Icon } from "../ui/Icon";
 import { Button, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
@@ -15,7 +17,10 @@ const fmt = (p: string) => { const d = p.replace(/^\+57/, ""); return d.length =
 /** Usuarios y permisos (Usuarios.dc + SheetInvitar.dc). Invites go by phone: the person enters with that number and sees the farm. */
 export default function EquipoScreen() {
   const router = useRouter();
+  const db = useSQLiteContext();
   const { farm, role } = useFarm();
+  /** Gratis is for working alone (the server refuses invitations); the owner sees why before trying. */
+  const [solo, setSolo] = useState(false);
   const [session, setSession] = useState<Session | null>();
   const [members, setMembers] = useState<Member[]>();
   const [error, setError] = useState<string>();
@@ -29,6 +34,7 @@ export default function EquipoScreen() {
   const load = useCallback(async () => {
     const s = await loadSession();
     setSession(s);
+    setSolo(role === "dueno" && effectivePlan(await getPlanState(db)).id === "gratis");
     if (!s || !farm || farm.isDemo) return;
     try {
       setMembers(await api.members(s.token, farm.id));
@@ -36,7 +42,7 @@ export default function EquipoScreen() {
     } catch (e) {
       setError(e instanceof ApiError && e.status === 403 ? "Esta finca todavía no está en la nube. Guárdala en la nube primero desde Cuenta." : e instanceof ApiError ? e.message : "Sin conexión");
     }
-  }, [farm]);
+  }, [farm, role, db]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   /** Runs a team change; errors stay inside the open sheet, success shows on the page. */
@@ -48,12 +54,13 @@ export default function EquipoScreen() {
       if (after) after(); else { setInviting(false); setEditing(undefined); }
       await load();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 402) { setInviting(false); setSolo(true); return; }
       setSheetErr(e instanceof ApiError ? e.message : "No se pudo. Revisa tu conexión.");
     }
   }
 
   const blocked = !farm ? "Primero registra una finca." : farm.isDemo ? "La finca de prueba no se comparte. Registra tu finca para invitar a tu equipo." : session === null ? "Inicia sesión para invitar a tu equipo." : undefined;
-  const canInvite = !blocked && manage;
+  const canInvite = !blocked && manage && !solo;
   const openInvite = () => { setMsg(undefined); setSheetErr(undefined); setInvited(undefined); setInviting(true); };
 
   return (
@@ -69,6 +76,12 @@ export default function EquipoScreen() {
             <Rise index={0} style={{ gap: 10 }}>
               <StatusCard icon="users" tone="warn" title={blocked} />
               {session === null && !farm?.isDemo ? <Button label="Iniciar sesión" onPress={() => router.push("/cuenta")} /> : null}
+            </Rise>
+          ) : null}
+          {!blocked && manage && solo ? (
+            <Rise index={0} style={{ gap: 10 }}>
+              <StatusCard icon="users" tone="warn" title="El plan Gratis es para trabajar solo. Para agregar al vaquero, al administrador o al veterinario, la finca necesita el plan Esencial o uno mayor." />
+              <Button label="Ver planes" onPress={() => router.push("/suscripcion")} />
             </Rise>
           ) : null}
           {error ? <StatusCard icon="cloudOff" tone="danger" title={error} /> : null}

@@ -29,6 +29,14 @@ async function login(phone: string) {
   return res.json().token as string;
 }
 
+/** Working in a team is a paid feature: gives the account Esencial (owner token or its auth headers). */
+async function team(owner: string | { authorization: string }) {
+  const token = typeof owner === "string" ? owner : owner.authorization.slice(7);
+  const sub = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()).sub as string;
+  await db.query(`INSERT INTO subscriptions (user_id, plan, trial_used) VALUES ($1, 'esencial', true)
+    ON CONFLICT (user_id) DO UPDATE SET plan = 'esencial'`, [sub]);
+}
+
 const push = (token: string, changes: SyncChange[]) =>
   app.inject({ method: "POST", url: "/sync/push", headers: { authorization: `Bearer ${token}` }, payload: { changes } });
 const pull = (token: string, since = 0) =>
@@ -181,6 +189,7 @@ describe("equipo y permisos", () => {
   it("the owner invites a cowhand who then sees the farm but can't touch the money", async () => {
     const owner = await login("3001112233");
     await push(owner, [farm("f1"), animal("a1", "f1", "Lola", "2026-10-30T10:00:00Z")]);
+    await team(owner);
     const inv = await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "310 555 0000", role: "vaquero" } });
     expect(inv.statusCode).toBe(200);
 
@@ -208,18 +217,47 @@ describe("equipo y permisos", () => {
   it("protects the owner and lets the owner change or remove others", async () => {
     const owner = await login("3001112233");
     await push(owner, [farm("f1")]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "administrador" } });
     const admin = await login("3105550000");
     const list = (await app.inject({ method: "GET", url: "/farms/f1/members", headers: auth(admin) })).json() as { userId: string; role: string }[];
     const ownerId = list.find((m) => m.role === "dueno")!.userId;
     const adminId = list.find((m) => m.role === "administrador")!.userId;
     expect((await app.inject({ method: "DELETE", url: `/farms/f1/members/${ownerId}`, headers: auth(admin) })).statusCode).toBe(403);
+    await team(owner);
     expect((await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } })).statusCode).toBe(409);
     expect((await app.inject({ method: "PATCH", url: `/farms/f1/members/${adminId}`, headers: auth(owner), payload: { role: "solo_ver" } })).statusCode).toBe(200);
     const readOnly = (await push(admin, [animal("a9", "f1", "X", "2026-10-30T10:00:00Z")])).json() as PushResponse;
     expect(readOnly.rejected).toHaveLength(1);
     expect((await app.inject({ method: "DELETE", url: `/farms/f1/members/${adminId}`, headers: auth(owner) })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: "/me/farms", headers: auth(admin) })).json()).toEqual([]);
+  });
+
+  it("on the Gratis plan the owner works alone: inviting needs a paid plan or the trial", async () => {
+    const owner = await login("3001112233");
+    await push(owner, [farm("f1")]);
+    const refused = await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
+    expect(refused.statusCode).toBe(402);
+    expect(refused.json().error).toContain("Esencial");
+    // The free trial counts as Esencial.
+    const id = (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = '+573001112233'"))[0]!.id;
+    await db.query("INSERT INTO subscriptions (user_id, plan, trial_plan, trial_until, trial_used) VALUES ($1, 'gratis', 'esencial', '2099-01-01', true)", [id]);
+    expect((await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } })).statusCode).toBe(200);
+  });
+
+  it("an administrator can't promote someone to administrator; only the owner can", async () => {
+    const owner = await login("3001112233");
+    await push(owner, [farm("f1")]);
+    await team(owner);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "administrador" } });
+    await team(owner);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3209990000", role: "vaquero" } });
+    const admin = await login("3105550000");
+    const list = (await app.inject({ method: "GET", url: "/farms/f1/members", headers: auth(admin) })).json() as { userId: string; role: string }[];
+    const cowhandId = list.find((m) => m.role === "vaquero")!.userId;
+    expect((await app.inject({ method: "PATCH", url: `/farms/f1/members/${cowhandId}`, headers: auth(admin), payload: { role: "administrador" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PATCH", url: `/farms/f1/members/${cowhandId}`, headers: auth(admin), payload: { role: "solo_ver" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PATCH", url: `/farms/f1/members/${cowhandId}`, headers: auth(owner), payload: { role: "administrador" } })).statusCode).toBe(200);
   });
 });
 
@@ -282,6 +320,9 @@ describe("ficha por enlace", () => {
     expect(page.body).toContain("Rosa");
     expect(page.body).toContain("Cojea de la pata trasera");
     expect(page.body).toContain("Finca Prueba");
+    // The token is a key: not listed by search engines, not sent to other sites.
+    expect(page.headers["x-robots-tag"]).toContain("noindex");
+    expect(page.headers["referrer-policy"]).toBe("no-referrer");
 
     const stranger = await login("3001112233");
     const denied = await app.inject({ method: "POST", url: "/share/animal", headers: { authorization: `Bearer ${stranger}` }, payload: { farmId: "f1", animalId: "a1" } });
@@ -353,6 +394,7 @@ describe("fotos en la nube", () => {
     expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: owner })).json()).toEqual([
       { id: "rc1", farmId: "f1", movementId: "m1", createdAt: "2026-11-01T10:00:00Z", mime: "image/jpeg" },
     ]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: owner, payload: { phone: "3105550000", role: "vaquero" } });
     const cowhand = { authorization: `Bearer ${await login("3105550000")}` };
     expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: cowhand })).json()).toEqual([]);
@@ -379,8 +421,9 @@ describe("pasar un animal a otro usuario", () => {
     const stranger = { authorization: `Bearer ${await login("3209990000")}` };
     expect((await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: stranger, payload: { farmId: "f2" } })).statusCode).toBe(403);
 
-    const acc = await app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: buyerAuth, payload: { farmId: "f2" } });
-    expect(acc.statusCode).toBe(200);
+    // Two taps at once: only one brings the animal in.
+    const [acc, twice] = await Promise.all([1, 2].map(() => app.inject({ method: "POST", url: `/transfers/${offer.json().id}/accept`, headers: buyerAuth, payload: { farmId: "f2" } })));
+    expect([acc!.statusCode, twice!.statusCode].sort()).toEqual([200, 409]);
     const mine = (await pull(buyer)).json<PullResponse>().changes;
     const got = mine.find((c) => c.table === "animals");
     expect(got!.payload).toMatchObject({ name: "Miel", farmId: "f2", origin: "comprado", status: "activo" });
@@ -419,6 +462,7 @@ describe("pasar animales: quién y cuántas veces", () => {
   it("a cowhand can't give the owner's animals away, and one animal has one pending pass", async () => {
     const owner = await login("3154440099");
     await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3001112233", role: "vaquero" } });
     const cowhand = await login("3001112233");
     expect((await offer(cowhand)).statusCode).toBe(403);
@@ -447,6 +491,7 @@ describe("borrar la cuenta", () => {
     const owner = await login("3001112233");
     await push(owner, [farm("f1"), animal("a1", "f1", "Lola", "2026-10-30T10:00:00Z")]);
     await app.inject({ method: "POST", url: "/photos", headers: auth(owner), payload: { id: "ph1", farmId: "f1", createdAt: "2026-11-01T10:00:00Z", base64: "aGVsbG8gZm90bw==" } });
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
     const cowhand = await login("3105550000");
 
@@ -471,6 +516,7 @@ describe("borrar la cuenta", () => {
   it("a team member erasing their account only leaves the farm", async () => {
     const owner = await login("3001112233");
     await push(owner, [farm("f1"), animal("a1", "f1", "Lola", "2026-10-30T10:00:00Z")]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
     const cowhand = await login("3105550000");
     expect((await app.inject({ method: "DELETE", url: "/me", headers: auth(cowhand) })).json()).toEqual({ ok: true, farmsDeleted: 0 });
@@ -507,6 +553,7 @@ describe("límites del plan en el servidor", () => {
     const id = (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = '+573001112233'"))[0]!.id;
     await db.query("INSERT INTO subscriptions (user_id, plan, trial_used) VALUES ($1, 'esencial', true)", [id]);
     await push(owner, [farm("f1"), ...herd("f1", 1, 100)]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "vaquero" } });
     const cowhand = await login("3105550000");
     expect(((await push(cowhand, herd("f1", 101, 1))).json() as PushResponse).rejected[0]!.reason).toContain("Esencial");
@@ -574,6 +621,7 @@ describe("hallazgos medios", () => {
   it("only owner or admin create links; they can revoke them all", async () => {
     const owner = await login("3154440099");
     await push(owner, [farm("f1"), animal("a1", "f1", "Miel", "2026-10-30T10:00:00Z")]);
+    await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3001112233", role: "vaquero" } });
     const cowhand = await login("3001112233");
     const body = { farmId: "f1", animalId: "a1" };

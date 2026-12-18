@@ -80,7 +80,10 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
     }
     const full = await roomForAnimal(db, body.data.farmId);
     if (full) return reply.code(403).send({ error: full });
-    await db.tx(async (t) => {
+    const done = await db.tx(async (t) => {
+      // Claim the offer first: two taps on «Aceptar» (or two phones) can't bring the animal in twice.
+      const claimed = await t.query("UPDATE transfers SET status = 'aceptado', accepted_farm = $2, accepted_at = now() WHERE id = $1 AND status = 'pendiente' RETURNING id", [req.params.id, body.data.farmId]);
+      if (!claimed.length) return false;
       // Buyer's farm: the animal with its history, new ids, no lot or mother (they belong to the other farm).
       await put(t, "animals", newId, body.data.farmId, { ...tr.payload.animal, id: newId, farmId: body.data.farmId, lotId: undefined, motherId: undefined, fatherId: undefined, origin: "comprado", status: "activo", createdAt: now, updatedAt: now });
       for (const e of tr.payload.events) {
@@ -94,8 +97,17 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
       if (old) await put(t, "animals", tr.animal_id, tr.from_farm, { ...old.payload, status: "vendido", updatedAt: now });
       const exitId = randomUUID();
       await put(t, "events", exitId, tr.from_farm, { id: exitId, farmId: tr.from_farm, animalId: tr.animal_id, type: "baja", date: today, notes: `Vendido para cría o leche · a otro usuario de TrazAgro (${tr.to_phone})`, createdAt: now });
-      await t.query("UPDATE transfers SET status = 'aceptado', accepted_farm = $2, accepted_at = now() WHERE id = $1", [req.params.id, body.data.farmId]);
+      // The price goes to the books of both farms, as when an animal is bought or sold by hand in the app.
+      if (tr.price && tr.price > 0) {
+        const label = String(tr.payload.animal.name ?? (tr.payload.animal.tagVisual ? `#${tr.payload.animal.tagVisual}` : "animal"));
+        const buy = randomUUID();
+        await put(t, "movements", buy, body.data.farmId, { id: buy, farmId: body.data.farmId, kind: "gasto", category: "Compra de animales", amount: tr.price, date: today, description: `Compra de ${label} a ${tr.from_farm_name}`, animalId: newId, createdAt: now });
+        const sell = randomUUID();
+        await put(t, "movements", sell, tr.from_farm, { id: sell, farmId: tr.from_farm, kind: "ingreso", category: "Venta de animales", amount: tr.price, date: today, description: `Venta de ${label} a otro usuario de TrazAgro (${tr.to_phone})`, animalId: tr.animal_id, createdAt: now });
+      }
+      return true;
     });
+    if (!done) return reply.code(409).send({ error: "Este animal ya fue recibido o rechazado" });
     return { animalId: newId };
   });
 

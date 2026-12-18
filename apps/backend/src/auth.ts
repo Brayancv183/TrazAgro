@@ -49,6 +49,25 @@ const MAX_ATTEMPTS = 5;
 const PhoneBody = z.object({ phone: z.string().min(7).max(20) });
 const VerifyBody = PhoneBody.extend({ code: z.string().regex(/^\d{6}$/), fullName: z.string().max(80).optional() });
 
+/**
+ * Checks an SMS code and uses it up (one use, 5 tries, 5 minutes). Undefined when it is right; otherwise the answer
+ * to send. The admin panel logs in with the same codes (admin.ts).
+ */
+export async function consumeCode(db: Db, secret: string, phone: string, code: string): Promise<{ status: number; error: string } | undefined> {
+  const [row] = await db.query<{ code_hash: string; expires_at: Date; attempts: number }>(
+    "SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1", [phone],
+  );
+  if (!row || new Date(row.expires_at).getTime() < Date.now()) return { status: 401, error: "El código venció. Pide uno nuevo." };
+  if (row.attempts >= MAX_ATTEMPTS) return { status: 429, error: "Demasiados intentos. Pide un código nuevo." };
+  const expected = createHmac("sha256", secret).update(`${phone}:${code}`).digest("hex");
+  if (!timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(expected))) {
+    await db.query("UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1", [phone]);
+    return { status: 401, error: "Código incorrecto" };
+  }
+  await db.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
+  return undefined;
+}
+
 export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret: string, limits: RateLimits = DEFAULT_LIMITS) {
   const requestLimit = fixedWindow(limits.otpRequest.max, limits.otpRequest.windowMs);
   const verifyLimit = fixedWindow(limits.otpVerify.max, limits.otpVerify.windowMs);
@@ -105,18 +124,8 @@ export function authRoutes(app: FastifyInstance, db: Db, sms: SmsSender, secret:
     const phone = body.success ? normalizePhone(body.data.phone) : undefined;
     if (!body.success || !phone) return reply.code(400).send({ error: "Datos no válidos" });
 
-    const [row] = await db.query<{ code_hash: string; expires_at: Date; attempts: number }>(
-      "SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1", [phone],
-    );
-    if (!row || new Date(row.expires_at).getTime() < Date.now()) return reply.code(401).send({ error: "El código venció. Pide uno nuevo." });
-    if (row.attempts >= MAX_ATTEMPTS) return reply.code(429).send({ error: "Demasiados intentos. Pide un código nuevo." });
-
-    const ok = timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(hash(phone, body.data.code)));
-    if (!ok) {
-      await db.query("UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1", [phone]);
-      return reply.code(401).send({ error: "Código incorrecto" });
-    }
-    await db.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
+    const bad = await consumeCode(db, secret, phone, body.data.code);
+    if (bad) return reply.code(bad.status).send({ error: bad.error });
     const [user] = await db.query<{ id: string; phone: string; full_name: string | null; token_version: number }>(
       `INSERT INTO users (phone, full_name) VALUES ($1, $2)
        ON CONFLICT (phone) DO UPDATE SET full_name = COALESCE(users.full_name, EXCLUDED.full_name)

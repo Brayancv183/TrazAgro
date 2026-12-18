@@ -50,6 +50,10 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
 
   app.get<{ Params: { token: string } }>("/f/:token", async (req, reply) => {
     reply.type("text/html; charset=utf-8");
+    // The token in the address is the key: search engines must not list it, and links on the page must not
+    // send it to other sites (Referer). No other site may show the ficha inside a frame.
+    reply.header("x-robots-tag", "noindex, nofollow").header("referrer-policy", "no-referrer")
+      .header("x-frame-options", "DENY").header("x-content-type-options", "nosniff");
     const [link] = await db.query<{ farm_id: string; animal_id: string; expires_at: string | Date }>(
       "SELECT farm_id, animal_id, expires_at FROM share_links WHERE token = $1", [req.params.token],
     );

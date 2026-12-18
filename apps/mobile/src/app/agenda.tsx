@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
+import { useSQLiteContext } from "expo-sqlite";
 import { agenda, colors, shadow, shortDate, todayDay, type AgendaItem } from "@trazagro/shared";
 import { loadFarmBundle } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
-import { Empty, GreenHeader, Txt } from "../ui/kit";
+import { Button, Chip, Empty, Field, GreenHeader, Sheet, Txt } from "../ui/kit";
+import { DateField, splitDay, toDay } from "../ui/DateField";
+import { addNote, listNotes, parseTime, removeNote, type AgendaNote } from "../lib/agendaNotes";
+import { refreshReminders } from "../lib/notify";
 import { Rise, Tap } from "../ui/motion";
 import { HeaderAction, SectionLabel } from "../ui/campo/parts";
 
@@ -14,6 +18,14 @@ const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", 
 const BAR: Record<AgendaItem["kind"], string> = { salud: "#F9A825", pesaje: "#1976D2", reproduccion: "#C2185B", inventario: colors.tierra };
 const barOf = (i: AgendaItem) => (i.id.startsWith("retiro") ? colors.link : BAR[i.kind]);
 const HORIZON = 400;
+/** Colour of the reminders the person writes, apart from the computed tasks. */
+const NOTE_BAR = "#6A4C93";
+const TIMES = [{ t: "06:00", label: "6 a. m." }, { t: "12:00", label: "12 m." }, { t: "18:00", label: "6 p. m." }];
+/** "18:30" → "6:30 p. m." */
+const timeLabel = (t: string) => {
+  const [h, m] = t.split(":").map(Number) as [number, number];
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+};
 
 /** What the item's "Hacer" leads to: the record form, the reproduction module, the animal or the inventory. */
 function actionOf(i: AgendaItem): Href {
@@ -28,17 +40,22 @@ function actionOf(i: AgendaItem): Href {
 /** Agenda sanitaria (Agenda.dc): month calendar with a dot per day that has work, and the chosen day's list. */
 export default function AgendaScreen() {
   const router = useRouter();
+  const db = useSQLiteContext();
   const farmId = useFarmId();
   const canEdit = useFarm().can("events");
   const today = todayDay();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [sel, setSel] = useState(today);
   const { data } = useDbQuery((d) => loadFarmBundle(d, farmId), [farmId]);
+  const { data: notes, reload: reloadNotes } = useDbQuery((d) => listNotes(d, farmId), [farmId]);
+  const [writing, setWriting] = useState(false);
+  const noteDays = new Set((notes ?? []).map((n) => n.date));
   const items = data ? agenda(data.animals, data.events, data.products, today, HORIZON) : [];
   const byDay = new Map<string, AgendaItem[]>();
   for (const i of items) byDay.set(i.date, [...(byDay.get(i.date) ?? []), i]);
   const overdue = items.filter((i) => i.date < today);
   const dayItems = byDay.get(sel) ?? [];
+  const dayNotes = (notes ?? []).filter((n) => n.date === sel);
   const next = items.filter((i) => i.date > today).slice(0, 1)[0];
 
   const [y, m] = month.split("-").map(Number) as [number, number];
@@ -60,6 +77,16 @@ export default function AgendaScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
+      <Sheet open={writing} onClose={() => setWriting(false)} title="Recordarme algo">
+        {writing ? <NoteForm day={sel} today={today} onSave={async (n) => {
+          await addNote(db, { ...n, farmId });
+          setWriting(false);
+          setSel(n.date);
+          setMonth(n.date.slice(0, 7));
+          reloadNotes();
+          await refreshReminders(db, true).catch(() => undefined);
+        }} /> : null}
+      </Sheet>
       <GreenHeader back title="Agenda sanitaria" waveHeight={40}
         right={canEdit ? <HeaderAction label="Registrar" accessibilityLabel="Registrar vacuna, pesaje o tratamiento" onPress={() => router.push("/evento/nuevo")} /> : undefined} />
 
@@ -77,6 +104,7 @@ export default function AgendaScreen() {
             {cells.map((c, i) => {
               if (!c) return <View key={`b${i}`} style={s.cell} />;
               const ev = byDay.get(c);
+              const mine = noteDays.has(c);
               const on = c === sel, isToday = c === today;
               return (
                 <View key={c} style={s.cell}>
@@ -84,7 +112,7 @@ export default function AgendaScreen() {
                     accessibilityState={{ selected: on }} onPress={() => setSel(c)}
                     style={[s.day, on ? { backgroundColor: colors.selva } : isToday ? { backgroundColor: colors.greenSoft } : null]}>
                     <Txt w={on || isToday ? "extrabold" : "semibold"} size={14} color={on ? colors.onDark : isToday ? colors.selva : colors.text}>{Number(c.slice(8))}</Txt>
-                    <View style={[s.dot, ev ? { backgroundColor: on ? colors.onDark : c < today ? colors.urgent : barOf(ev[0]!) } : null]} />
+                    <View style={[s.dot, ev ? { backgroundColor: on ? colors.onDark : c < today ? colors.urgent : barOf(ev[0]!) } : mine ? { backgroundColor: on ? colors.onDark : NOTE_BAR } : null]} />
                   </Tap>
                 </View>
               );
@@ -93,8 +121,14 @@ export default function AgendaScreen() {
         </Rise>
 
         <Rise index={1} style={{ gap: 10 }}>
-          <Txt w="extrabold" size={17}>{dayTitle}</Txt>
-          {dayItems.length ? dayItems.map((i) => <Task key={i.id} item={i} today={today} onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />) : (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Txt w="extrabold" size={17} style={{ flex: 1 }}>{dayTitle}</Txt>
+            <Tap accessibilityRole="button" accessibilityLabel="Recordarme algo este día" onPress={() => setWriting(true)} style={s.addNote}>
+              <Txt w="extrabold" size={13} color={colors.onDark}>+ Recordarme algo</Txt>
+            </Tap>
+          </View>
+          {dayNotes.map((n) => <NoteRow key={n.id} note={n} onRemove={async () => { await removeNote(db, n.id); reloadNotes(); await refreshReminders(db).catch(() => undefined); }} />)}
+          {dayItems.length ? dayItems.map((i) => <Task key={i.id} item={i} today={today} onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />) : dayNotes.length ? null : (
             <View style={s.none}>
               <Txt size={14} color={colors.textMuted} style={{ textAlign: "center" }}>
                 {data ? (next && sel === today ? `Nada programado hoy. Lo próximo: ${next.title.charAt(0).toLowerCase()}${next.title.slice(1)}, el ${shortDate(next.date, today)}.` : "Nada programado este día.") : "Cargando…"}
@@ -110,9 +144,63 @@ export default function AgendaScreen() {
           </Rise>
         ) : null}
         {data && !items.length ? <Empty title="Nada pendiente" text="Cuando registres servicios, vacunas y pesajes, aquí verás lo que toca." /> : null}
-        <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>{`Calculada de tus registros: vacunas cada 6 meses, pesajes cada 60 días, palpación, secado y parto.`}</Txt>
+        <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>{`Calculada de tus registros: vacunas cada 6 meses, pesajes cada 60 días, palpación, secado y parto. Te avisa en el celular aunque no haya internet. Lo que anotes en «Recordarme algo» te llega a la hora que elijas (solo en este celular).`}</Txt>
       </View>
     </ScrollView>
+  );
+}
+
+function NoteRow({ note, onRemove }: { note: AgendaNote; onRemove: () => void }) {
+  return (
+    <View style={s.task}>
+      <View style={[s.taskMain, { flex: 1 }]}>
+        <View style={[s.bar, { backgroundColor: NOTE_BAR }]} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt w="extrabold" size={15}>{note.title}</Txt>
+          <Txt size={13} color={colors.textMuted}>{`Te aviso a las ${timeLabel(note.time)}`}</Txt>
+        </View>
+      </View>
+      <Tap accessibilityRole="button" accessibilityLabel={`Quitar recordatorio: ${note.title}`} onPress={onRemove} hitSlop={6} style={s.doBtn}>
+        <Txt w="extrabold" size={12} color={colors.danger}>Quitar</Txt>
+      </Tap>
+    </View>
+  );
+}
+
+/** What to remember, the day (the one chosen in the calendar) and the time of the notification. */
+function NoteForm({ day, today, onSave }: { day: string; today: string; onSave: (n: { title: string; date: string; time: string }) => Promise<void> }) {
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(splitDay(day < today ? today : day));
+  const [time, setTime] = useState("06:00");
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string>();
+  async function save() {
+    const d = toDay(date);
+    const t = typed ? parseTime(typed) : time;
+    if (title.trim().length < 2) return setError("Escribe qué te recuerdo.");
+    if (!d) return setError("Revisa la fecha.");
+    if (!t) return setError("Revisa la hora (por ejemplo 14:30).");
+    const now = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    if (`${d}T${t}` <= `${today}T${p(now.getHours())}:${p(now.getMinutes())}`) return setError("Esa hora ya pasó: elige una más adelante.");
+    await onSave({ title, date: d, time: t });
+  }
+  return (
+    <View style={{ gap: 14 }}>
+      <Field label="¿Qué te recuerdo?" value={title} onChangeText={(v) => { setError(undefined); setTitle(v); }} maxLength={120}
+        placeholder="Ej: Llamar al veterinario por la Mona" autoFocus />
+      <DateField label="Día" value={date} onChange={(v) => { setError(undefined); setDate(v); }} />
+      <View style={{ gap: 6 }}>
+        <Txt w="semibold" size={14} color={colors.textMuted}>Hora del aviso</Txt>
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {TIMES.map((o) => <Chip key={o.t} label={o.label} active={!typed && time === o.t} onPress={() => { setError(undefined); setTyped(""); setTime(o.t); }} />)}
+        </View>
+        <Field label="U otra hora (ej: 14:30)" value={typed} onChangeText={(v) => { setError(undefined); setTyped(v.replace(/[^\d:]/g, "").slice(0, 5)); }}
+          keyboardType="numbers-and-punctuation" placeholder="Opcional" />
+      </View>
+      {error ? <Txt w="semibold" size={14} color={colors.danger}>{error}</Txt> : null}
+      <Button label="Guardar recordatorio" onPress={save} />
+    </View>
   );
 }
 
@@ -152,5 +240,6 @@ const s = StyleSheet.create({
   task: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
   taskMain: { flexDirection: "row", alignItems: "center", gap: 12 },
   bar: { width: 6, alignSelf: "stretch", borderRadius: 3 },
+  addNote: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   doBtn: { minHeight: 44, minWidth: 44, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
 });

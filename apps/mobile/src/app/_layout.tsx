@@ -9,6 +9,8 @@ import { migrate } from "../db/schema";
 import { FarmProvider } from "../lib/farm";
 import { setupNotifications } from "../lib/notify";
 import { startAutoSync } from "../sync/auto";
+import { DesktopShell } from "../ui/web/DesktopShell";
+import { OffersLoader } from "../lib/offers";
 
 setupNotifications();
 
@@ -44,11 +46,14 @@ export default function RootLayout() {
     <SQLiteProvider databaseName="trazagro.db" onInit={migrate} onError={setDbError}>
       <StatusBar style="light" />
       <AutoSync />
+      <OffersLoader />
       <FarmProvider>
+        <DesktopShell>
         {/* iPhone-like push: slide from the right, full-screen swipe back on both platforms. */}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.crema }, animation: "ios_from_right", gestureEnabled: true, fullScreenGestureEnabled: true, animationMatchesGesture: true }}>
           <Stack.Screen name="bienvenida" options={{ animation: "fade", gestureEnabled: false }} />
         </Stack>
+        </DesktopShell>
       </FarmProvider>
     </SQLiteProvider>
   );

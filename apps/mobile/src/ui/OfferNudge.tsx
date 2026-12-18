@@ -5,7 +5,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import { addDays, colors, shadow, shortDate, todayDay } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 import { useDbQuery } from "../lib/useDb";
-import { OFFERS } from "./cuenta/catalog";
+import { useOffers } from "../lib/offers";
 import { Icon } from "./Icon";
 import { Txt } from "./kit";
 import { Rise, Tap } from "./motion";
@@ -24,7 +24,8 @@ export function OfferNudge({ offer: offerId, fact, qty }: { offer: string; fact?
   const router = useRouter();
   const today = todayDay();
   const [closed, setClosed] = useState(false);
-  const offer = OFFERS.find((o) => o.id === offerId && o.until >= today);
+  const offers = useOffers();
+  const offer = offers.find((o) => o.id === offerId && o.until >= today);
   const { data: hiddenUntil } = useDbQuery(async (d) => (await getPref(d, `offer-hidden:${offerId}`)) ?? "", [offerId]);
   if (!offer || !fact || closed || hiddenUntil === undefined || (hiddenUntil && hiddenUntil >= today)) return null;
 

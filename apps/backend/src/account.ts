@@ -42,6 +42,10 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       await t.query("DELETE FROM subscriptions WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM vet_questions WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
+      // Their CRM file goes too (notes and stage), and the prospect card with the same phone.
+      await t.query("DELETE FROM crm_notes WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM crm WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM leads WHERE phone = $1", [phone]);
       await t.query("DELETE FROM users WHERE id = $1", [userId]);
       return owned.length;
     });

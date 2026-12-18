@@ -12,18 +12,23 @@ import { photoRoutes } from "./photos";
 import { transferRoutes } from "./transfers";
 import { syncRoutes } from "./sync";
 import { accountRoutes } from "./account";
+import { offerRoutes } from "./offers";
+import { adminRoutes } from "./admin";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
     /** v: the account's token_version when the session was made; raising it ends the session. */
-    payload: { sub: string; phone: string; v?: number };
-    user: { sub: string; phone: string; v?: number };
+    /** scope: only admin panel sessions have one (admin.ts); app routes refuse them, and admin routes need it. */
+    payload: { sub: string; phone: string; v?: number; scope?: "admin" | "admin-pending" };
+    user: { sub: string; phone: string; v?: number; scope?: "admin" | "admin-pending" };
   }
 }
 
 declare module "fastify" {
   interface FastifyInstance {
     authenticate: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    /** Admin panel session (admin.ts). */
+    admin: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   }
 }
 
@@ -45,12 +50,14 @@ export interface AppOptions {
   corsOrigins?: string[] | true;
   /** VetConecta answerer (tests pass a fake one); by default Claude when ANTHROPIC_API_KEY is set. */
   vetAsk?: VetAsk;
+  /** Phones allowed in the admin panel (ADMIN_PHONES). Empty = the panel is closed. */
+  adminPhones?: string[];
 }
 
 /** "/f/AbC123" → "/f/***": the token of a shared link is a key to the ficha. */
 export const hideTokens = (url: string) => url.replace(/^\/f\/[^/?#]+/, "/f/***");
 
-export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk, corsOrigins = true }: AppOptions) {
+export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk, corsOrigins = true, adminPhones = [] }: AppOptions) {
   const app = Fastify({
     // Shared-link tokens travel in the address: they never go to the logs (whoever reads them could open the ficha).
     logger: logger && { serializers: { req: (req: { method: string; url: string; ip: string }) => ({ method: req.method, url: hideTokens(req.url), remoteAddress: req.ip }) } },
@@ -64,10 +71,15 @@ export async function buildApp({ db, sms, jwtSecret, logger = false, limits, tru
     } catch {
       return reply.code(401).send({ error: "Inicia sesión de nuevo" });
     }
+    // An admin panel session is not an account of the app.
+    if (req.user.scope) return reply.code(401).send({ error: "Inicia sesión de nuevo" });
     // A session of an account that was erased stops working right away.
-    const [user] = await db.query<{ token_version: number }>("SELECT token_version FROM users WHERE id = $1", [req.user.sub]);
+    const [user] = await db.query<{ token_version: number; stale: boolean }>(
+      "SELECT token_version, (last_seen_at IS NULL OR last_seen_at < now() - interval '1 hour') AS stale FROM users WHERE id = $1", [req.user.sub]);
     if (!user) return reply.code(401).send({ error: "Esta cuenta ya no existe. Entra de nuevo con tu número." });
     if ((req.user.v ?? 0) !== user.token_version) return reply.code(401).send({ error: "Se cerró la sesión en todos los celulares. Entra de nuevo con tu número." });
+    // "Activo" in the admin panel: written at most once an hour per account.
+    if (user.stale) await db.query("UPDATE users SET last_seen_at = now() WHERE id = $1", [req.user.sub]);
   });
 
   // General ceiling per IP for every route (login has its own stricter limits): stops a script from hammering
@@ -89,5 +101,7 @@ export async function buildApp({ db, sms, jwtSecret, logger = false, limits, tru
   transferRoutes(app, db);
   vetRoutes(app, db, vetAsk);
   accountRoutes(app, db);
+  offerRoutes(app, db);
+  adminRoutes(app, db, jwtSecret, adminPhones);
   return app;
 }
