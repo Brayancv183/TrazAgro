@@ -58,6 +58,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
       { icon: "chat", label: "VetConecta", href: "/vetconecta", path: "/vetconecta", badge: "Beta" },
       { icon: "store", label: "Tienda", href: "/tienda", path: "/tienda" },
       { icon: "star", label: "Suscripción", href: "/suscripcion", path: "/suscripcion" },
+      { icon: "send", label: "Invita a un vecino", href: "/invitar", path: "/invitar" },
       { icon: "gear", label: "Ajustes", href: "/ajustes", path: "/ajustes" },
     ],
   },

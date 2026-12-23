@@ -5,6 +5,7 @@ import { buildApp } from "./app";
 import { DEFAULT_LIMITS } from "./rateLimit";
 import { consoleSms, hablameSms } from "./auth";
 import { embeddedDb, migrate, postgresDb } from "./db";
+import { storeFromEnv, sweepStorage } from "./storage";
 
 const production = process.env.NODE_ENV === "production";
 const secret = process.env.JWT_SECRET ?? (production ? undefined : "solo-para-desarrollo");
@@ -33,9 +34,14 @@ const corsOrigins = production ? (process.env.CORS_ORIGINS ?? "").split(",").map
 // Admin panel (apps/admin): only these phones get in, with the SMS code and an authenticator app. Empty = closed.
 // In development the test number 300 000 0000 gets in (the SMS code shows on screen, as in the app).
 const adminPhones = (process.env.ADMIN_PHONES ?? (production ? "" : "3000000000")).split(",").map((p) => p.trim()).filter(Boolean);
-const app = await buildApp({ db, sms, jwtSecret: secret, logger: true, limits, trustProxy, publicUrl: process.env.PUBLIC_URL, corsOrigins, adminPhones });
+// Each phone can carry its role: "3001112233,3002223344:ventas,3003334455:soporte". Without one, administrador.
+const photoStore = storeFromEnv();
+const app = await buildApp({ photoStore, db, sms, jwtSecret: secret, logger: true, limits, trustProxy, publicUrl: process.env.PUBLIC_URL, corsOrigins, adminPhones });
 if (!adminPhones.length) app.log.info("Panel de administrador cerrado: falta ADMIN_PHONES");
 if (production && !trustProxy) app.log.warn("TRUST_PROXY no está activo: si hay un proxy delante, todos compartirán la misma IP en los límites");
+if (production && !photoStore) app.log.warn("Las fotos se guardan en la base de datos: configura PHOTOS_S3_… para llevarlas al almacenamiento");
+// Files of photos that were deleted (a farm, an account, the Papelera) leave the storage within the hour.
+setInterval(() => sweepStorage(db, photoStore).catch((err) => app.log.error({ err }, "No se pudo limpiar el almacenamiento")), 3_600_000).unref();
 const port = Number(process.env.PORT ?? 4000);
 
 try {
@@ -43,4 +49,15 @@ try {
 } catch (err) {
   app.log.error(err);
   process.exit(1);
+}
+
+// A new version or a restart (Railway sends SIGTERM): finish the requests in course and close the database.
+let closing = false;
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    if (closing) return;
+    closing = true;
+    setTimeout(() => process.exit(1), 10_000).unref();
+    app.close().then(() => db.close()).then(() => process.exit(0), (e) => { app.log.error(e); process.exit(1); });
+  });
 }

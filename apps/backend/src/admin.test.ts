@@ -135,9 +135,9 @@ describe("clientes (CRM)", () => {
 
     // A support case stays open until it is resolved.
     const note = (await app.inject({ method: "POST", url: `/admin/clients/${row.id}/notes`, headers: as(token), payload: { kind: "soporte", text: "No le sincroniza" } })).json();
-    expect((await app.inject({ method: "GET", url: "/admin/cases", headers: as(token) })).json()).toHaveLength(1);
+    expect((await app.inject({ method: "GET", url: "/admin/cases", headers: as(token) })).json().rows).toHaveLength(1);
     await app.inject({ method: "PATCH", url: `/admin/notes/${note.id}`, headers: as(token), payload: { resolved: true } });
-    expect((await app.inject({ method: "GET", url: "/admin/cases", headers: as(token) })).json()).toHaveLength(0);
+    expect((await app.inject({ method: "GET", url: "/admin/cases", headers: as(token) })).json().rows).toHaveLength(0);
 
     // Ending the client's sessions (stolen phone).
     await app.inject({ method: "POST", url: `/admin/clients/${row.id}/logout`, headers: as(token) });
@@ -160,7 +160,7 @@ describe("clientes (CRM)", () => {
     expect((await app.inject({ method: "POST", url: "/admin/leads", headers: as(token), payload: { name: "X", phone: "abc" } })).statusCode).toBe(400);
 
     const farmer = await login("3154440099");
-    const leads = (await app.inject({ method: "GET", url: "/admin/leads?q=pedro", headers: as(token) })).json();
+    const leads = (await app.inject({ method: "GET", url: "/admin/leads?q=pedro", headers: as(token) })).json().rows;
     expect(leads).toHaveLength(1);
     expect(leads[0].clientId).toBe(farmer.user.id);
     await app.inject({ method: "POST", url: `/admin/leads/${leads[0].id}/notes`, headers: as(token), payload: { kind: "llamada", text: "Tiene 80 vacas" } });
@@ -184,14 +184,14 @@ describe("veterinarios y ofertas desde el panel", () => {
     expect(await seen()).toBe(0);
 
     const token = await adminToken();
-    const pending = (await app.inject({ method: "GET", url: "/admin/vets", headers: as(token) })).json();
+    const pending = (await app.inject({ method: "GET", url: "/admin/vets", headers: as(token) })).json().rows;
     expect(pending).toHaveLength(1);
     expect((await app.inject({ method: "GET", url: "/admin/stats", headers: as(token) })).json().vetsPending).toBe(1);
     await app.inject({ method: "POST", url: `/admin/vets/${pending[0].id}/review`, headers: as(token), payload: { verified: true } });
     expect(await seen()).toBe(1);
     await app.inject({ method: "POST", url: `/admin/vets/${pending[0].id}/review`, headers: as(token), payload: { verified: false, note: "Tarjeta vencida" } });
     expect(await seen()).toBe(0);
-    expect((await app.inject({ method: "GET", url: "/admin/vets?status=rechazados", headers: as(token) })).json()[0].reviewNote).toBe("Tarjeta vencida");
+    expect((await app.inject({ method: "GET", url: "/admin/vets?status=rechazados", headers: as(token) })).json().rows[0].reviewNote).toBe("Tarjeta vencida");
   });
 
   it("publishes offers to the app: new, edited, paused and checked", async () => {

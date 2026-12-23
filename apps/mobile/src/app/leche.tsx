@@ -3,9 +3,10 @@ import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { animalLabel,
-  addDays, colors, fonts, milkByDay, money, num, reproStatus, shadow, shortDate, todayDay, type MilkRecord, radius } from "@trazagro/shared";
-import { createMovement, deleteMilk, getPref, listAnimals, listFarmEvents, listMilk, listMovements, recordMilk, setPref, updateMilk } from "../db/repo";
+  addDays, colors, fonts, heldMilk, milkByDay, milkHeldOn, money, num, reproStatus, shadow, shortDate, todayDay, isSold, MILK_USES, overlappingMilk, type MilkRecord, type MilkUse, radius } from "@trazagro/shared";
+import { createMovement, deleteMilk, getFarm, listAnimals, listFarmEvents, listMilk, listMovements, listProducts, recordMilk, saveMilkPrice, syncMilkIncome, updateMilk } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
+import { loadAuthors } from "../lib/people";
 import { useDbQuery } from "../lib/useDb";
 import { DateField, splitDay, toDay } from "../ui/DateField";
 import { Banner, Button, Chip, EarTag, Empty, Field, GreenHeader, Sheet, Txt, tagTone } from "../ui/kit";
@@ -33,6 +34,7 @@ export default function LecheScreen() {
   const [sellLiters, setSellLiters] = useState("");
   const [sellPrice, setSellPrice] = useState("");
   const [sellAuto, setSellAuto] = useState(false);
+  const [sellDate, setSellDate] = useState(splitDay(todayDay()));
   const today = todayDay();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"vaca" | "tanque">("vaca");
@@ -40,6 +42,9 @@ export default function LecheScreen() {
   const [date, setDate] = useState(splitDay(today));
   const [perCow, setPerCow] = useState<Record<string, string>>({});
   const [tank, setTank] = useState("");
+  const [use, setUse] = useState<MilkUse>("venta");
+  // Milkings already written for the same moment: the person says whether this one adds up or replaces them.
+  const [clash, setClash] = useState<MilkRecord[]>();
   const [saved, setSaved] = useState<string>();
   const { animalId } = useLocalSearchParams<{ animalId?: string }>();
   const [showAll, setShowAll] = useState(false);
@@ -47,14 +52,17 @@ export default function LecheScreen() {
   const [fixLiters, setFixLiters] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data, reload } = useDbQuery(async (d) => {
-    const [animals, events, milk, movements, price, auto] = await Promise.all([
+    const [animals, events, milk, movements, products, farm] = await Promise.all([
       listAnimals(d, farmId), listFarmEvents(d, farmId), listMilk(d, farmId, addDays(today, -30)), listMovements(d, farmId),
-      getPref(d, `milkPrice:${farmId}`), getPref(d, `milkAuto:${farmId}`),
+      listProducts(d, farmId), getFarm(d, farmId),
     ]);
-    // Liters already sold in the last 30 days (manual or automatic sales say "N L" in their description).
+    const authors = await loadAuthors(d, farmId);
+    // Liters already sold in the last 30 days (sales from before liters were kept say "N L" in their description).
     const sold = movements.filter((m) => m.kind === "ingreso" && m.category === "Venta de leche" && m.date >= addDays(today, -30))
-      .reduce((n, m) => n + (Number((/([\d.,]+) L/.exec(m.description)?.[1] ?? "0").replace(/\./g, "").replace(",", ".")) || 0), 0);
-    const sale = { price: Number(price ?? 0) || 0, auto: auto === "1" && Number(price ?? 0) > 0, sold };
+      .reduce((n, m) => n + (m.liters ?? (Number((/([\d.,]+) L/.exec(m.description)?.[1] ?? "0").replace(/\./g, "").replace(",", ".")) || 0)), 0);
+    const sale = { price: farm?.milkPrice ?? 0, auto: !!farm?.milkAutoFrom && (farm.milkPrice ?? 0) > 0, sold };
+    // Milk of cows in withdrawal is written down but never sold.
+    const held = heldMilk(milk, events, products);
     // Cows in milk: have calved at least once and are not dried off for the next calving.
     const cows = animals.filter((a) => {
       if (a.sex !== "hembra") return false;
@@ -63,12 +71,13 @@ export default function LecheScreen() {
       const r = reproStatus(ev, today);
       return !(r.state === "prenada" && r.dried);
     });
-    return { cows, milk, animals, sale };
+    return { cows, milk, animals, sale, events, products, authors, held: new Set(held.map((m) => m.id)), heldLiters: held.filter(isSold).reduce((n, m) => n + m.liters, 0) };
   }, [farmId]);
 
   const days = milkByDay(data?.milk ?? [], addDays(today, -13), today);
   const max = Math.max(1, ...days.map((d) => d.liters));
   const week = days.slice(-7);
+  const sellWeek = (data?.milk ?? []).filter((m) => m.date >= addDays(today, -6) && isSold(m) && !data?.held.has(m.id)).reduce((n, m) => n + m.liters, 0);
   const weekAvg = week.reduce((n, d) => n + d.liters, 0) / 7;
   // Liters this week against the week before: a real drop is what the sal mineralizada suggestion talks about.
   const prevWeek = days.slice(0, 7).reduce((n, d) => n + d.liters, 0);
@@ -92,15 +101,29 @@ export default function LecheScreen() {
   const shown = showAll ? records : records.slice(0, 8);
 
   // What can be sold: liters produced in the last 30 days minus what was already sold in that time.
-  const produced30 = (data?.milk ?? []).reduce((n, m) => n + m.liters, 0);
-  const available = Math.max(0, Math.round(produced30 - (data?.sale.sold ?? 0)));
-  const noMilk = !data?.cows.length && !produced30;
+  // Milk for the calves or the house was never for sale.
+  const produced30 = (data?.milk ?? []).filter(isSold).reduce((n, m) => n + m.liters, 0);
+  const available = Math.max(0, Math.round(produced30 - (data?.heldLiters ?? 0) - (data?.sale.sold ?? 0)));
+  const noMilk = !data?.cows.length && !data?.milk.length;
+
+  // Cows whose milk can't be sold on the day being written (days of withdrawal), with their last day.
+  const heldUntil = new Map<string, string>();
+  for (const c of data?.cows ?? []) {
+    const until = day ? milkHeldOn(data!.events.filter((e) => e.animalId === c.id), data!.products, day) : undefined;
+    if (until) heldUntil.set(c.id, until);
+  }
+  const heldNames = (data?.cows ?? []).filter((c) => heldUntil.has(c.id)).map((c) => `${animalLabel(c)} (hasta el ${shortDate(heldUntil.get(c.id)!, today)})`).join(", ");
+  const heldNow = mode === "vaca" ? (data?.cows ?? []).filter((c) => heldUntil.has(c.id)).reduce((n, c) => n + liters(perCow[c.id]), 0) : 0;
+  // From the tank nobody can tell whose milk it is: the person confirms the held cows are not in it.
+  const [tankClear, setTankClear] = useState(false);
+  const askTank = use === "venta" && mode === "tanque" && heldUntil.size > 0;
 
   async function openSell() {
     // Suggest the last 7 days of milk (never more than what is left to sell) and the last price per liter.
-    setSellLiters(String(Math.min(Math.round(week.reduce((n, d) => n + d.liters, 0)), available)));
+    setSellLiters(String(Math.max(0, Math.min(Math.round(sellWeek), available))));
     setSellPrice(data?.sale.price ? String(data.sale.price) : "");
     setSellAuto(!!data?.sale.auto);
+    setSellDate(splitDay(today));
     setSaved(undefined);
     setSelling(true);
   }
@@ -108,22 +131,24 @@ export default function LecheScreen() {
   const sellL = liters(sellLiters);
   const sellP = Number(sellPrice.replace(/\D/g, "")) || 0;
   const tooMuch = sellL > available;
+  const sellDay = toDay(sellDate);
+  // The liters left to sell are counted over the last 30 days: an older sale goes in Costos.
+  const sellDayBad = !sellDay || sellDay > today ? "Revisa la fecha: no puede ser futura." : sellDay < addDays(today, -30) ? "Una venta de hace más de 30 días anótala en Costos › Ingreso." : undefined;
 
   async function saveSale() {
     if (sellAuto) {
       // Automatic mode: only the price is saved; every milking adds its income.
       if (!(sellP > 0)) return;
-      await setPref(db, `milkPrice:${farmId}`, String(sellP));
-      await setPref(db, `milkAuto:${farmId}`, "1");
+      await saveMilkPrice(db, farmId, sellP, true);
+      await syncMilkIncome(db, farmId);
       setSelling(false);
       setSaved(`Listo: cada ordeño suma su venta a ${money(sellP)}/L en Costos`);
       return reload();
     }
-    if (!(sellL > 0 && sellP > 0) || tooMuch) return;
+    if (!(sellL > 0 && sellP > 0) || tooMuch || sellDayBad) return;
     const amount = Math.round(sellL * sellP);
-    await createMovement(db, { farmId, kind: "ingreso", category: "Venta de leche", amount, date: today, description: `Venta de ${num(sellL)} L a ${money(sellP)}/L` });
-    await setPref(db, `milkPrice:${farmId}`, String(sellP));
-    await setPref(db, `milkAuto:${farmId}`, "0");
+    await createMovement(db, { farmId, kind: "ingreso", category: "Venta de leche", amount, date: sellDay!, description: `Venta de ${num(sellL)} L a ${money(sellP)}/L`, liters: sellL, unitPrice: sellP });
+    await saveMilkPrice(db, farmId, sellP, false);
     setSelling(false);
     setSaved(`Venta anotada en Costos: ${money(amount)}`);
     reload();
@@ -152,15 +177,24 @@ export default function LecheScreen() {
     reload();
   }
 
-  async function save() {
-    if (!day || day > today || !(total > 0)) return;
-    const entries = mode === "vaca" ? (data?.cows ?? []).map((c) => ({ animalId: c.id, liters: liters(perCow[c.id]) })) : [{ liters: liters(tank) }];
-    await recordMilk(db, farmId, day, session, entries);
-    if (data?.sale.auto) {
-      const amount = Math.round(total * data.sale.price);
-      await createMovement(db, { farmId, kind: "ingreso", category: "Venta de leche", amount, date: day, description: `Leche del ${shortDate(day)}: ${num(total)} L a ${money(data.sale.price)}/L` });
-      setSaved(`Guardados ${num(total)} litros · ${money(amount)} sumados en Costos`);
-    } else setSaved(`Guardados ${num(total)} litros del ${shortDate(day, today)}`);
+  /** `how`: undefined asks first when that milking is already written. */
+  async function save(how?: "sumar" | "reemplazar") {
+    if (!day || day > today || !(total > 0) || (askTank && !tankClear)) return;
+    const entries: { animalId?: string; liters: number }[] = mode === "vaca" ? (data?.cows ?? []).map((c) => ({ animalId: c.id, liters: liters(perCow[c.id]) })) : [{ liters: liters(tank) }];
+    const kept = use === "venta" ? undefined : use;
+    if (!how) {
+      const twice = overlappingMilk(await listMilk(db, farmId, day), { date: day, session, use: kept, animalIds: entries.filter((e) => e.liters > 0).map((e) => e.animalId) });
+      if (twice.length) return setClash(twice);
+    }
+    await recordMilk(db, farmId, day, session, entries, { use: kept, replace: how === "reemplazar" });
+    // The automatic income is written with the milking itself (db/milk.ts), without the milk in withdrawal.
+    const out = heldNow > 0 ? `. ${num(heldNow)} L están en retiro: no se venden` : "";
+    if (kept) setSaved(`Guardados ${num(total)} litros ${kept === "casa" ? "para la casa" : "para los terneros"} del ${shortDate(day, today)}. No se cuentan para vender`);
+    else if (data?.sale.auto && canMoney) setSaved(`Guardados ${num(total)} litros · ${money(Math.round((total - heldNow) * data.sale.price))} sumados en Costos${out}`);
+    else setSaved(`Guardados ${num(total)} litros del ${shortDate(day, today)}${out}`);
+    setTankClear(false);
+    setClash(undefined);
+    setUse("venta");
     setPerCow({});
     setTank("");
     setDate(splitDay(today));
@@ -172,7 +206,7 @@ export default function LecheScreen() {
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
         <GreenHeader back kicker="PRODUCCIÓN DE LECHE" title={`${num(todayL)} L`} accent="hoy" waveHeight={40}
-          right={canEdit ? <HeaderAction label="Anotar" accessibilityLabel="Anotar ordeño" onPress={() => { setSaved(undefined); setOpen(true); }} /> : undefined}>
+          right={canEdit ? <HeaderAction label="Anotar" accessibilityLabel="Anotar ordeño" onPress={() => { setSaved(undefined); setClash(undefined); setOpen(true); }} /> : undefined}>
           <Txt w="semibold" size={14} color={colors.onDarkMuted}>{`Promedio de la semana: ${num(weekAvg)} L/día`}</Txt>
         </GreenHeader>
 
@@ -247,7 +281,8 @@ export default function LecheScreen() {
                     onPress={() => openFix(m)} style={[s.row, i < shown.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Txt w="bold" size={15} numberOfLines={1}>{nameOf(m.animalId)}</Txt>
-                      <Txt size={12} color={colors.textMuted}>{`${shortDate(m.date, today)} · ${SESSION[m.session]}${m.updatedAt ? " · corregido" : ""}`}</Txt>
+                      <Txt size={12} color={colors.textMuted}>{`${shortDate(m.date, today)} · ${SESSION[m.session]}${m.updatedAt ? " · corregido" : ""}${isSold(m) ? "" : ` · ${MILK_USES.find((u) => u.id === m.use)?.label.toLowerCase()}`}${data?.authors.of(m.createdBy) ? ` · anotó ${data.authors.of(m.createdBy) === "Tú" ? "tú" : data.authors.of(m.createdBy)}` : ""}`}</Txt>
+                      {data?.held.has(m.id) ? <Txt w="semibold" size={12} color={colors.danger}>En retiro: no se vende</Txt> : null}
                     </View>
                     <Txt w="extrabold" size={17}>{`${num(m.liters)} L`}</Txt>
                     {canEdit ? <Icon name="edit" color={colors.textMuted} size={16} /> : null}
@@ -272,6 +307,10 @@ export default function LecheScreen() {
           </View>
         ) : (
           <View style={{ gap: 12 }}>
+            {data?.heldLiters ? (
+              <Banner icon="alert" tone="danger" title={`${num(data.heldLiters)} L no se pueden vender`}
+                text="Son de vacas que estaban en días de retiro. Ya están descontados de lo que puedes vender." />
+            ) : null}
             <View role="radiogroup" accessibilityLabel="Cómo anotar la venta" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               <Chip label="Automática con cada ordeño" active={sellAuto} onPress={() => setSellAuto(true)} />
               <Chip label="Anotar una venta" active={!sellAuto} onPress={() => setSellAuto(false)} />
@@ -279,7 +318,7 @@ export default function LecheScreen() {
             {sellAuto ? (
               <>
                 <Field label="Precio por litro" value={sellPrice.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => setSellPrice(t.replace(/\D/g, ""))} keyboardType="number-pad" placeholder="$" style={noOutline} />
-                <Txt size={13} color={colors.textMuted}>Cada vez que anotes un ordeño se suma su venta en Costos: litros × precio. No tienes que anotarla dos veces. Las correcciones de un ordeño no cambian el ingreso ya anotado.</Txt>
+                <Txt size={13} color={colors.textMuted}>Cada vez que anotes un ordeño se suma su venta en Costos: litros × precio. No tienes que anotarla dos veces. También suma lo que anote tu equipo, y si corriges o borras un ordeño, su ingreso se corrige solo. La leche de vacas en retiro no se suma.</Txt>
                 <Button label="Guardar precio" disabled={!(sellP > 0)} onPress={saveSale} />
               </>
             ) : (
@@ -291,8 +330,10 @@ export default function LecheScreen() {
                 <Txt size={12} color={tooMuch ? colors.danger : colors.textMuted}>
                   {tooMuch ? `Es más de lo producido: en los últimos 30 días quedan ${num(available)} L sin vender.` : `Quedan ${num(available)} L producidos sin vender en los últimos 30 días.`}
                 </Txt>
+                <DateField label="Fecha de la venta" value={sellDate} onChange={setSellDate} />
+                {sellDayBad ? <Txt size={13} color={colors.danger}>{sellDayBad}</Txt> : null}
                 {sellL > 0 && sellP > 0 && !tooMuch ? <Txt w="extrabold" size={20} color={colors.selva}>{`Total: ${money(Math.round(sellL * sellP))}`}</Txt> : null}
-                <Button label="Anotar en Costos" disabled={!(sellL > 0 && sellP > 0) || tooMuch} onPress={saveSale} />
+                <Button label="Anotar en Costos" disabled={!(sellL > 0 && sellP > 0) || tooMuch || !!sellDayBad} onPress={saveSale} />
               </>
             )}
           </View>
@@ -315,16 +356,32 @@ export default function LecheScreen() {
         <View style={{ gap: 12, paddingBottom: 4 }}>
           <Segmented options={[{ id: "vaca", label: "Por vaca" }, { id: "tanque", label: "Total del tanque" }]} value={mode} onChange={setMode} />
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {(Object.keys(SESSION) as MilkRecord["session"][]).map((k) => <Chip key={k} label={SESSION[k]} active={session === k} onPress={() => setSession(k)} />)}
+            {(Object.keys(SESSION) as MilkRecord["session"][]).map((k) => <Chip key={k} label={SESSION[k]} active={session === k} onPress={() => { setClash(undefined); setSession(k); }} />)}
           </View>
-          <DateField label="Fecha" value={date} onChange={setDate} />
+          <DateField label="Fecha" value={date} onChange={(v) => { setClash(undefined); setDate(v); }} />
+          <View style={{ gap: 6 }}>
+            <Txt w="semibold" size={14} color={colors.textMuted}>¿Para qué es esta leche?</Txt>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              {MILK_USES.map((u) => <Chip key={u.id} label={u.label} active={use === u.id} onPress={() => { setClash(undefined); setUse(u.id); }} />)}
+            </View>
+          </View>
+          {heldNames ? (
+            <Banner icon="alert" tone="danger" title={`Leche en retiro: ${heldNames}`}
+              text={mode === "tanque" ? "Esa leche no se puede vender ni echar al tanque." : "Puedes anotarla, pero no se vende ni se mezcla con la demás."} />
+          ) : null}
+          {askTank ? (
+            <View style={{ flexDirection: "row" }}><Chip label="Ya la saqué: no está en este total" active={tankClear} onPress={() => setTankClear(!tankClear)} /></View>
+          ) : null}
           {mode === "tanque" ? (
             <Field label="Litros" value={tank} onChangeText={(t) => setTank(clean(t))} keyboardType="decimal-pad" placeholder="Ej: 85" style={noOutline} />
           ) : (
             (data?.cows ?? []).map((c) => (
               <View key={c.id} style={s.cow}>
                 <EarTag code={c.tagVisual} size={30} tone={tagTone(c.sex)} />
-                <Txt w="bold" size={15} style={{ flex: 1 }}>{animalLabel(c)}</Txt>
+                <View style={{ flex: 1 }}>
+                  <Txt w="bold" size={15}>{animalLabel(c)}</Txt>
+                  {heldUntil.has(c.id) ? <Txt w="semibold" size={12} color={colors.danger}>En retiro: no vender</Txt> : null}
+                </View>
                 <View style={s.lBox}>
                   <TextInput maxFontSizeMultiplier={1.2} value={perCow[c.id] ?? ""} onChangeText={(t) => setPerCow({ ...perCow, [c.id]: clean(t) })} keyboardType="decimal-pad"
                     placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Litros de ${animalLabel(c)}`} style={[s.input, { fontFamily: fonts.extrabold }, noOutline]} />
@@ -334,7 +391,17 @@ export default function LecheScreen() {
             ))
           )}
           {!day || day > today ? <Txt size={13} color={colors.danger}>Revisa la fecha: no puede ser futura.</Txt> : null}
-          <Button label={total > 0 ? `Guardar ${num(total)} litros` : "Escribe los litros"} disabled={!(total > 0) || !day || day > today} onPress={save} />
+          {clash ? (
+            <View style={{ gap: 8 }}>
+              <Banner icon="alert" tone="warn" title={`Ya hay ${num(clash.reduce((n, m) => n + m.liters, 0))} litros anotados ese día`}
+                text={`${[...new Set(clash.map((m) => `${SESSION[m.session]}: ${m.animalId ? "por vaca" : "tanque"}${data?.authors.of(m.createdBy) ? ` (anotó ${data.authors.of(m.createdBy)!.toLowerCase() === "tú" ? "tú" : data.authors.of(m.createdBy)})` : ""}`))].join(" · ")}. ¿Es otro ordeño o es el mismo?`} />
+              <Button label={`Es otro: sumar ${num(total)} litros`} onPress={() => save("sumar")} />
+              <Button kind="soft" label="Es el mismo: reemplazar lo anotado" onPress={() => save("reemplazar")} />
+              <Button kind="ghost" label="Cancelar" onPress={() => setClash(undefined)} />
+            </View>
+          ) : (
+            <Button label={total > 0 ? `Guardar ${num(total)} litros` : "Escribe los litros"} disabled={!(total > 0) || !day || day > today || (askTank && !tankClear)} onPress={() => save()} />
+          )}
         </View>
       </Sheet>
     </View>

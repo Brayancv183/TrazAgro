@@ -3,10 +3,12 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { animalLabel, canManageTeam, colors, fichasHtml, money, plural, todayDay, type Animal, radius } from "@trazagro/shared";
+import { animalDocLabel, animalLabel, canManageTeam, colors, fichasHtml, money, plural, todayDay, type Animal, radius } from "@trazagro/shared";
 import { listAnimals, listFarmEvents, listLots, listProducts } from "../../db/repo";
 import { api, ApiError } from "../../lib/api";
-import { appQr, logoDataUri } from "../../lib/brand";
+import { appQr, logoDataUri, photoDataUri } from "../../lib/brand";
+import { listPhotos } from "../../db/photos";
+import { pdfInvite } from "../../lib/referral";
 import { useFarm, useFarmId } from "../../lib/farm";
 import { sharePdf } from "../../lib/pdf";
 import { loadSession } from "../../lib/session";
@@ -23,7 +25,8 @@ const dots = (t: string) => t.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
  * summary and each ficha, or passed to another TrazAgro user, like selling a lot. `lotId` opens with that lot chosen.
  */
 export default function CompartirVariosScreen() {
-  const { lotId } = useLocalSearchParams<{ lotId?: string }>();
+  // A lot from Lotes, or the animals ticked in the computer's table (comma separated).
+  const { lotId, ids } = useLocalSearchParams<{ lotId?: string; ids?: string }>();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const farmId = useFarmId();
@@ -31,13 +34,13 @@ export default function CompartirVariosScreen() {
   const today = todayDay();
   const { data } = useDbQuery(async (d) => ({
     animals: await listAnimals(d, farmId), lots: await listLots(d, farmId),
-    events: await listFarmEvents(d, farmId), products: await listProducts(d, farmId),
+    events: await listFarmEvents(d, farmId), products: await listProducts(d, farmId), photos: await listPhotos(d, farmId),
   }), [farmId]);
   const animals = useMemo(() => data?.animals ?? [], [data]);
   const lots = data?.lots ?? [];
   const [picked, setPicked] = useState<string[] | undefined>();
   // The lot from the address is chosen once the animals load (state set during render, not in an effect).
-  if (picked === undefined && data) setPicked(lotId ? animals.filter((a) => a.lotId === lotId).map((a) => a.id) : []);
+  if (picked === undefined && data) setPicked(lotId ? animals.filter((a) => a.lotId === lotId).map((a) => a.id) : ids ? ids.split(",").filter((x) => animals.some((a) => a.id === x)) : []);
   const chosen = animals.filter((a) => picked?.includes(a.id));
   const [busy, setBusy] = useState<"pdf" | "send">();
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
@@ -61,13 +64,21 @@ export default function CompartirVariosScreen() {
     try {
       const lot = lotId ? lots.find((l) => l.id === lotId) : undefined;
       const allOfLot = !!lot && chosen.length === animals.filter((a) => a.lotId === lot.id).length && chosen.every((a) => a.lotId === lot.id);
-      const html = fichasHtml(chosen.map((a) => {
+      const invite = farm?.isDemo ? undefined : await pdfInvite(db);
+      // Each animal's profile photo, as in its ficha: the newest photo of the animal itself, not of an event.
+      const profile = new Map<string, string>();
+      for (const p of data.photos) if (p.animalId && !p.eventId && !p.doc && !profile.has(p.animalId)) profile.set(p.animalId, p.uri);
+      const html = fichasHtml(await Promise.all(chosen.map(async (a) => {
         const mother = a.motherId ? animals.find((m) => m.id === a.motherId) : undefined;
+        const father = a.fatherId ? animals.find((m) => m.id === a.fatherId) : undefined;
         return {
           animal: a, events: data.events.filter((e) => e.animalId === a.id), products: data.products, today, farmName: farm?.name, lotName: lotOf(a),
           motherLabel: mother ? `${mother.name ?? ""}${mother.tagVisual ? ` #${mother.tagVisual}` : ""}`.trim() : undefined,
+          fatherLabel: father ? `${father.name ?? ""}${father.tagVisual ? ` #${father.tagVisual}` : ""}`.trim() : undefined,
+          photo: await photoDataUri(profile.get(a.id)),
+          papers: data.photos.filter((p) => p.animalId === a.id && p.doc).map((p) => ({ label: animalDocLabel(p.doc), date: p.createdAt.slice(0, 10) })),
         };
-      }), { today, farmName: farm?.name, title: allOfLot ? `Lote ${lot.name}` : undefined, logo: await logoDataUri(), qrApp: await appQr() });
+      })), { today, farmName: farm?.name, title: allOfLot ? `Lote ${lot.name}` : undefined, logo: await logoDataUri(), qrApp: await appQr(invite?.url), invite });
       const r = await sharePdf(html, `Fichas de ${plural(chosen.length, "animal", "animales")}`);
       if (r !== "cancelled") setMsg({ ok: true, text: r === "downloaded" ? "Se abrió el PDF: elige «Guardar como PDF»." : "PDF listo para enviar." });
     } catch {

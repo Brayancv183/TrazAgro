@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Animal, AnimalEvent, Movement, Product } from "./domain";
-import { farmAlerts, lotRotation, monthName, monthSummary, noveltiesFor, shiftMonth } from "./farm";
+import { farmAlerts, lotRotation, monthName, monthSummary, noveltiesFor, outbreaks, shiftMonth } from "./farm";
 
 const TODAY = "2026-10-30";
 const FARM = { createdAt: "2026-01-10T12:00:00Z" };
@@ -103,5 +103,37 @@ describe("stock mínimo", () => {
     const low = farmAlerts([], [], [product({ stock: 4, minStock: 5, withdrawalMilkDays: 0, withdrawalMeatDays: 0 })], [], TODAY);
     expect(low.find((a) => a.id === "minimo:p")?.title).toBe("Quedan pocas: Oxi");
     expect(farmAlerts([], [], [product({ stock: 4 })], [], TODAY).some((a) => a.id === "minimo:p")).toBe(false);
+  });
+});
+
+describe("posible brote", () => {
+  const lots = [{ id: "l1", farmId: "f1", name: "Ceba" }, { id: "l2", farmId: "f1", name: "Cría" }] as never[];
+  const cows = ["a", "b", "c", "d"].map((id) => animal({ id, name: `Vaca ${id}`, lotId: "l1" }));
+  const sick = (animalId: string, date: string, symptom: AnimalEvent["symptom"] = "diarrea") => ev({ id: `t-${animalId}-${date}`, animalId, type: "tratamiento", date, symptom });
+
+  it("3 animals of the same lot treated for the same reason in 7 days: one urgent warning, no diagnosis", () => {
+    const events = [sick("a", "2026-10-26"), sick("b", "2026-10-29"), sick("c", TODAY), sick("c", "2026-10-31")];
+    const alerts = farmAlerts(cows, events, [], [], TODAY, lots).filter((x) => x.id.startsWith("brote"));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ id: "brote:diarrea:l1", level: "alta", title: "Posible brote: diarrea en Ceba" });
+    expect(alerts[0]!.detail).toBe("3 animales tratados por lo mismo en 7 días (Vaca a, Vaca b, Vaca c). Separa a los enfermos y llama al veterinario.");
+  });
+
+  it("does not warn for two animals, older cases, «Otro», different reasons or different lots", () => {
+    expect(outbreaks(cows, [sick("a", TODAY), sick("b", TODAY), sick("a", "2026-10-30")], lots, TODAY)).toEqual([]);
+    expect(outbreaks(cows, [sick("a", "2026-10-23"), sick("b", TODAY), sick("c", TODAY)], lots, TODAY)).toEqual([]);
+    expect(outbreaks(cows, ["a", "b", "c"].map((id) => sick(id, TODAY, "otro")), lots, TODAY)).toEqual([]);
+    expect(outbreaks(cows, [sick("a", TODAY), sick("b", TODAY, "cojera"), sick("c", TODAY)], lots, TODAY)).toEqual([]);
+    const split = [...cows.slice(0, 2), animal({ id: "e", lotId: "l2" })];
+    expect(outbreaks(split, [sick("a", TODAY), sick("b", TODAY), sick("e", TODAY)], lots, TODAY)).toEqual([]);
+    // Treatments without a reason (records from before) never count.
+    expect(outbreaks(cows, ["a", "b", "c"].map((id) => ev({ id, animalId: id, type: "tratamiento", date: TODAY })), lots, TODAY)).toEqual([]);
+  });
+
+  it("animals without a lot are counted together", () => {
+    const loose = ["x", "y", "z"].map((id) => animal({ id, name: id }));
+    const [b] = outbreaks(loose, loose.map((a) => sick(a.id, TODAY, "respiratorio")), lots, TODAY);
+    expect(b).toMatchObject({ symptom: "respiratorio", label: "Tos o moco", lotId: undefined });
+    expect(b!.animals).toHaveLength(3);
   });
 });

@@ -62,6 +62,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { icon: "barn", label: "Mis fincas", href: "/fincas", tint: "g" },
       { icon: "users", label: "Usuarios", href: "/equipo", tint: "g" },
       { icon: "star", label: "Suscripción", href: "/suscripcion", tint: "e" },
+      { icon: "send", label: "Invita a un vecino", href: "/invitar", tint: "e" },
       { icon: "sync", label: "Cuenta y respaldo", href: "/cuenta", tint: "g" },
       { icon: "chat", label: "VetConecta", href: "/vetconecta", tint: "g", badge: "Beta" },
       { icon: "gear", label: "Ajustes", href: "/ajustes", tint: "g" },
@@ -76,7 +77,7 @@ const KEYS: Record<string, string> = {
   "Fotos documentales": "evidencia imagenes", Agenda: "calendario tareas recordatorios", Métricas: "rentabilidad indicadores natalidad",
   "Reporte ICA": "novedades sinigan", "Mapa GPS": "ubicacion collares", Lotes: "potreros rotacion", Costos: "gastos ingresos plata dinero",
   Inventario: "insumos bodega medicinas herramientas", "Tienda y ofertas": "comprar aretes lector pedido", Reportes: "pdf excel exportar",
-  "Mis fincas": "finca", Usuarios: "equipo mayordomo vaquero permisos roles", Suscripción: "plan pago precio", "Cuenta y respaldo": "nube sesion copia",
+  "Mis fincas": "finca", Usuarios: "equipo mayordomo vaquero permisos roles", Suscripción: "plan pago precio prueba gratis", "Invita a un vecino": "referidos codigo mes gratis whatsapp", "Cuenta y respaldo": "nube sesion copia",
   VetConecta: "veterinario consulta asistente ia", Ajustes: "datos excel importar soporte ayuda",
 };
 const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

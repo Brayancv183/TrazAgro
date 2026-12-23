@@ -82,8 +82,8 @@ function BajaScreen() {
       const dest = destinations.find((f) => f.id === toFarm);
       if (!dest) return setError("Elige a qué finca pasa.");
       try {
-        await transferAnimal(db, a, dest, day);
-        if (photo) await addPhoto(db, { farmId: dest.id, animalId: a.id, uri: photo, note: "Guía de movilización" });
+        const copy = await transferAnimal(db, a, dest, day);
+        if (photo) await addPhoto(db, { farmId: dest.id, animalId: copy.id, uri: photo, note: "Guía de movilización" });
         await refresh();
         return setDone({ movedTo: dest.name, active: await countActive(db, a.farmId), lotLeft: lot ? await countActive(db, a.farmId, lot.id) : undefined });
       } catch {

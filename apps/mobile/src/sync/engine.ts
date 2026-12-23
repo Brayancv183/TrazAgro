@@ -1,26 +1,31 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { APPEND_ONLY, SYNC_TABLES, type SyncChange, type SyncTable } from "@trazagro/shared";
+import { canSeeMoney, isMilkIncome, SIGNED_TABLES, SYNC_TABLES, type Role, type SyncChange, type SyncTable } from "@trazagro/shared";
 import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
 import { syncPhotos } from "./photos";
 import { getPref, setPref } from "../db/core";
-import { loadFarmBundle } from "../db/bundle";
-import { listMilk } from "../db/milk";
+import { syncMilkIncome } from "../db/milk";
+import { refreshReferral } from "../lib/referral";
+import { refreshPeople } from "../lib/people";
+import { syncOrders } from "../db/orders";
+import { syncReads } from "../db/campo";
 
 /** Local columns per synced table. Payload keys are camelCase versions of these. */
 const COLUMNS: Record<SyncTable, string[]> = {
-  farms: ["id", "name", "municipality", "department", "hectares", "ica_registration", "created_at", "updated_at"],
-  lots: ["id", "farm_id", "name", "purpose", "max_days", "rest_days"],
+  farms: ["id", "name", "municipality", "department", "hectares", "ica_registration", "milk_price", "milk_auto_from", "created_at", "updated_at"],
+  lots: ["id", "farm_id", "name", "purpose", "max_days", "rest_days", "hectares", "capacity"],
   animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "tags", "status", "created_at", "updated_at"],
   products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on", "min_stock", "ml_per_dose", "pack_size", "pack_name"],
-  events: ["id", "farm_id", "animal_id", "type", "date", "product_id", "dose", "quantity", "weight_kg", "weight_method", "calf_id", "notes", "created_by", "created_at"],
-  movements: ["id", "farm_id", "kind", "category", "amount", "date", "description", "animal_id", "receipt_uri", "created_at"],
-  milk: ["id", "farm_id", "date", "session", "animal_id", "liters", "created_at", "updated_at", "deleted"],
+  stock: ["id", "farm_id", "product_id", "quantity", "date", "note", "created_by", "created_at", "updated_at", "deleted"],
+  events: ["id", "farm_id", "animal_id", "type", "date", "product_id", "product_name", "withdrawal_milk_days", "withdrawal_meat_days", "dose", "quantity", "weight_kg", "weight_method", "calf_id", "sire_id", "symptom", "notes", "created_by", "created_at", "updated_at", "deleted"],
+  movements: ["id", "farm_id", "kind", "category", "amount", "date", "description", "animal_id", "receipt_uri", "liters", "unit_price", "milk_from", "created_by", "created_at", "updated_at", "deleted"],
+  milk: ["id", "farm_id", "date", "session", "animal_id", "liters", "use", "created_by", "created_at", "updated_at", "deleted"],
+  notes: ["id", "farm_id", "title", "date", "time", "shared", "created_by", "created_at", "updated_at", "deleted"],
 };
 
 const camel = (col: string) => col.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
-/** Writes a record received from the server. Append-only rows are kept as first received. */
+/** Writes a record received from the server. */
 async function applyChange(db: SQLiteDatabase, c: SyncChange) {
   // A deleted lot: its animals stay without a lot (their own update comes too, this covers the order).
   if (c.table === "lots" && c.payload.deleted) {
@@ -29,16 +34,16 @@ async function applyChange(db: SQLiteDatabase, c: SyncChange) {
     return;
   }
   const cols = COLUMNS[c.table];
+  // A table of a newer app: it can't be kept here, and it must not stop the rest.
+  if (!cols) return;
   const values = cols.map((col) => {
     const v = c.payload[camel(col)];
-    if (v === undefined || v === null) return col === "deleted" ? 0 : null;
+    if (v === undefined || v === null) return col === "deleted" || col === "shared" ? 0 : null;
     if (typeof v === "boolean") return v ? 1 : 0;
     if (typeof v === "object") return JSON.stringify(v); // tags: string[]
     return v as string | number;
   });
-  const conflict = APPEND_ONLY.has(c.table)
-    ? "DO NOTHING"
-    : `DO UPDATE SET ${cols.filter((x) => x !== "id").map((x) => `${x} = excluded.${x}`).join(", ")}`;
+  const conflict = `DO UPDATE SET ${cols.filter((x) => x !== "id").map((x) => `${x} = excluded.${x}`).join(", ")}`;
   await db.runAsync(
     `INSERT INTO ${c.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")}) ON CONFLICT(id) ${conflict}`,
     ...values,
@@ -73,22 +78,24 @@ export interface SyncConflict {
   mine: Record<string, unknown>;
 }
 
-const TABLE_LABEL: Record<SyncTable, string> = { farms: "Finca", lots: "Lote", animals: "Animal", products: "Producto", events: "Evento", movements: "Movimiento", milk: "Ordeño" };
+const TABLE_LABEL: Record<SyncTable, string> = { farms: "Finca", lots: "Lote", animals: "Animal", products: "Producto", stock: "Entrada o salida de inventario", events: "Evento", movements: "Movimiento", milk: "Ordeño", notes: "Recordatorio" };
 
 const FIELD_LABEL: Record<string, string> = {
   name: "Nombre", tagVisual: "Arete", rfid: "Chip", sex: "Sexo", breed: "Raza", birthDate: "Nacimiento", lotId: "Lote", status: "Estado",
   liters: "Litros", session: "Ordeño", date: "Fecha", stock: "Cantidad", unit: "Unidad", purpose: "Uso", tags: "Etiquetas", notes: "Nota",
-  municipality: "Municipio", hectares: "Hectáreas", deleted: "Borrado", minStock: "Mínimo", mlPerDose: "ml por dosis", expiresOn: "Vence",
+  municipality: "Municipio", hectares: "Hectáreas", deleted: "Borrado", weightKg: "Kilos", dose: "Dosis", quantity: "Cantidad", productName: "Producto", withdrawalMilkDays: "Retiro de leche", withdrawalMeatDays: "Retiro de carne",
+  title: "Recordatorio", time: "Hora", use: "Para qué", capacity: "Caben", restDays: "Días de descanso", maxDays: "Días con ganado",
+  amount: "Valor", category: "Categoría", description: "Detalle", milkPrice: "Precio de la leche", minStock: "Mínimo", mlPerDose: "ml por dosis", expiresOn: "Vence",
 };
 
 function conflictLabel(table: SyncTable, p: Record<string, unknown>) {
-  const name = [p.tagVisual, p.name].filter(Boolean).join(" · ") || (p.date ? `del ${String(p.date)}` : "");
+  const name = [p.tagVisual, p.name, p.title].filter(Boolean).join(" · ") || (p.date ? `del ${String(p.date)}` : "");
   return `${TABLE_LABEL[table]} ${name}`.trim();
 }
 
 /** Fields that differ between the two versions, in words, to help choose. */
 export function conflictDiff(c: SyncConflict): string[] {
-  const skip = new Set(["updatedAt", "createdAt", "id", "farmId"]);
+  const skip = new Set(["updatedAt", "createdAt", "id", "farmId", "createdBy"]);
   const keys = new Set([...Object.keys(c.server), ...Object.keys(c.mine)].filter((k) => !skip.has(k)));
   const show = (v: unknown) => (v === undefined || v === null || v === "" ? "—" : Array.isArray(v) ? v.join(", ") : String(v));
   return [...keys].filter((k) => JSON.stringify(c.server[k] ?? null) !== JSON.stringify(c.mine[k] ?? null))
@@ -139,17 +146,20 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
   const device = await deviceId(db);
   const result: SyncResult = { pushed: 0, pulled: 0, rejected: [], conflicts: 0 };
   let conflicts = await listConflicts(db);
+  // The first time, who this phone belongs to: what goes up now is signed with it.
+  if (!(await getPref(db, "me"))) await refreshPeople(db, token).catch(() => undefined);
 
   // 1. Push: newest payload per record, in outbox order. Rejected rows stay in the outbox (shown to the
   // person and retried next run); `after` skips past them within this run.
   let after = 0;
   for (;;) {
-    const rows = await db.getAllAsync<{ seq: number; table_name: string; record_id: string; payload: string }>(
-      "SELECT seq, table_name, record_id, payload FROM sync_outbox WHERE seq > ? ORDER BY seq LIMIT 300",
+    const rows = await db.getAllAsync<{ seq: number; table_name: string; record_id: string; op: string; payload: string }>(
+      "SELECT seq, table_name, record_id, op, payload FROM sync_outbox WHERE seq > ? ORDER BY seq LIMIT 300",
       after,
     );
     if (!rows.length) break;
     const latest = new Map<string, SyncChange>();
+    const me = await getPref(db, "me");
     for (const r of rows) {
       if (!SYNC_TABLES.includes(r.table_name as SyncTable)) continue;
       latest.set(`${r.table_name}:${r.record_id}`, { table: r.table_name as SyncTable, id: r.record_id, payload: JSON.parse(r.payload) });
@@ -158,13 +168,20 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
     const maxSeq = rows[rows.length - 1]!.seq;
     const accepted = new Set(res.accepted);
     await db.withTransactionAsync(async () => {
-      for (const r of rows) if (accepted.has(r.record_id)) await db.runAsync("DELETE FROM sync_outbox WHERE seq = ?", r.seq);
+      for (const r of rows) {
+        if (!accepted.has(r.record_id)) continue;
+        await db.runAsync("DELETE FROM sync_outbox WHERE seq = ?", r.seq);
+        // Written before this phone knew its account: the server signed it with this one.
+        if (me && r.op === "insert" && SIGNED_TABLES.includes(r.table_name as SyncTable)) await db.runAsync(`UPDATE ${r.table_name} SET created_by = ? WHERE id = ? AND created_by IS NULL`, me, r.record_id);
+      }
     });
     result.pushed += res.accepted.length;
     result.rejected.push(...res.rejected);
     // The newer version from the other phone goes onto this one; this phone's version waits in Cuenta to choose.
     for (const c of res.conflicts ?? []) {
       await applyChange(db, { table: c.table, id: c.id, payload: c.server });
+      // Automatic milk income is worked out again below, nobody has to choose.
+      if (c.table === "movements" && isMilkIncome(c.id)) continue;
       const item: SyncConflict = { table: c.table, id: c.id, label: conflictLabel(c.table, c.server), at: new Date().toISOString(), server: c.server, mine: c.mine };
       conflicts = [item, ...conflicts.filter((x) => x.id !== c.id)].slice(0, 20);
       result.conflicts += 1;
@@ -181,6 +198,11 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
   // older than our cursor, so a new farm means pulling everything again (inserts are idempotent).
   const mine = await api.myFarms(token);
   const known = new Set<string>(JSON.parse((await getState(db, "farms")) ?? "[]"));
+  // Someone who starts to see the farm's money needs what was left out of their earlier downloads.
+  for (const f of mine) {
+    const before = (await getPref(db, `role:${f.farmId}`)) as Role | undefined;
+    if (before && !canSeeMoney(before) && canSeeMoney(f.role)) await setState(db, "cursor", "0");
+  }
   for (const f of mine) await db.runAsync("INSERT INTO prefs (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", `role:${f.farmId}`, f.role);
   if (mine.some((f) => !known.has(f.farmId))) await setState(db, "cursor", "0");
   await setState(db, "farms", JSON.stringify(mine.map((f) => f.farmId)));
@@ -221,7 +243,9 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
       const page = await api.pull(token, cursor, device);
       const ordered = [...page.changes].sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table));
       await db.withTransactionAsync(async () => {
-        for (const c of ordered) await applyChange(db, c);
+        // Something saved here while this sync was running still has to go up: the older copy must not cover it.
+        const unsent = new Set((await db.getAllAsync<{ k: string }>("SELECT DISTINCT table_name || ':' || record_id AS k FROM sync_outbox WHERE seq > ?", after)).map((r) => r.k));
+        for (const c of ordered) if (!unsent.has(`${c.table}:${c.id}`)) await applyChange(db, c);
         await setState(db, "cursor", String(page.cursor));
       });
       result.pulled += page.changes.length;
@@ -231,6 +255,9 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
   } finally {
     await db.execAsync("PRAGMA foreign_keys = ON");
   }
+
+  // The milk others wrote (a cowhand's phone, for example) adds its income here, and corrections change it.
+  for (const f of mine) if (canSeeMoney(f.role)) await syncMilkIncome(db, f.farmId);
 
   await setState(db, "last_sync", new Date().toISOString());
   // 4. Photos: a few per sync, so a weak signal never blocks the records.
@@ -245,10 +272,20 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
   try {
     const plan = await api.myPlan(token);
     await setPref(db, "plan", plan.plan);
+    await setPref(db, "plan_until", plan.until ?? "");
     await setPref(db, "plan_trial", plan.trial ? JSON.stringify(plan.trial) : plan.trialUsed ? JSON.stringify({ plan: "esencial", until: "2000-01-01" }) : "");
+    // A free month from «Invita a un vecino» looks like a trial but doesn't use up the one of passing the Gratis limit.
+    await setPref(db, "plan_trial_used", plan.trialUsed ? "1" : "0");
   } catch {
     // Keeps the last known plan.
   }
+  // 6. The account's invitation code, so PDFs made without signal still carry it.
+  await refreshReferral(db, token).catch(() => undefined);
+  // 7. Names for «quién anotó», alerts read on the person's other phones and orders of the Tienda. Each on its own:
+  // if one fails, the next sync brings it.
+  await refreshPeople(db, token).catch(() => undefined);
+  await syncReads(db, token).catch(() => undefined);
+  await syncOrders(db, token).catch(() => undefined);
   return result;
 }
 
@@ -276,16 +313,25 @@ export async function discardRejected(db: SQLiteDatabase, ids: string[]) {
 }
 
 
-/** Puts a whole farm back in the outbox (farm first, then lots, animals, products, events, money and milk). */
+/** A local row as the record that travels, with everything the phone holds (corrections and deletions too). */
+function rowToPayload(table: SyncTable, row: Record<string, unknown>): { id: string } {
+  const out: Record<string, unknown> = {};
+  for (const col of COLUMNS[table]) {
+    const v = row[col];
+    if (v === null || v === undefined) continue;
+    if (col === "deleted" || col === "shared") { if (v) out[col] = true; } else out[camel(col)] = col === "tags" ? JSON.parse(String(v)) : v;
+  }
+  return out as { id: string };
+}
+
+/** Puts a whole farm back in the outbox, parents first (the order of SYNC_TABLES). */
 async function requeueFarm(db: SQLiteDatabase, farmId: string): Promise<boolean> {
-  const b = await loadFarmBundle(db, farmId);
-  if (!b.farm) return false;
-  const milk = await listMilk(db, farmId);
-  const rows: [SyncTable, { id: string }][] = [
-    ["farms", b.farm], ...b.lots.map((x) => ["lots", x] as [SyncTable, { id: string }]), ...b.animals.map((x) => ["animals", x] as [SyncTable, { id: string }]),
-    ...b.products.map((x) => ["products", x] as [SyncTable, { id: string }]), ...b.events.map((x) => ["events", x] as [SyncTable, { id: string }]),
-    ...b.movements.map((x) => ["movements", x] as [SyncTable, { id: string }]), ...milk.map((x) => ["milk", x] as [SyncTable, { id: string }]),
-  ];
+  if (!(await db.getFirstAsync("SELECT 1 FROM farms WHERE id = ?", farmId))) return false;
+  const rows: [SyncTable, { id: string }][] = [];
+  for (const t of SYNC_TABLES) {
+    const list = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t} WHERE ${t === "farms" ? "id" : "farm_id"} = ?`, farmId);
+    for (const r of list) rows.push([t, rowToPayload(t, r)]);
+  }
   const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     for (const [table, payload] of rows) {
@@ -309,12 +355,15 @@ export async function forgetFarm(db: SQLiteDatabase, farmId: string) {
   await setState(db, "farms", JSON.stringify(known.filter((x) => x !== farmId)));
 }
 
+/** What belongs to a farm on this phone, children first. */
+const FARM_TABLES = ["photos", "notes", "milk", "events", "movements", "stock", "products", "animals", "lots"] as const;
+
 /** Deletes one farm and everything recorded on it from this phone (not from the server). */
 async function removeFarmData(db: SQLiteDatabase, farmId: string) {
   await db.withTransactionAsync(async () => {
-    for (const t of ["photos", "milk", "events", "movements", "products", "animals", "lots"]) await db.runAsync(`DELETE FROM ${t} WHERE farm_id = ?`, farmId);
+    for (const t of FARM_TABLES) await db.runAsync(`DELETE FROM ${t} WHERE farm_id = ?`, farmId);
     await db.runAsync("DELETE FROM farms WHERE id = ?", farmId);
-    await db.runAsync("DELETE FROM prefs WHERE key = ?", `role:${farmId}`);
+    for (const k of ["role", "people", "alertas_leidas", "orders"]) await db.runAsync("DELETE FROM prefs WHERE key = ?", `${k}:${farmId}`);
   });
 }
 
@@ -325,11 +374,16 @@ async function removeFarmData(db: SQLiteDatabase, farmId: string) {
 export async function clearAccountData(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     const real = "(SELECT id FROM farms WHERE is_demo = 0)";
-    for (const t of ["photos", "milk", "events", "movements", "products", "animals", "lots"]) {
+    for (const t of FARM_TABLES) {
       await db.runAsync(`DELETE FROM ${t} WHERE farm_id IN ${real}`);
     }
     await db.runAsync("DELETE FROM farms WHERE is_demo = 0");
-    await db.runAsync("DELETE FROM prefs WHERE key LIKE 'role:%' OR key = 'current_farm'");
+    // The VetConecta conversation and its count belong to the account. The account's invitation code goes too: the next person's PDFs must carry their own.
+    const demo = (await db.getAllAsync<{ id: string }>("SELECT id FROM farms")).map((x) => x.id);
+    for (const { key } of await db.getAllAsync<{ key: string }>("SELECT key FROM prefs WHERE key LIKE 'alertas_leidas:%' OR key LIKE 'orders:%'")) {
+      if (!demo.includes(key.slice(key.indexOf(":") + 1))) await db.runAsync("DELETE FROM prefs WHERE key = ?", key);
+    }
+    await db.runAsync("DELETE FROM prefs WHERE key LIKE 'people:%' OR key LIKE 'role:%' OR key LIKE 'ia:%' OR key IN ('current_farm', 'referral', 'vet_chat', 'agenda_done', 'widget_farm', 'me')");
     await db.runAsync("DELETE FROM sync_outbox");
     await db.runAsync("DELETE FROM sync_state");
   });

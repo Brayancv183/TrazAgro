@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { NEXT_PLAN, PLAN_LIST, PLANS, ROLE_LABEL, SOURCE_NAMES, SOURCES, STAGE_NAMES, STAGES, TRIAL_DAYS, addDays, type ClientDetail, type PlanId, type Role, type Source, type Stage } from "@trazagro/shared";
 import { api } from "../api";
 import { Notes } from "./Notes";
-import { ago, date, Loading, Modal, num, Page, phone, PlanBadge, StageBadge, today, useAction, useLoad, whatsapp } from "../ui";
+import { ago, date, Loading, Modal, num, Page, phone, PlanBadge, StageBadge, today, useAction, useCan, useLoad, whatsapp } from "../ui";
 
 export function Cliente({ id }: { id: string }) {
   const c = useLoad(() => api.client(id), [id]);
+  const can = useCan();
   const d = c.data;
   return (
     <>
@@ -50,8 +51,8 @@ export function Cliente({ id }: { id: string }) {
               </div>
               <div className="stack">
                 <FollowCard d={d} changed={c.reload} />
-                <PlanCard d={d} changed={c.reload} />
-                <SafetyCard d={d} />
+                <PlanCard d={d} changed={c.reload} edit={can("planes")} />
+                {can("sesiones") ? <SafetyCard d={d} /> : null}
               </div>
             </div>
           </Page>
@@ -107,7 +108,7 @@ function FollowCard({ d, changed }: { d: ClientDetail; changed: () => void }) {
   );
 }
 
-function PlanCard({ d, changed }: { d: ClientDetail; changed: () => void }) {
+function PlanCard({ d, changed, edit }: { d: ClientDetail; changed: () => void; edit: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="card stack" style={{ gap: 10 }}>
@@ -118,7 +119,7 @@ function PlanCard({ d, changed }: { d: ClientDetail; changed: () => void }) {
         <dt>Fincas propias</dt><dd>{num(d.farms)}{PLANS[d.effective].farms !== null ? ` de ${PLANS[d.effective].farms}` : ""}</dd>
         <dt>Animales</dt><dd>{num(d.animals)}{PLANS[d.effective].animals !== null ? ` de ${PLANS[d.effective].animals}` : ""}</dd>
       </dl>
-      <button className="btn light" onClick={() => setOpen(true)}>Cambiar plan</button>
+      {edit ? <button className="btn light" onClick={() => setOpen(true)}>Cambiar plan</button> : <p className="muted small" style={{ margin: 0 }}>Solo un administrador cambia el plan.</p>}
       {open ? <PlanModal d={d} onClose={() => setOpen(false)} changed={changed} /> : null}
     </div>
   );

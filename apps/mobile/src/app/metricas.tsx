@@ -62,7 +62,7 @@ function MetricasScreen() {
           </Rise>
 
           <Rise index={1} style={s.grid}>
-            <Kpi label="Natalidad" value={m.birthRate !== undefined ? `${m.birthRate} %` : "—"} sub={`${m.births} ${m.births === 1 ? "parto" : "partos"}`} />
+            <Kpi label="Natalidad" value={m.birthRate !== undefined ? `${m.birthRate} %` : "—"} sub={`${m.births} ${m.births === 1 ? "nacimiento" : "nacimientos"}`} />
             <Kpi label="Mortalidad" value={m.mortality !== undefined ? `${num(m.mortality)} %` : "—"} sub={`${m.deaths} ${m.deaths === 1 ? "muerte" : "muertes"}`} tone={m.deaths ? colors.danger : undefined} />
             <Kpi label="Intervalo entre partos" value={m.calvingInterval !== undefined ? `${m.calvingInterval} días` : "—"} sub="meta: 365–400" />
             <Kpi label="Ganancia de peso" value={m.avgDailyGain !== undefined ? `${num(m.avgDailyGain, 2)} kg/día` : "—"} sub="promedio del hato" />

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { PLANS, STAGE_NAMES, type PlanId, type Stage } from "@trazagro/shared";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ADMIN_PAGE, adminCan, type AdminArea, type AdminRole, PLANS, STAGE_NAMES, type PlanId, type Stage } from "@trazagro/shared";
 
 // ── Formats (Colombia) ───────────────────────────────────────────────────────────────────────
 export const money = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
@@ -136,4 +136,24 @@ export function useAction() {
     }
   }, []);
   return { busy, run };
+}
+
+/** Role of whoever is in the panel. It only hides what they can't use: the server refuses it anyway. */
+export const RoleContext = createContext<AdminRole>("soporte");
+export function useCan() {
+  const role = useContext(RoleContext);
+  return (area: AdminArea) => adminCan(role, area);
+}
+
+/** "51–100 de 230" with the buttons to go on; just the count when everything fits in one page. */
+export function Pager({ page, total, one, many, onPage }: { page: number; total: number; one: string; many: string; onPage: (p: number) => void }) {
+  if (total <= ADMIN_PAGE) return <span className="muted small">{num(total)} {total === 1 ? one : many}</span>;
+  return (
+    <div className="row">
+      <span className="muted small">{num(page * ADMIN_PAGE + 1)}–{num(Math.min(total, (page + 1) * ADMIN_PAGE))} de {num(total)} {many}</span>
+      <span className="grow" />
+      <button className="btn ghost small" disabled={page === 0} onClick={() => onPage(page - 1)}>Anteriores</button>
+      <button className="btn ghost small" disabled={(page + 1) * ADMIN_PAGE >= total} onClick={() => onPage(page + 1)}>Siguientes</button>
+    </div>
+  );
 }

@@ -2,23 +2,32 @@ import { Stack } from "expo-router";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { AppState, Text, View } from "react-native";
 import { useFonts, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold } from "@expo-google-fonts/outfit";
 import { colors, fonts } from "@trazagro/shared";
 import { migrate } from "../db/schema";
 import { FarmProvider } from "../lib/farm";
 import { setupNotifications } from "../lib/notify";
-import { startAutoSync } from "../sync/auto";
+import { onAutoSync, startAutoSync } from "../sync/auto";
+import { refreshWidgets } from "../widget/refresh";
+import { rescuePhotos } from "../lib/photoFiles";
 import { DesktopShell } from "../ui/web/DesktopShell";
 import { OffersLoader } from "../lib/offers";
 import { BrandLoader } from "../ui/BrandLoader";
 
 setupNotifications();
 
-/** Automatic backup: on returning to the app, after saving and when the signal comes back. */
+/** Automatic backup: on returning to the app, after saving and when the signal comes back. The widgets are redrawn when it ends and on leaving the app. */
 function AutoSync() {
   const db = useSQLiteContext();
-  useEffect(() => startAutoSync(db), [db]);
+  useEffect(() => {
+    const draw = () => { refreshWidgets(db).catch(() => undefined); };
+    draw();
+    const app = AppState.addEventListener("change", (state) => { if (state === "background") draw(); });
+    const stop = onAutoSync((r) => { if (r.kind === "ok") draw(); });
+    return () => { app.remove(); stop(); };
+  }, [db]);
+  useEffect(() => { rescuePhotos(db).catch(() => undefined); return startAutoSync(db); }, [db]);
   return null;
 }
 

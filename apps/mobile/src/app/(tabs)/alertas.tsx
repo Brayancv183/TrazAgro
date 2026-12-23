@@ -30,15 +30,20 @@ const GROUPS: { level: AlertLevel; title: string }[] = [
 ];
 
 function iconOf(a: Alert): IconName {
+  if (a.id.startsWith("brote")) return "alert";
   if (a.id.startsWith("retiro")) return "drop";
   if (a.id.startsWith("pesaje")) return "scale";
   if (a.id.startsWith("arete") || a.id.startsWith("duplicado")) return "tag";
+  if (a.id.startsWith("parto")) return "heart";
+  if (a.id.startsWith("cupo")) return "lots";
   if (a.productId) return "box";
   if (a.id === "ica") return "report";
   return "alert";
 }
 
 function targetOf(a: Alert): Href | undefined {
+  if (a.id.startsWith("brote")) return "/salud";
+  if (a.id.startsWith("parto")) return "/reproduccion";
   if (a.animalId) return { pathname: "/animal/[id]", params: { id: a.animalId } };
   if (a.id === "ica") return "/ica";
   if (a.productId) return "/inventario";

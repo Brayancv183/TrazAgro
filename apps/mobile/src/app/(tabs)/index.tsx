@@ -20,7 +20,11 @@ import { useOffers } from "../../lib/offers";
 import { refreshReminders } from "../../lib/notify";
 import { useBrandRefresh } from "../../ui/BrandRefresh";
 import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
+import { IncomingInvites } from "../../ui/IncomingInvites";
+import { useDesktop } from "../../ui/web/desktop";
+import { HomeBoard } from "../../ui/web/HomeBoard";
 import { IncomingTransfers } from "../../ui/IncomingTransfers";
+import { TrialCountdown } from "../../ui/TrialCountdown";
 import { TINT, type Tint } from "../../ui/finca/parts";
 
 type Backup = { kind: "none" } | { kind: "expired" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
@@ -46,6 +50,7 @@ function greeting() {
 
 /** Where a route item leads: the animal, the ICA list, the inventory or the alert list. */
 function targetOf(a: Alert): Href {
+  if (a.id.startsWith("parto")) return "/reproduccion";
   if (a.animalId) return { pathname: "/animal/[id]", params: { id: a.animalId } };
   if (a.id === "ica") return "/ica";
   if (a.productId) return "/inventario";
@@ -58,6 +63,7 @@ export default function InicioScreen() {
   const db = useSQLiteContext();
   const { farm, farms, role, refresh, selectFarm, can } = useFarm();
   const money = canSeeMoney(role);
+  const desktop = useDesktop();
   const [backup, setBackup] = useState<Backup>();
   const [creating, setCreating] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -93,7 +99,7 @@ export default function InicioScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE }}>
         <GreenHeader kicker="TRAZAGRO" title="Bienvenido" />
         <Empty title="Todavía no tienes fincas" text="Registra tu finca para empezar a llevar tus animales." />
-        <View style={{ paddingHorizontal: 16 }}><Button icon="plus" label="Registrar mi finca" onPress={() => router.push("/finca/nueva")} /></View>
+        <View style={{ paddingHorizontal: 16, gap: 14 }}><IncomingInvites /><Button icon="plus" label="Registrar mi finca" onPress={() => router.push("/finca/nueva")} /></View>
       </ScrollView>
     );
   }
@@ -103,9 +109,10 @@ export default function InicioScreen() {
   // The ring shows the official aftosa cycle (what the ICA checks), not "any vaccine in the last year".
   const cycle = aftosaCycle(data?.animals ?? [], data?.events ?? [], data?.products ?? [], today);
   const alerts = data?.farm ? visibleAlerts(farmAlerts(data.animals, data.events, data.products, noveltiesFor(data.farm, data.animals, data.events, today), today, data.lots), alertsOff ?? new Set(), can) : [];
-  const route = alerts.slice(0, 3);
+  const shownAlerts = desktop ? 6 : 3;
+  const route = alerts.slice(0, shownAlerts);
   const urgent = alerts.filter((a) => a.level === "alta").length;
-  const more = alerts.slice(3);
+  const more = alerts.slice(shownAlerts);
 
   const signal = !backup ? null
     : backup.kind === "offline" ? { text: `Sin señal · ${backup.pending}`, warn: true }
@@ -123,8 +130,11 @@ export default function InicioScreen() {
           count={active.length} cycle={cycle} onRing={() => router.push("/salud")}
           demo={!!farm?.isDemo} signal={signal} onSignal={() => router.push("/cuenta")} />
 
-        <View style={s.main}>
+        <View style={desktop && s.board}>
+        <View style={[s.main, desktop && { flex: 1 }]}>
+          <IncomingInvites />
           <IncomingTransfers onAccepted={reload} />
+          {!farm?.isDemo ? <TrialCountdown /> : null}
           <Rise index={1} style={{ gap: 6 }}>
             <View style={s.sectionHead}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -185,6 +195,8 @@ export default function InicioScreen() {
               </Tap>
             </Rise>
           ) : null}
+        </View>
+        {desktop && data && farm ? <HomeBoard data={data} farmId={farm.id} showMoney={money} /> : null}
         </View>
       </ScrollView>
       {overlay}
@@ -341,6 +353,7 @@ const s = StyleSheet.create({
   heroBody: { paddingTop: 8, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", gap: 8 },
   glassChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.glass },
   signalChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.signal },
+  board: { flexDirection: "row", alignItems: "flex-start" },
   main: { paddingTop: 2, paddingHorizontal: 16, gap: 14 },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   urgentPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },

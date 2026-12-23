@@ -48,8 +48,8 @@ export function excelWatermark(): Promise<Uint8Array | undefined> {
 }
 
 /** QR that opens the page to download TrazAgro (printed at the end of every PDF). */
-export function appQr(): Promise<string | undefined> {
-  return qrSvg(APP_URL).catch(() => undefined);
+export function appQr(url: string = APP_URL): Promise<string | undefined> {
+  return qrSvg(url).catch(() => undefined);
 }
 
 /** A photo as a data URL so it can go inside a PDF (phone photos are files the PDF engine cannot open). */

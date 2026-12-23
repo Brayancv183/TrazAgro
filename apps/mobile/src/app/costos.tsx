@@ -4,15 +4,17 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  colors, EXPENSE_CATEGORIES, fonts, INCOME_CATEGORIES, money, monthName, plural, shadow, shiftMonth, shortDate, todayDay,
+  colors, EXPENSE_CATEGORIES, fonts, INCOME_CATEGORIES, isMilkIncome, money, monthName, plural, shadow, shiftMonth, shortDate, todayDay,
   type Movement, type MovementKind, radius } from "@trazagro/shared";
 import { periodRange, periodSummary, type CatGroup, type Period } from "../db/finca";
-import { createMovement, getFarm, listAnimals, listMilk, listMovements } from "../db/repo";
+import { createMovement, deleteMovement, getFarm, listAnimals, listMilk, listMovements, updateMovement } from "../db/repo";
 import { movementPhotos, setMovementPhoto } from "../db/photos";
 import { pickPhoto } from "../ui/animales/photo";
 import { ZoomImage } from "../ui/ZoomImage";
+import { isPdf, openReceipt, pickReceiptPdf } from "../lib/receipts";
 import { useFarmId } from "../lib/farm";
 import { RequireWrite } from "../ui/NoPermission";
+import { loadAuthors } from "../lib/people";
 import { useDbQuery } from "../lib/useDb";
 import { DateField, splitDay, toDay } from "../ui/DateField";
 import { Icon } from "../ui/Icon";
@@ -38,6 +40,7 @@ function CostosScreen() {
   const [form, setForm] = useState<MovementKind>();
   const [saved, setSaved] = useState<{ kind: MovementKind; amount: number; category: string; receipt: boolean }>();
   const [receiptFor, setReceiptFor] = useState<Movement>();
+  const [fixing, setFixing] = useState(false);
   const { data, reload } = useDbQuery(async (d) => ({
     farm: await getFarm(d, farmId), movements: await listMovements(d, farmId), animals: await listAnimals(d, farmId), milk: await listMilk(d, farmId, "0000"),
     receipts: await movementPhotos(d, farmId),
@@ -54,6 +57,9 @@ function CostosScreen() {
   const liters = (data?.milk ?? []).filter((m) => m.date >= from && m.date <= to).reduce((n, m) => n + m.liters, 0);
   const isCurrent = month >= today.slice(0, 7);
   const label = period === "mes" ? monthName(month) : period === "tri" ? `${monthName(shiftMonth(month, -2)).split(" ")[0]} – ${monthName(month)}` : isCurrent ? "últimos 12 meses" : `12 meses a ${monthName(month)}`;
+
+  const { data: authors } = useDbQuery((d) => loadAuthors(d, farmId), [farmId]);
+  const by = (m: Movement) => { const who = isMilkIncome(m.id) ? undefined : authors?.of(m.createdBy); return who && (who === "Tú" ? "lo anotaste tú" : `anotó ${who}`); };
 
   return (
     <View style={{ flex: 1 }}>
@@ -123,7 +129,7 @@ function CostosScreen() {
               ) : cat ? (
                 <Breakdown color={PALETTE[groups.indexOf(cat) % PALETTE.length]!} rows={cat.items.map((m) => ({
                   key: m.id, name: m.description || m.category, sign: m.kind === "ingreso" ? "+" : "−", amount: m.amount, thumb: receipts.get(m.id),
-                  sub: `${shortDate(m.date, today)}${receipts.has(m.id) ? " · con recibo" : " · toca para agregar el recibo"}`, onPress: () => setReceiptFor(m),
+                  sub: `${shortDate(m.date, today)}${receipts.has(m.id) ? " · con recibo" : ""}${by(m) ? ` · ${by(m)}` : ""}`, onPress: () => { setFixing(false); setReceiptFor(m); },
                 }))} total={cat.amount} />
               ) : (
                 <Breakdown rows={groups.map((g: CatGroup, i) => ({
@@ -133,7 +139,7 @@ function CostosScreen() {
               )}
               {groups.length ? (
                 <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>
-                  {cat ? "Toca un movimiento para ver, agregar o cambiar su recibo" : "Toca una categoría para ver cada movimiento"}
+                  {cat ? "Toca un movimiento para corregirlo, borrarlo o ponerle el recibo" : "Toca una categoría para ver cada movimiento"}
                 </Txt>
               ) : null}
             </View>
@@ -162,7 +168,7 @@ function CostosScreen() {
           <View accessibilityRole="summary" style={{ alignItems: "center", gap: 10, paddingVertical: 4 }}>
             <View style={s.doneIcon}><Icon name="check" color={colors.selva} size={36} width={2.6} /></View>
             <Txt w="extrabold" size={24}>{saved.kind === "gasto" ? "Gasto guardado" : "Ingreso guardado"}</Txt>
-            <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 21 }}>{`${money(saved.amount)} en ${saved.category}${saved.receipt ? ", con la foto del recibo" : ""}. Ya aparece en el desglose de Costos.`}</Txt>
+            <Txt size={14} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 21 }}>{`${money(saved.amount)} en ${saved.category}${saved.receipt ? ", con el recibo" : ""}. Ya aparece en el desglose de Costos.`}</Txt>
             <View style={{ flexDirection: "row", gap: 10, alignSelf: "stretch", marginTop: 6 }}>
               <View style={{ flex: 1 }}><Button kind="soft" label="Otro" onPress={() => setSaved(undefined)} /></View>
               <View style={{ flex: 1.4 }}><Button label="Ver en Costos" onPress={() => setForm(undefined)} /></View>
@@ -181,9 +187,22 @@ function CostosScreen() {
         ) : null}
       </Sheet>
 
-      <Sheet open={!!receiptFor} onClose={() => setReceiptFor(undefined)} title="Recibo">
-        {receiptFor ? (
-          <ReceiptSheet movement={receiptFor} uri={receipts.get(receiptFor.id)} onChange={async (uri) => {
+      <Sheet open={!!receiptFor} onClose={() => setReceiptFor(undefined)} title={fixing ? "Corregir movimiento" : "Movimiento"}>
+        {receiptFor && fixing ? (
+          <MovementForm kind={receiptFor.kind} edit={receiptFor} onSave={async ({ receipt: _r, ...input }) => {
+            await updateMovement(db, receiptFor, input);
+            setMonth(input.date.slice(0, 7));
+            if (input.category !== receiptFor.category) setOpen(undefined);
+            setReceiptFor(undefined);
+            reload();
+          }} onDelete={async () => {
+            await deleteMovement(db, receiptFor);
+            await setMovementPhoto(db, farmId, receiptFor.id, undefined);
+            setReceiptFor(undefined);
+            reload();
+          }} />
+        ) : receiptFor ? (
+          <ReceiptSheet by={by(receiptFor)} onFix={() => setFixing(true)} movement={receiptFor} uri={receipts.get(receiptFor.id)} onChange={async (uri) => {
             await setMovementPhoto(db, farmId, receiptFor.id, uri);
             reload();
           }} />
@@ -193,24 +212,49 @@ function CostosScreen() {
   );
 }
 
-/** One movement's receipt: see it big, take or pick a new one, or remove it. */
-function ReceiptSheet({ movement, uri, onChange }: { movement: Movement; uri?: string; onChange: (uri?: string) => Promise<void> }) {
+/** One movement: correct it, and its receipt (see it big, take or pick a new one, or remove it). */
+function ReceiptSheet({ movement, by, uri, onChange, onFix }: { movement: Movement; by?: string; uri?: string; onFix: () => void; onChange: (uri?: string) => Promise<void> }) {
+  const [problem, setProblem] = useState<string>();
   return (
     <View style={{ gap: 12 }}>
       <Txt w="bold" size={15}>{`${movement.description || movement.category} · ${money(movement.amount)}`}</Txt>
-      <Txt size={13} color={colors.textMuted}>{shortDate(movement.date, todayDay())}</Txt>
-      {uri ? <ZoomImage uri={uri} style={s.receiptBig} caption={`Recibo: ${movement.description || movement.category}`} /> : (
+      <Txt size={13} color={colors.textMuted}>{`${shortDate(movement.date, todayDay())}${movement.updatedAt && !isMilkIncome(movement.id) ? " · corregido" : ""}${by ? ` · ${by}` : ""}`}</Txt>
+      {isMilkIncome(movement.id)
+        ? <Txt size={13} color={colors.textMuted}>Este ingreso sale solo de los ordeños. Para cambiarlo, corrige o borra el ordeño en Leche.</Txt>
+        : <Button kind="soft" icon="edit" label="Corregir o borrar" onPress={onFix} />}
+      {uri ? <ReceiptView uri={uri} big caption={`Recibo: ${movement.description || movement.category}`} /> : (
         <View style={[s.photo, { minHeight: 90 }]}>
           <Icon name="camera" color={colors.selva} size={22} />
-          <Txt size={13} color={colors.textMuted} style={{ flex: 1 }}>Todavía sin recibo. Tómale una foto o súbela de la galería: se guarda con el gasto y se respalda en la nube.</Txt>
+          <Txt size={13} color={colors.textMuted} style={{ flex: 1 }}>Todavía sin recibo. Tómale una foto, súbela de la galería o elige un PDF (factura electrónica, comprobante): se guarda con el movimiento y se respalda en la nube.</Txt>
         </View>
       )}
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
         <Chip label={uri ? "Cambiar con la cámara" : "Cámara"} onPress={async () => { const p = await pickPhoto("camera"); if (p) await onChange(p); }} />
         <Chip label="Galería" onPress={async () => { const p = await pickPhoto("library"); if (p) await onChange(p); }} />
+        <Chip label="PDF" onPress={async () => {
+          setProblem(undefined);
+          const p = await pickReceiptPdf();
+          if (p && "error" in p) setProblem(p.error); else if (p) await onChange(p.uri);
+        }} />
         {uri ? <Chip label="Quitar el recibo" onPress={() => onChange(undefined)} /> : null}
       </View>
+      {problem ? <Txt w="semibold" size={13} color={colors.danger}>{problem}</Txt> : null}
     </View>
+  );
+}
+
+/** A receipt: a photo (tap to see it big) or a PDF (tap to open it with the phone's PDF viewer). */
+function ReceiptView({ uri, caption, big, form }: { uri: string; caption: string; big?: boolean; form?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const style = big ? s.receiptBig : form ? s.thumbForm : s.thumb;
+  if (!isPdf(uri)) return <ZoomImage uri={uri} style={style} caption={caption} />;
+  return (
+    <Tap accessibilityRole="button" accessibilityLabel={`${caption}, PDF. Abrir`} onPress={async () => setFailed(!(await openReceipt(uri)))}
+      style={[style, s.pdf, big && { height: 140, gap: 6 }]}>
+      <Icon name="report" color={colors.selva} size={big ? 34 : 18} />
+      <Txt w="extrabold" size={big ? 15 : 10} color={colors.selva}>PDF</Txt>
+      {big ? <Txt size={13} color={failed ? colors.danger : colors.textMuted}>{failed ? "No se pudo abrir: instala un lector de PDF" : "Toca para abrirlo"}</Txt> : null}
+    </Tap>
   );
 }
 
@@ -225,7 +269,7 @@ function Breakdown({ rows, total, color }: { rows: { key: string; name: string; 
         {rows.map((r, i) => {
           const body = (
             <>
-              {r.thumb ? <ZoomImage uri={r.thumb} style={s.thumb} caption={r.name} /> : <View style={[s.dot, tone(r, i)]} />}
+              {r.thumb ? <ReceiptView uri={r.thumb} caption={r.name} /> : <View style={[s.dot, tone(r, i)]} />}
               <View style={{ flex: 1, gap: 1 }}>
                 <Txt w="semibold" size={15} numberOfLines={1}>{r.name}</Txt>
                 <Txt size={12} color={colors.textMuted}>{r.sub}</Txt>
@@ -263,12 +307,14 @@ function Mini({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k: MovementKind) => void; onSave: (m: { category: string; amount: number; date: string; description: string; receipt?: string }) => Promise<void> }) {
-  const cats = kind === "gasto" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
-  const [category, setCategory] = useState(cats[0]!);
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(splitDay(todayDay()));
-  const [description, setDescription] = useState("");
+function MovementForm({ kind, onKind, onSave, edit, onDelete }: { kind: MovementKind; onKind?: (k: MovementKind) => void; edit?: Movement; onDelete?: () => Promise<void>; onSave: (m: { category: string; amount: number; date: string; description: string; receipt?: string }) => Promise<void> }) {
+  const base = kind === "gasto" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const cats = edit && !base.includes(edit.category) ? [edit.category, ...base] : base;
+  const [category, setCategory] = useState(edit?.category ?? cats[0]!);
+  const [amount, setAmount] = useState(edit ? String(Math.round(edit.amount)) : "");
+  const [date, setDate] = useState(splitDay(edit?.date ?? todayDay()));
+  const [description, setDescription] = useState(edit?.description ?? "");
+  const [confirm, setConfirm] = useState(false);
   const [receipt, setReceipt] = useState<string>();
   const [error, setError] = useState<string>();
   const accent = kind === "gasto" ? colors.danger : colors.selva;
@@ -283,8 +329,10 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
 
   return (
     <View style={{ gap: 12 }}>
-      <Segmented variant="tint" height={36} fontSize={14} pillColor={accent} value={kind} onChange={onKind}
-        options={[{ id: "gasto", label: "Gasto" }, { id: "ingreso", label: "Ingreso" }]} />
+      {onKind ? (
+        <Segmented variant="tint" height={36} fontSize={14} pillColor={accent} value={kind} onChange={onKind}
+          options={[{ id: "gasto", label: "Gasto" }, { id: "ingreso", label: "Ingreso" }]} />
+      ) : null}
       <View style={s.amount}>
         <Txt w="extrabold" size={26} color={colors.textMuted}>$</Txt>
         <TextInput maxFontSizeMultiplier={1.2} value={amount.replace(/\B(?=(\d{3})+(?!\d))/g, ".")} onChangeText={(t) => { setError(undefined); setAmount(t.replace(/\D/g, "")); }}
@@ -309,19 +357,26 @@ function MovementForm({ kind, onKind, onSave }: { kind: MovementKind; onKind: (k
           placeholder={kind === "gasto" ? "Ej: Sal mineralizada, 4 bultos, almacén El Ganadero" : "Ej: Leche de la quincena, pagó Colanta"} style={[s.detail, { fontFamily: fonts.regular, minHeight: 64, paddingTop: 12 }]} />
       </View>
       <DateField label="Fecha" value={date} onChange={(v) => { setError(undefined); setDate(v); }} />
-      <View style={s.photo}>
-        {receipt ? <ZoomImage uri={receipt} style={s.thumbForm} caption="Foto del recibo" /> : <Icon name="camera" color={colors.selva} size={22} />}
+      {edit ? null : <View style={s.photo}>
+        {receipt ? <ReceiptView uri={receipt} form caption="Recibo" /> : <Icon name="camera" color={colors.selva} size={22} />}
         <View style={{ flex: 1, gap: 6, paddingVertical: 10 }}>
-          <Txt w="bold" size={14} color={colors.selva}>{receipt ? "Recibo listo" : `Foto del recibo${kind === "gasto" ? "" : " o soporte"} (opcional)`}</Txt>
+          <Txt w="bold" size={14} color={colors.selva}>{receipt ? (isPdf(receipt) ? "Recibo en PDF listo" : "Recibo listo") : `Recibo${kind === "gasto" ? "" : " o soporte"}: foto o PDF (opcional)`}</Txt>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             <Chip label="Cámara" onPress={async () => setReceipt((await pickPhoto("camera")) ?? receipt)} />
             <Chip label="Galería" onPress={async () => setReceipt((await pickPhoto("library")) ?? receipt)} />
+            <Chip label="PDF" onPress={async () => {
+              setError(undefined);
+              const p = await pickReceiptPdf();
+              if (p && "error" in p) setError(p.error); else if (p) setReceipt(p.uri);
+            }} />
             {receipt ? <Chip label="Quitar" onPress={() => setReceipt(undefined)} /> : null}
           </View>
         </View>
-      </View>
+      </View>}
       {error ? <Txt w="semibold" size={14} color={colors.danger}>{error}</Txt> : null}
-      <Button kind={kind === "gasto" ? "danger" : "primary"} label={kind === "gasto" ? "Guardar gasto" : "Guardar ingreso"} onPress={save} style={{ backgroundColor: accent }} />
+      <Button kind={kind === "gasto" ? "danger" : "primary"} label={edit ? "Guardar corrección" : kind === "gasto" ? "Guardar gasto" : "Guardar ingreso"} onPress={save} style={{ backgroundColor: accent }} />
+      {onDelete ? <Button kind={confirm ? "danger" : "ghost"} icon="trash" label={confirm ? "Sí, borrar este movimiento" : "Borrar movimiento"} onPress={() => (confirm ? onDelete() : setConfirm(true))} /> : null}
+      {confirm ? <Txt size={13} color={colors.danger}>Se borra de Costos y de los demás celulares. Los animales y el inventario no cambian.</Txt> : null}
     </View>
   );
 }
@@ -352,6 +407,7 @@ const s = StyleSheet.create({
   thumb: { width: 36, height: 36, borderRadius: 8 },
   thumbForm: { width: 56, height: 56, borderRadius: 12 },
   receiptBig: { width: "100%", height: 320, borderRadius: radius.md },
+  pdf: { backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: colors.ring },
   photo: { minHeight: 60, borderRadius: radius.lg, borderWidth: 2, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.tint, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
   doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
 });

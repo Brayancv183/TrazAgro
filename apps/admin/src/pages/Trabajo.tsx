@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { STAGE_NAMES, type Stage } from "@trazagro/shared";
 import { api } from "../api";
-import { date, Loading, Page, phone, today, useAction, useLoad, whatsapp } from "../ui";
+import { date, Loading, Page, Pager, phone, today, useAction, useLoad, whatsapp } from "../ui";
 
 /** Everyone with a next-contact date due or in the coming week, clients and prospects together. */
 export function Seguimiento() {
@@ -45,16 +45,17 @@ export function Seguimiento() {
 /** Support cases: open from a client's or prospect's file ("Caso de soporte"), closed here once solved. */
 export function Soporte() {
   const [all, setAll] = useState(false);
-  const list = useLoad(() => api.cases(all), [all]);
+  const [page, setPage] = useState(0);
+  const list = useLoad(() => api.cases(all, page), [all, page]);
   const { busy, run } = useAction();
   return (
     <Page title="Soporte" sub="Los casos que abriste desde la ficha de un cliente: quedan aquí hasta que los marques resueltos."
-      actions={<label className="check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Ver también los resueltos</label>}>
+      actions={<label className="check"><input type="checkbox" checked={all} onChange={(e) => { setAll(e.target.checked); setPage(0); }} /> Ver también los resueltos</label>}>
       <Loading error={list.error} loading={list.loading}>
         <div className="card">
-          {list.data?.length === 0 ? <div className="empty">{all ? "No hay casos." : "No hay casos abiertos. Bien."}</div> : (
+          {list.data?.total === 0 ? <div className="empty">{all ? "No hay casos." : "No hay casos abiertos. Bien."}</div> : (
             <div className="timeline">
-              {(list.data ?? []).map((n) => {
+              {(list.data?.rows ?? []).map((n) => {
                 const who = n.client ? { href: `#/clientes/${n.client.id}`, name: n.client.name ?? phone(n.client.phone), phone: n.client.phone } : n.lead ? { href: `#/prospectos/${n.lead.id}`, name: n.lead.name, phone: n.lead.phone } : undefined;
                 return (
                   <div key={n.id} className={`note case${n.resolved ? " done" : ""}`}>
@@ -72,6 +73,7 @@ export function Soporte() {
               })}
             </div>
           )}
+          {list.data?.total ? <Pager page={page} total={list.data.total} one="caso" many="casos" onPage={setPage} /> : null}
         </div>
       </Loading>
     </Page>

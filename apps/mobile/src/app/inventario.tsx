@@ -147,8 +147,8 @@ export default function InventarioScreen() {
 
       <Sheet open={!!editing} onClose={() => setEditing(undefined)} title={editing?.id ? "Editar producto" : "Nuevo producto"}>
         {editing ? (
-          <ProductForm product={editing} photo={editing.id ? photos.get(editing.id) : undefined} onSave={async (input, stock, price, photo) => {
-              const id = await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today);
+          <ProductForm product={editing} photo={editing.id ? photos.get(editing.id) : undefined} onSave={async (input, stock, price, photo, fixPast) => {
+              const id = await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today, undefined, fixPast);
               if (photo !== (editing.id ? photos.get(editing.id) : undefined)) await setProductPhoto(db, farmId, id, photo);
               setEditing(undefined);
               setTab(input.kind);
@@ -179,7 +179,7 @@ export default function InventarioScreen() {
 
 type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string; minStock?: number; mlPerDose?: number; packSize?: number; packName?: string };
 
-function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string) => void }) {
+function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string, fixPast?: boolean) => void }) {
   const [photo, setPhoto] = useState(initialPhoto);
   const [name, setName] = useState(product.name ?? "");
   const [kind, setKind] = useState<ProductKind>(product.kind ?? "medicina");
@@ -196,6 +196,10 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
   const [packSize, setPackSize] = useState(product.packSize ? String(product.packSize).replace(".", ",") : "");
   const [error, setError] = useState<string>();
   const [unitTouched, setUnitTouched] = useState(!!product.id);
+  // Changing the withdrawal days of a product already used: only from now on, or also what was applied before. When it
+  // said 0 it was most likely missing, so the past is fixed too unless the person says otherwise.
+  const wasZero = !product.withdrawalMilkDays && !product.withdrawalMeatDays;
+  const [fixPast, setFixPast] = useState(wasZero);
   // A new product suggests the usual unit for its type until the person writes one.
   const pickKind = (k: ProductKind) => {
     setError(undefined);
@@ -206,6 +210,8 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
   // ml per dose only makes sense for a product counted in dosis or in ml.
   const askDose = withdrawal && /^(dosis|ml|cc)$/i.test(unit.trim());
 
+  const daysChanged = !!product.id && withdrawal && (Math.round(decimal(milk)) !== (product.withdrawalMilkDays ?? 0) || Math.round(decimal(meat)) !== (product.withdrawalMeatDays ?? 0));
+
   function save() {
     if (!name.trim() || !unit.trim()) return setError("Escribe el nombre y la unidad.");
     if (!product.id && wholeError(unit, decimal(stock))) return setError(wholeError(unit, decimal(stock))!);
@@ -215,7 +221,7 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
     if (packName && !(decimal(packSize) > 0)) return setError(`Escribe cuánto trae cada ${packName}, o quita el envase.`);
     onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp, minStock: kind !== "herramienta" ? decimal(minStock) || undefined : undefined, mlPerDose: askDose ? decimal(mlPerDose) || undefined : undefined,
       packSize: packName ? decimal(packSize) || undefined : undefined, packName: packName || undefined },
-      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo);
+      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo, daysChanged && fixPast);
   }
 
   return (
@@ -243,6 +249,16 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><FField label="Retiro leche (días)" value={milk} onChangeText={setMilk} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><FField label="Retiro carne (días)" value={meat} onChangeText={setMeat} keyboardType="number-pad" /></View>
+        </View>
+      ) : null}
+      {daysChanged ? (
+        <View style={{ gap: 6 }}>
+          <Txt w="bold" size={14}>¿Desde cuándo valen estos días?</Txt>
+          <View style={s.chips}>
+            <Chip label="De ahora en adelante" active={!fixPast} onPress={() => setFixPast(false)} />
+            <Chip label="También lo ya aplicado" active={fixPast} onPress={() => setFixPast(true)} />
+          </View>
+          <Txt size={12} color={colors.textMuted}>{fixPast ? "Corrige el retiro de los animales a los que ya se les aplicó: úsalo si el dato estaba mal." : "Los tratamientos anteriores conservan los días que tenían: úsalo si cambió la etiqueta."}</Txt>
         </View>
       ) : null}
       {askDose ? (

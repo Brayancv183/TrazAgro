@@ -14,3 +14,14 @@ export function useDesktop() {
 
 /** Screens shown full-page on the computer, without the side menu or the sign-in check. */
 export const NO_SHELL = ["/ingresar", "/bienvenida"];
+
+/**
+ * Forms and reading screens: on the computer they keep a comfortable width instead of stretching a text box across the
+ * whole screen. Tables, maps and boards (Inicio, Animales, Costos, Métricas…) use all of it.
+ */
+const NARROW = [
+  "/evento", "/animal/nuevo", "/animal/rapido", "/animal/baja", "/animal/editar", "/animal/compartir", "/finca/", "/fincas", "/cuenta", "/equipo", "/ajustes",
+  "/agenda", "/leche", "/reproduccion", "/salud", "/reportes", "/ica", "/tienda", "/suscripcion", "/vetconecta", "/lotes", "/inventario", "/alertas", "/fotos",
+];
+export const NARROW_WIDTH = 860;
+export const isNarrow = (pathname: string) => NARROW.some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : `${p}/`)) || /^\/animal\/[^/]+$/.test(pathname);

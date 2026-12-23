@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { date, Loading, Page, phone, useAction, useLoad, whatsapp } from "../ui";
+import { date, Loading, Page, Pager, phone, useAction, useLoad, whatsapp } from "../ui";
 
 const TABS = [["pendientes", "Por revisar"], ["verificados", "Verificados"], ["rechazados", "Rechazados"], ["todos", "Todos"]] as const;
 
@@ -10,7 +10,8 @@ const TABS = [["pendientes", "Por revisar"], ["verificados", "Verificados"], ["r
  */
 export function Veterinarios() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("pendientes");
-  const list = useLoad(() => api.vets(tab), [tab]);
+  const [page, setPage] = useState(0);
+  const list = useLoad(() => api.vets(tab, page), [tab, page]);
   const { busy, run } = useAction();
   return (
     <Page title="Veterinarios" sub="Quienes se registraron en «Veterinarios cerca». Solo los verificados les aparecen a los ganaderos.">
@@ -18,12 +19,12 @@ export function Veterinarios() {
         Antes de aprobar, confirma la tarjeta profesional en el registro del <a href="https://www.comvezcol.org" target="_blank" rel="noreferrer">COMVEZCOL</a> y que el nombre coincida.
       </div>
       <div className="row" role="tablist" style={{ marginBottom: 14 }}>
-        {TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} className={`btn small ${tab === id ? "" : "ghost"}`} onClick={() => setTab(id)}>{name}</button>)}
+        {TABS.map(([id, name]) => <button key={id} role="tab" aria-selected={tab === id} className={`btn small ${tab === id ? "" : "ghost"}`} onClick={() => { setTab(id); setPage(0); }}>{name}</button>)}
       </div>
       <Loading error={list.error} loading={list.loading}>
-        {list.data?.length === 0 ? <div className="card empty">No hay veterinarios en esta lista.</div> : null}
+        {list.data?.total === 0 ? <div className="card empty">No hay veterinarios en esta lista.</div> : null}
         <div className="grid cols-2">
-          {(list.data ?? []).map((v) => (
+          {(list.data?.rows ?? []).map((v) => (
             <div key={v.id} className="card stack" style={{ gap: 10 }}>
               <div className="card-head" style={{ margin: 0 }}>
                 <div><h2 style={{ margin: 0 }}>{v.name}</h2><span className="muted small">{v.place}</span></div>
@@ -49,6 +50,7 @@ export function Veterinarios() {
             </div>
           ))}
         </div>
+        {list.data && list.data.total > list.data.rows.length ? <Pager page={page} total={list.data.total} one="veterinario" many="veterinarios" onPage={setPage} /> : null}
       </Loading>
     </Page>
   );

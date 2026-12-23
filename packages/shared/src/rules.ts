@@ -72,13 +72,37 @@ export interface Withdrawal {
 
 const APPLIED: ReadonlyArray<AnimalEvent["type"]> = ["vacuna", "tratamiento", "desparasitacion"];
 
+export interface AppliedProduct { name: string; withdrawalMilkDays: number; withdrawalMeatDays: number }
+
+/**
+ * The product an event used, as it was when applied (kept in the event). Events from before that was kept take it from
+ * the inventory. Undefined when nothing was applied or the product is unknown.
+ */
+export function appliedProduct(e: AnimalEvent, products: readonly Product[] | ReadonlyMap<string, Product>): AppliedProduct | undefined {
+  if (e.productName !== undefined) return { name: e.productName, withdrawalMilkDays: e.withdrawalMilkDays ?? 0, withdrawalMeatDays: e.withdrawalMeatDays ?? 0 };
+  if (!e.productId) return undefined;
+  return "get" in products ? products.get(e.productId) : products.find((p) => p.id === e.productId);
+}
+
+/** Can this animal's milk not be sold on `day`? (Some product applied on or before that day still has milk withdrawal.) */
+export function milkHeldOn(events: AnimalEvent[], products: Product[], day: string): string | undefined {
+  let until: string | undefined;
+  for (const e of events) {
+    if (!APPLIED.includes(e.type) || e.date > day) continue;
+    const days = appliedProduct(e, products)?.withdrawalMilkDays ?? 0;
+    const end = days > 0 ? addDays(e.date, days) : undefined;
+    if (end && end >= day && (!until || end > until)) until = end;
+  }
+  return until;
+}
+
 /** Latest withdrawal end dates produced by every product applied to the animal. */
 export function withdrawalFor(events: AnimalEvent[], products: Product[]): Withdrawal {
   const byId = new Map(products.map((p) => [p.id, p]));
   const out: Withdrawal = {};
   for (const e of events) {
-    if (!APPLIED.includes(e.type) || !e.productId) continue;
-    const p = byId.get(e.productId);
+    if (!APPLIED.includes(e.type)) continue;
+    const p = appliedProduct(e, byId);
     if (!p) continue;
     if (p.withdrawalMilkDays > 0) {
       const until = addDays(e.date, p.withdrawalMilkDays);

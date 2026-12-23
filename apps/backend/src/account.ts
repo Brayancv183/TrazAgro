@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { Db } from "./db";
+import { forgetFarmExtras } from "./members";
 
 /** WhatsApp de soporte (también en la app, apps/mobile/src/lib/support.ts). */
 const SUPPORT_WHATSAPP = process.env.SUPPORT_WHATSAPP ?? "573248276377";
@@ -13,9 +14,11 @@ main{background:#fff;border-radius:20px;padding:28px;max-width:640px;margin:0 au
 desde el celular con el que entras a TrazAgro y di «Quiero borrar mi cuenta». La borramos en máximo 15 días hábiles y te confirmamos.</p>
 <h2>Qué se borra</h2><ul><li>Tu cuenta (celular y nombre).</li>
 <li>Las fincas donde eres el dueño, con sus animales, eventos, fotos, recibos y enlaces compartidos (también dejan de verlas las personas de tu equipo).</li>
-<li>Tu acceso a las fincas de otras personas y tu ficha en «Veterinarios cerca».</li></ul>
+<li>Tu acceso a las fincas de otras personas y tu ficha en «Veterinarios cerca».</li>
+<li>Tus pedidos de la Tienda y tus recordatorios. Lo que anotaste en fincas de otras personas se queda, sin tu nombre.</li></ul>
 <h2>Qué no se borra</h2><ul><li>Los animales que ya le pasaste a otro usuario: ahora son de esa persona.</li>
-<li>Las facturas que la ley obliga a guardar, si pagaste un plan.</li></ul>
+<li>Las facturas que la ley obliga a guardar, si pagaste un plan.</li>
+<li>Una marca cifrada de tu número (no el número) que solo dice que ya usaste un código de invitación o ya ganaste tu mes gratis, para que no se repita.</li></ul>
 <p>Lo que esté guardado solo en tu celular se borra al desinstalar la app.</p></main></body></html>`;
 
 /** Lets a person erase their account (Google Play and Ley 1581 require it), in the app and with a public page. */
@@ -33,6 +36,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
         await t.query("DELETE FROM share_links WHERE farm_id = ANY($1)", [owned]);
         await t.query("DELETE FROM farm_members WHERE farm_id = ANY($1)", [owned]);
         await t.query("DELETE FROM transfers WHERE from_farm = ANY($1) AND status = 'pendiente'", [owned]);
+        await forgetFarmExtras(t, owned);
       }
       await t.query("DELETE FROM farm_members WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM deleted_farms WHERE owner = $1", [userId]);
@@ -41,12 +45,18 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       await t.query("UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = $1", [userId]);
       await t.query("DELETE FROM vets WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM subscriptions WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM referrals WHERE invitee = $1 OR inviter = $1", [userId]);
+      await t.query("DELETE FROM referral_codes WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM vet_questions WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM otp_codes WHERE phone = $1", [phone]);
       // Their CRM file goes too (notes and stage), and the prospect card with the same phone.
       await t.query("DELETE FROM crm_notes WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM crm WHERE user_id = $1", [userId]);
       await t.query("DELETE FROM leads WHERE phone = $1", [phone]);
+      await t.query("DELETE FROM farm_people WHERE user_id = $1", [userId]);
+      await t.query("DELETE FROM farm_invites WHERE phone = $1", [phone]);
+      await t.query("DELETE FROM farm_handovers WHERE to_phone = $1", [phone]);
+      // Their orders, the invitations they sent and the alerts they read go with the account (ON DELETE CASCADE).
       await t.query("DELETE FROM users WHERE id = $1", [userId]);
       return owned.length;
     });

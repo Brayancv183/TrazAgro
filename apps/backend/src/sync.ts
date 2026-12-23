@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { APPEND_ONLY, canSeeMoney, canWrite, isNewer, ROLE_LABEL, SYNC_TABLES, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
+import { canManageTeam, canSeeMoney, canWrite, isNewer, ROLE_LABEL, SIGNED_TABLES, SYNC_TABLES, TABLES_SINCE_V2, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
 import type { Db } from "./db";
 import { roomForAnimal, roomForFarm } from "./plans";
+import { rewardReferral } from "./referrals";
 import { badRecord } from "./records";
 
 const PAGE = 500;
@@ -13,7 +14,7 @@ const Change = z.object({
   payload: z.record(z.unknown()),
 });
 const PushBody = z.object({ changes: z.array(Change).max(1000) });
-const PullQuery = z.object({ since: z.coerce.number().int().min(0).default(0) });
+const PullQuery = z.object({ since: z.coerce.number().int().min(0).default(0), v: z.coerce.number().int().min(1).default(1) });
 
 /** The user's farms with their role in each. */
 export async function farmRoles(db: Db, userId: string): Promise<Map<string, Role>> {
@@ -27,7 +28,36 @@ function sameContent(a: Record<string, unknown>, b: Record<string, unknown>) {
   return strip(a) === strip(b);
 }
 
+/**
+ * One writer of `records` at a time, until its transaction ends. Every record takes the next `seq` and phones download
+ * «everything after the last seq I saw»: if two uploads ran together, a phone could see the higher numbers first and
+ * skip the lower ones forever. Call it first in every transaction that writes records.
+ */
+export async function lockRecords(t: Db) {
+  await t.query("SELECT pg_advisory_xact_lock(720241)");
+}
+
 type Applied = string | undefined | { conflict: Record<string, unknown> };
+
+/**
+ * Who wrote the record: the account that sends it the first time, whatever the phone says, and it never changes with a
+ * correction. Only the owner, whose phone can upload the whole farm again, keeps the authors that phone had.
+ */
+async function sign(db: Db, userId: string, role: Role, farmId: string, payload: Record<string, unknown>, existing?: Record<string, unknown>) {
+  const { createdBy: given, ...rest } = payload;
+  const kept = role === "dueno" && typeof given === "string" && /^[0-9a-f-]{36}$/i.test(given) ? given : userId;
+  const author = existing ? existing.createdBy : kept;
+  if (typeof author !== "string") return rest;
+  if (!existing) await db.query("INSERT INTO farm_people (farm_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [farmId, author]);
+  return { ...rest, createdBy: author };
+}
+
+/** A reminder is of whoever wrote it. The ones for the team can also be changed by those who manage it. */
+function noteProblem(userId: string, role: Role, payload: Record<string, unknown>, existing?: Record<string, unknown>): string | undefined {
+  if (payload.shared && role === "solo_ver") return "Tu rol no permite poner recordatorios para el equipo";
+  if (existing && existing.createdBy !== userId && !(existing.shared && canManageTeam(role))) return "Ese recordatorio es de otra persona";
+  return undefined;
+}
 
 /**
  * Applies one change. Returns a rejection reason, undefined when stored or already present, or the server's copy when
@@ -57,18 +87,20 @@ async function apply(db: Db, userId: string, mine: Map<string, Role>, c: SyncCha
   if (!role) return "No tienes acceso a esta finca";
   if (!canWrite(role, c.table)) return `Tu rol (${ROLE_LABEL[role]}) no permite este cambio`;
   if (existing && existing.farm_id !== farmId) return "El registro pertenece a otra finca";
+  const note = c.table === "notes" ? noteProblem(userId, role, c.payload, existing?.payload) : undefined;
+  if (note) return note;
+  const payload = SIGNED_TABLES.includes(c.table) ? await sign(db, userId, role, farmId, c.payload, existing?.payload) : c.payload;
 
-  if (existing && APPEND_ONLY.has(c.table)) return undefined;
   // A new active animal counts against the owner's plan (existing data is never locked).
   if (c.table === "animals" && (c.payload.status ?? "activo") === "activo" && (!existing || (existing.payload.status ?? "activo") !== "activo")) {
     const full = await roomForAnimal(db, farmId);
     if (full) return full;
   }
-  if (existing && !isNewer(c.payload, existing.payload)) return sameContent(c.payload, existing.payload) ? undefined : { conflict: existing.payload };
+  if (existing && !isNewer(payload, existing.payload)) return sameContent(payload, existing.payload) ? undefined : { conflict: existing.payload };
   await db.query(
     `INSERT INTO records (table_name, id, farm_id, payload, origin) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (table_name, id) DO UPDATE SET payload = EXCLUDED.payload, origin = EXCLUDED.origin, seq = nextval('change_seq'), received_at = now()`,
-    [c.table, c.id, farmId, JSON.stringify(c.payload), origin],
+    [c.table, c.id, farmId, JSON.stringify(payload), origin],
   );
   return undefined;
 }
@@ -79,6 +111,13 @@ function deviceOf(headers: Record<string, unknown>): string | null {
   return typeof v === "string" && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : null;
 }
 
+/** The milk price travels in the farm's record; the roles that don't see the money get it without that. */
+function hidePrice(r: { table_name: string; id: string; payload: Record<string, unknown> }, noMoney: string[]) {
+  if (r.table_name !== "farms" || !noMoney.includes(r.id)) return r.payload;
+  const { milkPrice: _p, milkAutoFrom: _a, ...rest } = r.payload;
+  return rest;
+}
+
 export function syncRoutes(app: FastifyInstance, db: Db) {
   app.post("/sync/push", { onRequest: [app.authenticate] }, async (req, reply) => {
     const body = PushBody.safeParse(req.body);
@@ -86,6 +125,7 @@ export function syncRoutes(app: FastifyInstance, db: Db) {
     const userId = req.user.sub;
     const res: PushResponse = { accepted: [], rejected: [] };
     await db.tx(async (t) => {
+      await lockRecords(t);
       const mine = await farmRoles(t, userId);
       // Farms first so their lots, animals and events in the same batch are allowed.
       const ordered = [...body.data.changes].sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table));
@@ -98,6 +138,8 @@ export function syncRoutes(app: FastifyInstance, db: Db) {
         }
       }
     });
+    // «Invita a un vecino»: the free month comes once the new account has its animals in the cloud.
+    if (res.accepted.length) await rewardReferral(db, userId).catch(() => undefined);
     return res;
   });
 
@@ -112,14 +154,17 @@ export function syncRoutes(app: FastifyInstance, db: Db) {
     const rows = await db.query<{ table_name: SyncChange["table"]; id: string; payload: Record<string, unknown>; seq: string; origin: string | null }>(
       `SELECT table_name, id, payload, seq, origin FROM records
        WHERE farm_id = ANY($1) AND seq > $2 AND NOT (table_name = 'movements' AND farm_id = ANY($4))
+         AND NOT (table_name = ANY($5))
+         AND NOT (table_name = 'notes' AND COALESCE(payload->>'shared', '') <> 'true' AND payload->>'createdBy' IS DISTINCT FROM $6)
        ORDER BY seq LIMIT $3`,
-      [mine, q.data.since, PAGE + 1, noMoney],
+      // An app from before a table existed doesn't get it; someone else's personal reminder isn't sent to anyone.
+      [mine, q.data.since, PAGE + 1, noMoney, q.data.v >= 2 ? [] : TABLES_SINCE_V2, req.user.sub],
     );
     const page = rows.slice(0, PAGE);
     // The cursor still moves past the phone's own changes, they just aren't sent again.
     const device = deviceOf(req.headers);
     const res: PullResponse = {
-      changes: page.filter((r) => !device || r.origin !== device).map((r) => ({ table: r.table_name, id: r.id, payload: r.payload })),
+      changes: page.filter((r) => !device || r.origin !== device).map((r) => ({ table: r.table_name, id: r.id, payload: hidePrice(r, noMoney) })),
       cursor: page.length ? Number(page[page.length - 1]!.seq) : q.data.since,
       more: rows.length > PAGE,
     };

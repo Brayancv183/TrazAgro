@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { addDays, NEXT_PLAN, PLANS, planForMoreFarms, shortDate, todayDay, TRIAL_DAYS, type Plan, type PlanId } from "@trazagro/shared";
+import { addDays, NEXT_PLAN, planInForce, PLANS, planForMoreFarms, shortDate, todayDay, trialInForce, TRIAL_DAYS, type Plan, type PlanId } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 
 /**
@@ -8,7 +8,9 @@ import { getPref, setPref } from "../db/repo";
  */
 export interface PlanState {
   plan: PlanId;
-  /** Free trial of a bigger plan, given once when Gratis runs out of animals. */
+  /** Last day of the paid plan, when it has one. */
+  until?: string;
+  /** Free trial of a bigger plan, given once when Gratis runs out of animals. Left out while the paid plan is as big or bigger. */
   trial?: { plan: PlanId; until: string };
   trialUsed: boolean;
 }
@@ -17,12 +19,17 @@ export async function getPlanState(db: SQLiteDatabase): Promise<PlanState> {
   const plan = ((await getPref(db, "plan")) as PlanId | undefined) ?? "gratis";
   let trial: PlanState["trial"];
   try { trial = JSON.parse((await getPref(db, "plan_trial")) ?? "null") ?? undefined; } catch { trial = undefined; }
-  return { plan: PLANS[plan] ? plan : "gratis", trial, trialUsed: !!trial };
+  const used = await getPref(db, "plan_trial_used");
+  const until = (await getPref(db, "plan_until")) || undefined;
+  const known = PLANS[plan] ? plan : "gratis";
+  const today = todayDay();
+  if (trial && trial.until >= today && !trialInForce({ plan: known, until, trial }, today)) return { plan: known, until, trialUsed: used !== "0" };
+  return { plan: known, until, trial, trialUsed: used === "1" || (used !== "0" && !!trial) };
 }
 
-/** The plan in force today: an active trial wins over the paid/free plan. */
+/** The plan in force today: the bigger of the paid plan and an active trial. */
 export function effectivePlan(s: PlanState, today = todayDay()): Plan {
-  return s.trial && s.trial.until >= today ? PLANS[s.trial.plan] : PLANS[s.plan];
+  return planInForce(s, today);
 }
 
 /** Real (non-test) farms and their active animals. */
@@ -66,6 +73,7 @@ export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promis
   if (plan.id === "gratis" && !state.trialUsed && next) {
     const until = addDays(today, TRIAL_DAYS);
     await setPref(db, "plan_trial", JSON.stringify({ plan: next, until }));
+    await setPref(db, "plan_trial_used", "1");
     return {
       ok: true,
       notice: {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PullResponse, PushResponse, SyncChange } from "@trazagro/shared";
+import { addDays, todayDay } from "@trazagro/shared";
 import { buildApp } from "./app";
 import { hablameSms, type SmsSender } from "./auth";
 import { embeddedDb, migrate, type Db } from "./db";
@@ -22,11 +23,20 @@ afterEach(async () => {
   await db.close();
 });
 
+/** Enters with a phone and accepts the invitations to a team that were waiting (team.test.ts tests answering them). */
 async function login(phone: string) {
   const req = await app.inject({ method: "POST", url: "/auth/otp/request", payload: { phone } });
   const { devCode } = req.json();
   const res = await app.inject({ method: "POST", url: "/auth/otp/verify", payload: { phone, code: devCode } });
-  return res.json().token as string;
+  const token = res.json().token as string;
+  await joinTeams(token);
+  return token;
+}
+
+async function joinTeams(token: string) {
+  const headers = { authorization: `Bearer ${token}` };
+  const waiting = (await app.inject({ method: "GET", url: "/me/invites", headers })).json() as { id: string }[];
+  for (const { id } of waiting) await app.inject({ method: "POST", url: `/me/invites/${id}/accept`, headers });
 }
 
 /** Working in a team is a paid feature: gives the account Esencial (owner token or its auth headers). */
@@ -252,6 +262,7 @@ describe("equipo y permisos", () => {
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3105550000", role: "administrador" } });
     await team(owner);
     await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3209990000", role: "vaquero" } });
+    await login("3209990000");
     const admin = await login("3105550000");
     const list = (await app.inject({ method: "GET", url: "/farms/f1/members", headers: auth(admin) })).json() as { userId: string; role: string }[];
     const cowhandId = list.find((m) => m.role === "vaquero")!.userId;
@@ -320,6 +331,11 @@ describe("ficha por enlace", () => {
     expect(page.body).toContain("Rosa");
     expect(page.body).toContain("Cojea de la pata trasera");
     expect(page.body).toContain("Finca Prueba");
+    // The stamp, and the invitation with the code of whoever shared it.
+    const code = (await app.inject({ method: "GET", url: "/me/referral", headers: { authorization: `Bearer ${owner}` } })).json().code as string;
+    expect(page.body).toContain("Animal con papeles TrazAgro");
+    expect(page.body).toContain("¿Quieres esto para tu finca?");
+    expect(page.body).toContain(`ref=${code}`);
     // The token is a key: not listed by search engines, not sent to other sites.
     expect(page.headers["x-robots-tag"]).toContain("noindex");
     expect(page.headers["referrer-policy"]).toBe("no-referrer");
@@ -328,6 +344,25 @@ describe("ficha por enlace", () => {
     const denied = await app.inject({ method: "POST", url: "/share/animal", headers: { authorization: `Bearer ${stranger}` }, payload: { farmId: "f1", animalId: "a1" } });
     expect(denied.statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/f/no-existe" })).statusCode).toBe(404);
+  });
+
+  it("the link shows the animal's profile photo, never an event photo or a receipt", async () => {
+    const owner = await login("3154440099");
+    const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+    await push(owner, [farm("f1"), animal("a1", "f1", "Rosa", "2026-10-30T10:00:00Z")]);
+    const { url } = (await app.inject({ method: "POST", url: "/share/animal", headers: auth(owner), payload: { farmId: "f1", animalId: "a1" } })).json();
+    const path = new URL(url).pathname;
+    expect((await app.inject({ method: "GET", url: path })).body).not.toContain("data:image/");
+    const upload = (id: string, extra: Record<string, string>, base64: string) => app.inject({ method: "POST", url: "/photos", headers: auth(owner),
+      payload: { id, farmId: "f1", animalId: "a1", createdAt: "2026-12-01T10:00:00Z", base64, ...extra } });
+    await upload("p-event", { eventId: "e1", createdAt: "2026-12-10T10:00:00Z" }, "RVZFTlRPRVZFTlRP");
+    expect((await app.inject({ method: "GET", url: path })).body).not.toContain("data:image/");
+    await upload("p-old", {}, "VklFSkFWSUVKQQ==");
+    await upload("p-new", { createdAt: "2026-12-05T10:00:00Z" }, "TlVFVkFOVUVWQQ==");
+    const body = (await app.inject({ method: "GET", url: path })).body;
+    expect(body).toContain("data:image/jpeg;base64,TlVFVkFOVUVWQQ==");
+    expect(body).not.toContain("VklFSkFWSUVKQQ");
+    expect(body).not.toContain("RVZFTlRP");
   });
 
   it("a link that ran out of time shows the friendly expired page", async () => {
@@ -449,6 +484,73 @@ describe("fotos en la nube", () => {
     expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: cowhand })).json()).toEqual([]);
     expect((await app.inject({ method: "GET", url: "/photos/rc1", headers: cowhand })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/photos", headers: cowhand, payload: { ...receipt, id: "rc2" } })).statusCode).toBe(403);
+  });
+
+  it("a receipt can be a PDF; an animal photo can't, nor any other kind of file", async () => {
+    const owner = { authorization: `Bearer ${await login("3154440099")}` };
+    await push(owner.authorization.slice(7), [farm("f1"), animal("a1", "f1", "Rosa", "2026-10-30T10:00:00Z")]);
+    const pdf = { id: "rc-pdf", farmId: "f1", movementId: "m1", createdAt: "2026-11-01T10:00:00Z", mime: "application/pdf", base64: "JVBERi0xLjQKJcOkw7w=" };
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: pdf })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/photos/rc-pdf", headers: owner })).json()).toEqual({ mime: "application/pdf", base64: pdf.base64 });
+    const asAnimal = { ...pdf, id: "x1", movementId: undefined, animalId: "a1" };
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: asAnimal })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: { ...pdf, id: "x2", mime: "text/html" } })).statusCode).toBe(400);
+  });
+
+  it("a certificado de pureza goes in the animal's profile as a PDF; the link names it but is not a profile photo", async () => {
+    const owner = { authorization: `Bearer ${await login("3154440099")}` };
+    await push(owner.authorization.slice(7), [farm("f1"), animal("a1", "f1", "Rosa", "2026-10-30T10:00:00Z")]);
+    const cert = { id: "doc1", farmId: "f1", animalId: "a1", doc: "pureza", createdAt: "2026-12-10T10:00:00Z", mime: "application/pdf", base64: "JVBERi0xLjQKJcOkw7w=" };
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: cert })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/farms/f1/photos", headers: owner })).json()[0]).toMatchObject({ id: "doc1", doc: "pureza" });
+    // A paper always belongs to an animal, never to an event or a receipt.
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: { ...cert, id: "doc2", animalId: undefined } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/photos", headers: owner, payload: { ...cert, id: "doc3", doc: "factura" } })).statusCode).toBe(400);
+    const link = (await app.inject({ method: "POST", url: "/share/animal", headers: owner, payload: { farmId: "f1", animalId: "a1" } })).json();
+    const page = (await app.inject({ method: "GET", url: new URL(link.url).pathname })).body;
+    expect(page).toContain("Certificado de pureza");
+    expect(page).not.toContain("JVBERi0xLjQK");
+  });
+});
+
+describe("papelera de fotos", () => {
+  const photo = { id: "p1", farmId: "f1", animalId: "a1", createdAt: "2026-12-01T10:00:00Z", mime: "image/jpeg", base64: "aGVsbG8gZm90bw==" };
+  const setup = async () => {
+    const owner = { authorization: `Bearer ${await login("3154440099")}` };
+    await push(owner.authorization.slice(7), [farm("f1"), animal("a1", "f1", "Rosa", "2026-10-30T10:00:00Z")]);
+    await app.inject({ method: "POST", url: "/photos", headers: owner, payload: photo });
+    await team(owner);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: owner, payload: { phone: "3105550000", role: "vaquero" } });
+    const cowhand = { authorization: `Bearer ${await login("3105550000")}` };
+    return { owner, cowhand };
+  };
+  const list = async (h: Record<string, string>) => (await app.inject({ method: "GET", url: "/farms/f1/photos", headers: h })).json();
+
+  it("deleting sends it to the Papelera of every phone; anyone who registers can restore it", async () => {
+    const { owner, cowhand } = await setup();
+    expect((await app.inject({ method: "POST", url: "/photos/p1/trash", headers: cowhand })).statusCode).toBe(200);
+    expect((await list(owner))[0].deletedAt).toBeTruthy();
+    // Still there: nothing is erased by deleting.
+    expect((await app.inject({ method: "GET", url: "/photos/p1", headers: owner })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/photos/p1/restore", headers: cowhand })).statusCode).toBe(200);
+    expect((await list(owner))[0].deletedAt).toBeUndefined();
+  });
+
+  it("only the owner or an administrator empties it, and the link stops showing a photo in the Papelera", async () => {
+    const { owner, cowhand } = await setup();
+    await app.inject({ method: "POST", url: "/photos/p1/trash", headers: owner });
+    expect((await app.inject({ method: "DELETE", url: "/farms/f1/trash", headers: cowhand })).statusCode).toBe(403);
+    expect((await list(owner))).toHaveLength(1);
+    expect((await app.inject({ method: "DELETE", url: "/farms/f1/trash", headers: owner })).json()).toEqual({ ok: true, deleted: 1 });
+    expect(await list(owner)).toEqual([]);
+    expect((await app.inject({ method: "POST", url: "/photos/p1/restore", headers: owner })).statusCode).toBe(404);
+  });
+
+  it("after 30 days in the Papelera it's gone by itself", async () => {
+    const { owner } = await setup();
+    await app.inject({ method: "POST", url: "/photos/p1/trash", headers: owner });
+    await db.query("UPDATE photos SET deleted_at = now() - interval '31 days' WHERE id = 'p1'");
+    expect(await list(owner)).toEqual([]);
   });
 });
 
@@ -707,5 +809,218 @@ describe("hallazgos medios", () => {
     const { hideTokens } = await import("./app");
     expect(hideTokens("/f/AbC123xyz?x=1")).toBe("/f/***?x=1");
     expect(hideTokens("/farms/f1")).toBe("/farms/f1");
+  });
+});
+
+describe("invita a un vecino", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const herd = (farmId: string, n: number) =>
+    Array.from({ length: n }, (_, i) => animal(`${farmId}-a${i}`, farmId, `Vaca ${i}`, "2026-10-30T10:00:00Z"));
+  const referral = (token: string) => app.inject({ method: "GET", url: "/me/referral", headers: auth(token) });
+  const enter = (token: string, code: string) => app.inject({ method: "POST", url: "/me/referral", headers: auth(token), payload: { code } });
+  const plan = async (token: string) => (await app.inject({ method: "GET", url: "/me/plan", headers: auth(token) })).json();
+
+  it("the neighbor enters the code; when they reach 10 animals both get a free month, once", async () => {
+    const juan = await login("3154440099");
+    const mine = (await referral(juan)).json();
+    expect(mine.code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(mine.url).toContain(`ref=${mine.code}`);
+    expect((await referral(juan)).json().code).toBe(mine.code);
+
+    const vecino = await login("3001112233");
+    expect((await enter(vecino, "ZZZZZZ")).statusCode).toBe(404);
+    expect((await enter(juan, mine.code)).statusCode).toBe(400);
+    const linked = await enter(vecino, mine.code.toLowerCase());
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json()).toMatchObject({ invitedBy: { code: mine.code, rewarded: false }, canEnter: false });
+    expect((await enter(vecino, mine.code)).statusCode).toBe(409);
+    // They can't also invite each other back.
+    expect((await enter(juan, (await referral(vecino)).json().code)).statusCode).toBe(400);
+
+    // 9 animals: nothing yet. The 10th: a month of Esencial for both, without using up the trial of passing 25.
+    await push(vecino, [farm("fv"), ...herd("fv", 9)]);
+    expect((await plan(vecino)).effective).toBe("gratis");
+    await push(vecino, [animal("fv-a9", "fv", "Vaca 9", "2026-10-30T10:00:00Z")]);
+    const gift = await plan(vecino);
+    expect(gift).toMatchObject({ plan: "gratis", effective: "esencial", trialUsed: false });
+    expect(gift.trial.until).toBe(addDays(todayDay(), 30));
+    expect((await plan(juan)).effective).toBe("esencial");
+    expect((await referral(juan)).json()).toMatchObject({ invited: 1, rewarded: 1 });
+
+    // More animals don't pay twice.
+    await push(vecino, [animal("fv-a10", "fv", "Vaca 10", "2026-10-30T10:00:00Z")]);
+    expect((await plan(vecino)).trial.until).toBe(addDays(todayDay(), 30));
+  });
+
+  it("one code per phone, ever, and one free month per person, ever: deleting the account or inviting more gives nothing", async () => {
+    const juan = await login("3154440099");
+    const code = (await referral(juan)).json().code;
+
+    // Ana enters the code, then deletes her account and comes back with the same phone: no second code.
+    let ana = await login("3001112233");
+    expect((await enter(ana, code)).statusCode).toBe(200);
+    await app.inject({ method: "DELETE", url: "/me", headers: auth(ana) });
+    ana = await login("3001112233");
+    expect((await referral(ana)).json().canEnter).toBe(false);
+    expect((await enter(ana, code)).statusCode).toBe(403);
+
+    // Two neighbors reach 10 animals: each gets their month, but Juan only gets one month in total.
+    const luis = await login("3105550000");
+    const sara = await login("3209998877");
+    await enter(luis, code);
+    await enter(sara, code);
+    await push(luis, [farm("fl"), ...herd("fl", 10)]);
+    await push(sara, [farm("fs"), ...herd("fs", 10)]);
+    expect((await plan(juan)).trial.until).toBe(addDays(todayDay(), 30));
+    expect((await plan(luis)).trial.until).toBe(addDays(todayDay(), 30));
+    expect((await plan(sara)).trial.until).toBe(addDays(todayDay(), 30));
+    expect((await referral(juan)).json()).toMatchObject({ invited: 2, rewarded: 1, earned: true });
+
+    // Luis already earned his as the invited one: inviting someone else gives the new neighbor a month, not Luis.
+    const pedro = await login("3112223344");
+    await enter(pedro, (await referral(luis)).json().code);
+    await push(pedro, [farm("fp"), ...herd("fp", 10)]);
+    expect((await plan(pedro)).effective).toBe("esencial");
+    expect((await plan(luis)).trial.until).toBe(addDays(todayDay(), 30));
+
+    // Juan deletes his account and comes back: his phone already earned its month, so a new invitation gives him nothing.
+    await app.inject({ method: "DELETE", url: "/me", headers: auth(juan) });
+    const juan2 = await login("3154440099");
+    expect((await referral(juan2)).json().earned).toBe(true);
+  });
+
+  it("a paid plan with an end date goes on 30 days longer; old accounts can't enter a code", async () => {
+    const juan = await login("3154440099");
+    const id = (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = '+573154440099'"))[0]!.id;
+    await db.query("INSERT INTO subscriptions (user_id, plan, until) VALUES ($1, 'pro', $2)", [id, addDays(todayDay(), 10)]);
+    const code = (await referral(juan)).json().code;
+    const vecino = await login("3001112233");
+    await enter(vecino, code);
+    await push(vecino, [farm("fv"), ...herd("fv", 10)]);
+    expect((await plan(juan)).until).toBe(addDays(todayDay(), 40));
+
+    const viejo = await login("3105550000");
+    await db.query("UPDATE users SET created_at = now() - interval '45 days' WHERE phone = '+573105550000'");
+    expect((await referral(viejo)).json().canEnter).toBe(false);
+    expect((await enter(viejo, code)).statusCode).toBe(403);
+  });
+});
+
+describe("retiros, correcciones y varios celulares a la vez", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const T = "2026-10-30T10:00:00Z";
+
+  it("a sold animal keeps the medicine's name and withdrawal days, also of a treatment given after the offer", async () => {
+    const seller = await login("3154440099");
+    const buyer = await login("3001112233");
+    const treat = (id: string, date: string) => ({ table: "events" as const, id, payload: { id, farmId: "f1", animalId: "a1", type: "tratamiento", date, productId: "p1", dose: "20 ml", quantity: 20, createdAt: T } });
+    await push(seller, [farm("f1"), animal("a1", "f1", "Canela", T),
+      { table: "products", id: "p1", payload: { id: "p1", farmId: "f1", name: "Oxitetraciclina", kind: "medicina", unit: "ml", stock: 100, withdrawalMilkDays: 7, withdrawalMeatDays: 28 } }, treat("e1", "2026-10-29")]);
+    await push(buyer, [farm("f2")]);
+    const { id } = (await app.inject({ method: "POST", url: "/transfers", headers: auth(seller), payload: { farmId: "f1", animalId: "a1", toPhone: "3001112233" } })).json();
+    await push(seller, [treat("e2", "2026-10-30"), { ...event("e3", "f1", "error"), payload: { ...event("e3", "f1", "error").payload, deleted: true } }]);
+    expect((await app.inject({ method: "POST", url: `/transfers/${id}/accept`, headers: auth(buyer), payload: { farmId: "f2" } })).statusCode).toBe(200);
+    const got = ((await pull(buyer)).json() as PullResponse).changes.filter((c) => c.table === "events").map((c) => c.payload);
+    const treatments = got.filter((e) => e.type === "tratamiento");
+    expect(treatments).toHaveLength(2);
+    for (const e of treatments) expect(e).toMatchObject({ productName: "Oxitetraciclina", withdrawalMilkDays: 7, withdrawalMeatDays: 28, dose: "20 ml" });
+    expect(treatments[0]).not.toHaveProperty("productId");
+    expect(got.some((e) => e.notes === "error")).toBe(false);
+  });
+
+  it("a corrected or deleted record reaches the other phones; the old copy doesn't bring it back", async () => {
+    const token = await login("3154440099");
+    await push(token, [farm("f1"), animal("a1", "f1", "Canela", T), event("e1", "f1", "mal escrito")]);
+    const since = ((await pull(token)).json() as PullResponse).cursor;
+    const e = event("e1", "f1", "bien escrito");
+    await push(token, [{ ...e, payload: { ...e.payload, updatedAt: "2026-10-31T10:00:00Z" } }]);
+    await push(token, [event("e1", "f1", "mal escrito")]);
+    const after = ((await pull(token, since)).json() as PullResponse).changes;
+    expect(after.map((c) => c.payload.notes)).toEqual(["bien escrito"]);
+    await push(token, [{ ...e, payload: { ...e.payload, deleted: true, updatedAt: "2026-11-01T10:00:00Z" } }]);
+    expect(((await pull(token, since)).json() as PullResponse).changes[0]!.payload.deleted).toBe(true);
+  });
+
+  it("two purchases of the same product from two phones both stay", async () => {
+    const token = await login("3154440099");
+    const buy = (id: string, quantity: number): SyncChange => ({ table: "stock", id, payload: { id, farmId: "f1", productId: "p1", quantity, date: "2026-10-30", createdAt: T } });
+    await push(token, [farm("f1"), { table: "products", id: "p1", payload: { id: "p1", farmId: "f1", name: "Sal", stock: 0 } }]);
+    expect(((await push(token, [buy("s1", 5)])).json() as PushResponse).rejected).toEqual([]);
+    await push(token, [buy("s2", 8)]);
+    const got = ((await pull(token)).json() as PullResponse).changes.filter((c) => c.table === "stock");
+    expect(got.map((c) => c.payload.quantity)).toEqual([5, 8]);
+  });
+
+  it("a cowhand gets the farm without the milk price", async () => {
+    const owner = await login("3154440099");
+    await team(owner);
+    const cowhand = await login("3001112233");
+    const f = farm("f1");
+    await push(owner, [{ ...f, payload: { ...f.payload, milkPrice: 2000, milkAutoFrom: T } }]);
+    await app.inject({ method: "POST", url: "/farms/f1/members", headers: auth(owner), payload: { phone: "3001112233", role: "vaquero" } });
+    await joinTeams(cowhand);
+    const seen = ((await pull(cowhand)).json() as PullResponse).changes.find((c) => c.table === "farms")!.payload;
+    expect(seen.name).toBe("Finca Prueba");
+    expect(seen).not.toHaveProperty("milkPrice");
+    expect(((await pull(owner)).json() as PullResponse).changes.find((c) => c.table === "farms")!.payload.milkPrice).toBe(2000);
+  });
+});
+
+describe("VetConecta: conversaciones largas", () => {
+  it("accepts long answers and long conversations, and Claude always reads from a question on", async () => {
+    const seen: { role: string; content: string }[][] = [];
+    const vetApp = await buildApp({ db, sms, jwtSecret: "test-secret", vetAsk: async (m) => { seen.push(m); return "Ok."; } });
+    const token = await login("3001112233");
+    const talk = (n: number, size = 20) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i} ${"x".repeat(i % 2 ? size : 5)}` }));
+    const ask = (messages: unknown) => vetApp.inject({ method: "POST", url: "/vet/ask", headers: { authorization: `Bearer ${token}` }, payload: { messages } });
+    expect((await ask(talk(3, 5000))).statusCode).toBe(200);
+    expect((await ask(talk(41))).statusCode).toBe(200);
+    expect(seen[1]!.length).toBeLessThanOrEqual(12);
+    expect(seen[1]![0]!.role).toBe("user");
+    expect(seen[1]!.at(-1)!.content.startsWith("40 ")).toBe(true);
+    expect((await ask(talk(9, 20_000))).statusCode).toBe(200);
+    expect(seen[2]![0]!.role).toBe("user");
+    expect(seen[2]!.reduce((n, m) => n + m.content.length, 0)).toBeLessThan(25_000);
+    const long = await ask([{ role: "user", content: "x".repeat(2001) }]);
+    expect(long.statusCode).toBe(400);
+    expect(long.json().error).toContain("muy larga");
+    await vetApp.close();
+  });
+});
+
+describe("plan pagado y mes gratis", () => {
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const sub = async (phone: string) => (await db.query<{ id: string }>("SELECT id FROM users WHERE phone = $1", [phone]))[0]!.id;
+
+  it("whoever pays Pro during the Esencial trial has Pro; a smaller paid plan doesn't cut the trial", async () => {
+    const token = await login("3154440099");
+    const id = await sub("+573154440099");
+    await db.query("INSERT INTO subscriptions (user_id, plan, trial_plan, trial_until) VALUES ($1, 'pro', 'esencial', $2)", [id, addDays(todayDay(), 20)]);
+    const plan = async () => (await app.inject({ method: "GET", url: "/me/plan", headers: auth(token) })).json().effective;
+    expect(await plan()).toBe("pro");
+    await db.query("UPDATE subscriptions SET plan = 'esencial', trial_plan = 'pro' WHERE user_id = $1", [id]);
+    expect(await plan()).toBe("pro");
+    // The paid plan ran out: the trial still running counts.
+    await db.query("UPDATE subscriptions SET plan = 'pro', until = $2, trial_plan = 'esencial' WHERE user_id = $1", [id, addDays(todayDay(), -1)]);
+    expect(await plan()).toBe("esencial");
+  });
+
+  it("the free month of a plan with no end date waits and is given when it has one", async () => {
+    const { applySavedDays } = await import("./referrals");
+    const juan = await login("3154440099");
+    const id = await sub("+573154440099");
+    await db.query("INSERT INTO subscriptions (user_id, plan) VALUES ($1, 'pro')", [id]);
+    const info = async () => (await app.inject({ method: "GET", url: "/me/referral", headers: auth(juan) })).json();
+    const vecino = await login("3001112233");
+    await app.inject({ method: "POST", url: "/me/referral", headers: auth(vecino), payload: { code: (await info()).code } });
+    await push(vecino, [farm("fv"), ...Array.from({ length: 10 }, (_, i) => animal(`v${i}`, "fv", `V${i}`, "2026-10-30T10:00:00Z"))]);
+    expect(await info()).toMatchObject({ earned: true, savedDays: 30 });
+    await applySavedDays(db, id);
+    expect((await info()).savedDays).toBe(30);
+    const until = addDays(todayDay(), 100);
+    await db.query("UPDATE subscriptions SET until = $2 WHERE user_id = $1", [id, until]);
+    await applySavedDays(db, id);
+    expect((await app.inject({ method: "GET", url: "/me/plan", headers: auth(juan) })).json().until).toBe(addDays(until, 30));
+    expect(await info()).not.toHaveProperty("savedDays");
   });
 });

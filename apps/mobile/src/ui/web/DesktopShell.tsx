@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { colors } from "@trazagro/shared";
 import { loadSession, onSessionChange, type Session } from "../../lib/session";
-import { NO_SHELL, useDesktop } from "./desktop";
+import { isNarrow, NARROW_WIDTH, NO_SHELL, useDesktop } from "./desktop";
 import { Sidebar } from "./Sidebar";
 import { BrandLoader } from "../BrandLoader";
 
@@ -40,10 +40,11 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   const checking = !open && !session;
   // The welcome questions are phone-sized: on the computer they show as a centered column.
   const column = pathname === "/bienvenida";
+  const narrow = !column && isNarrow(pathname);
   return (
     <View style={[s.row, column && s.rowColumn]}>
       {bare || !session ? null : <Sidebar session={session} />}
-      <View style={[s.main, column && s.column]}>{children}</View>
+      <View style={[s.main, column && s.column, narrow && s.center]}><View style={[s.fill, narrow && s.narrow]}>{children}</View></View>
       {checking ? (
         <View style={[StyleSheet.absoluteFill, s.cover]}><BrandLoader /></View>
       ) : null}
@@ -54,6 +55,9 @@ export function DesktopShell({ children }: { children: ReactNode }) {
 const s = StyleSheet.create({
   row: { flex: 1, flexDirection: "row", backgroundColor: colors.crema },
   main: { flex: 1, minWidth: 0, overflow: "hidden" },
+  center: { alignItems: "center" },
+  fill: { flex: 1, width: "100%" },
+  narrow: { maxWidth: NARROW_WIDTH },
   rowColumn: { justifyContent: "center", backgroundColor: colors.selvaDeep },
   column: { maxWidth: 560, backgroundColor: colors.crema, boxShadow: "0 0 60px rgba(0,0,0,.35)" },
   cover: { backgroundColor: colors.crema, alignItems: "center", justifyContent: "center" },

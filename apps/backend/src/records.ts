@@ -19,9 +19,9 @@ const inFarm = { ...base, farmId: id };
 const SCHEMAS: Record<SyncTable, z.ZodTypeAny> = {
   farms: z.object({
     ...base, name: text(120), municipality: opt(text(120)), department: opt(text(120)), hectares: opt(num.min(0).max(1_000_000)),
-    icaRegistration: opt(text(60)), isDemo: opt(z.union([z.boolean(), num])),
+    icaRegistration: opt(text(60)), milkPrice: opt(num.min(0).max(1_000_000)), milkAutoFrom: opt(day), isDemo: opt(z.union([z.boolean(), num])),
   }).passthrough(),
-  lots: z.object({ ...inFarm, name: text(120), purpose: opt(text(60)), maxDays: opt(num), restDays: opt(num) }).passthrough(),
+  lots: z.object({ ...inFarm, name: text(120), purpose: opt(text(60)), maxDays: opt(num), restDays: opt(num), hectares: opt(num.min(0).max(1_000_000)), capacity: opt(num.min(0).max(100_000)) }).passthrough(),
   animals: z.object({
     ...inFarm, lotId: opt(text(64)), tagVisual: opt(text(40)), rfid: opt(text(40)), name: opt(text(80)), sex: opt(text(20)),
     breed: opt(text(80)), birthDate: opt(day), origin: opt(text(20)), motherId: opt(text(64)), fatherId: opt(text(64)),
@@ -31,15 +31,18 @@ const SCHEMAS: Record<SyncTable, z.ZodTypeAny> = {
     ...inFarm, name: text(120), kind: opt(text(30)), unit: opt(text(30)), stock: opt(num), withdrawalMilkDays: opt(num.min(0).max(3650)),
     withdrawalMeatDays: opt(num.min(0).max(3650)), expiresOn: opt(day), minStock: opt(num), mlPerDose: opt(num), packSize: opt(num), packName: opt(text(60)),
   }).passthrough(),
+  stock: z.object({ ...inFarm, productId: id, quantity: num.min(-1e9).max(1e9), date: day, note: opt(text(200)), createdBy: opt(text(80)) }).passthrough(),
   events: z.object({
-    ...inFarm, animalId: id, type: text(30), date: day, productId: opt(text(64)), dose: opt(text(60)), quantity: opt(num),
-    weightKg: opt(num.min(0).max(5000)), weightMethod: opt(text(20)), calfId: opt(text(64)), notes: opt(text(2000)), createdBy: opt(text(80)),
+    ...inFarm, animalId: id, type: text(30), date: day, productId: opt(text(64)), productName: opt(text(120)),
+    withdrawalMilkDays: opt(num.min(0).max(3650)), withdrawalMeatDays: opt(num.min(0).max(3650)), dose: opt(text(60)), quantity: opt(num),
+    weightKg: opt(num.min(0).max(5000)), weightMethod: opt(text(20)), calfId: opt(text(64)), sireId: opt(text(64)), symptom: opt(text(30)), notes: opt(text(2000)), createdBy: opt(text(80)),
   }).passthrough(),
   movements: z.object({
     ...inFarm, kind: text(20), category: text(80), amount: num.min(-1e12).max(1e12), date: day, description: opt(text(300)),
-    animalId: opt(text(64)), receiptUri: opt(text(500)),
+    animalId: opt(text(64)), receiptUri: opt(text(500)), liters: opt(num.min(0).max(10_000_000)), unitPrice: opt(num.min(0).max(1e9)), milkFrom: opt(day), createdBy: opt(text(80)),
   }).passthrough(),
-  milk: z.object({ ...inFarm, date: day, session: opt(text(10)), animalId: opt(text(64)), liters: num.min(0).max(100_000) }).passthrough(),
+  milk: z.object({ ...inFarm, date: day, session: opt(text(10)), animalId: opt(text(64)), liters: num.min(0).max(100_000), use: opt(z.enum(["venta", "terneros", "casa"])), createdBy: opt(text(80)) }).passthrough(),
+  notes: z.object({ ...inFarm, title: text(200), date: day, time: text(5), shared: opt(z.boolean()), createdBy: opt(text(80)) }).passthrough(),
 };
 
 /** Largest record accepted, as JSON. The biggest real ones (an event with a long note) are ~3 KB. */

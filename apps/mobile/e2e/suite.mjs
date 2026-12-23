@@ -1,6 +1,6 @@
 // End-to-end suite for the TrazAgro web build. Needs the app (pnpm --filter @trazagro/mobile web) and, for the
 // account section, the API (pnpm --filter @trazagro/backend dev). Each section runs on a fresh "phone".
-// Usage: node e2e/suite.mjs [section…]   sections: pantallas animales campo finca cuenta (default: all)
+// Usage: node e2e/suite.mjs [section…]   sections: pantallas animales campo correcciones mejoras finca cuenta (default: all)
 import { mkdirSync } from "node:fs";
 import { API, closeBrowser, openApp, recorder } from "./harness.mjs";
 
@@ -55,7 +55,10 @@ if (run("animales")) {
     await app.page.locator('[aria-label^="Ver "]').last().click(); await app.wait(900);
     r.check("filtra hembras en retiro", (await app.has("Canela")) && !(await app.has("Capitán")));
     await app.tap("Todos", 600);
-    await app.tap("Canela", 900);
+    // In the middle of the screen, so the bottom bar doesn't take the tap.
+    const cow = app.page.locator('[role=button][aria-label^="Canela"]').filter({ visible: true }).last();
+    await cow.evaluate((e) => e.scrollIntoView({ block: "center" })); await app.wait(300);
+    await cow.click(); await app.wait(900);
     r.check("hoja rápida", !!(await app.btn("Ver perfil completo")));
   });
   await r.step("baja con aviso al comprador", async () => {
@@ -67,12 +70,63 @@ if (run("animales")) {
     await app.tap("Confirmar baja", 600);
     r.check("pide avisar al comprador", await app.has("Confirma que le avisaste"));
     await app.tap("Le avisé al comprador", 300);
-    await app.fill("Ej: 2800000", "3100000");
+    await app.fill("Ej: 2.800.000", "3100000");
     await app.tap("Confirmar baja", 1500);
     await app.tap("Volver a los animales", 1500);
     r.check("Canela sale de la lista", !(await app.has("Canela")));
   });
   noErrors(app, "animales");
+}
+
+if (run("correcciones")) {
+  const app = await openApp();
+  const { page } = app;
+  const button = (start) => page.locator(`[role=button][aria-label^="${start}"]`).filter({ visible: true }).last();
+  await r.step("leche en retiro", async () => {
+    await app.go("/leche");
+    await app.tap("Anotar ordeño", 900);
+    r.check("avisa qué vaca está en retiro", await app.has(/Leche en retiro:.*Canela/));
+    await app.shot("leche-retiro");
+    await app.tap("Total del tanque"); await app.fill("Ej: 85", "20");
+    r.check("el tanque pide confirmar que no va mezclada", (await app.btn("Guardar 20 litros"))?.disabled === true);
+    await app.tap("Ya la saqué: no está en este total");
+    r.check("confirmado se puede guardar", (await app.btn("Guardar 20 litros"))?.disabled === false);
+  });
+  await r.step("corregir una vacuna", async () => {
+    await app.go("/animal/demo-a-miel");
+    await button("Trazabilidad").click().catch(() => page.getByText("Trazabilidad", { exact: true }).last().click()); await app.wait(700);
+    await button("Vacuna").click(); await app.wait(900);
+    r.check("abre la corrección", await app.has("Corregir vacuna"));
+    await app.shot("corregir-vacuna");
+    await page.getByLabel("Nota (opcional)").filter({ visible: true }).fill("dosis revisada");
+    await app.tap("Guardar corrección", 1200);
+    r.check("queda corregida", await app.has("Registro corregido"));
+    await button("Vacuna").click(); await app.wait(900);
+    r.check("guarda la nota", (await page.getByLabel("Nota (opcional)").filter({ visible: true }).inputValue()) === "dosis revisada");
+    await app.tap("Borrar registro", 400); await app.tap("Sí, borrar esta vacuna", 1200);
+    r.check("queda borrada", (await app.has("Registro borrado")));
+  });
+  await r.step("corregir un gasto", async () => {
+    await app.go("/costos");
+    await app.tap("Gasto", 900);
+    await page.getByLabel("Valor", { exact: true }).filter({ visible: true }).fill("987000"); await app.tap("Guardar gasto", 1500);
+    await app.go("/"); await app.go("/costos");
+    await button("Alimentación y sal: $").click(); await app.wait(700);
+    await page.locator("[role=button]").filter({ hasText: "987.000", visible: true }).last().click(); await app.wait(700);
+    await app.tap("Corregir o borrar", 700);
+    await app.shot("corregir-gasto");
+    await page.getByLabel("Valor", { exact: true }).filter({ visible: true }).fill("98700");
+    await app.tap("Guardar corrección", 1200);
+    r.check("gasto corregido", (await app.has("98.700")) && !(await app.has("987.000")));
+  });
+  await r.step("retiro de un producto", async () => {
+    await app.go("/inventario");
+    await app.tap("Medicinas", 600); await button("Oxitetraciclina").click(); await app.wait(900);
+    await page.getByLabel("Retiro leche (días)").filter({ visible: true }).fill("9");
+    r.check("pregunta desde cuándo vale", await app.has("¿Desde cuándo valen estos días?"));
+    await app.shot("retiro-producto");
+  });
+  noErrors(app, "correcciones");
 }
 
 if (run("campo")) {
@@ -102,6 +156,59 @@ if (run("campo")) {
     await app.page.keyboard.press("Escape"); await app.wait(500);
   });
   noErrors(app, "campo");
+}
+
+if (run("mejoras")) {
+  const app = await openApp();
+  await r.step("vacuna que no está en inventario", async () => {
+    await app.go("/evento/nuevo");
+    await app.tap("Siguiente"); await app.tap("Luna"); await app.tap("Siguiente");
+    await app.tap("Vacuna: producto del inventario", 800); await app.tap("No lo tengo en inventario", 600);
+    await app.page.getByLabel("Nombre del producto").filter({ visible: true }).fill("Vacuna de la brigada");
+    await app.page.getByLabel("Retiro leche (días)").filter({ visible: true }).fill("0");
+    await app.page.getByLabel("Retiro carne (días)").filter({ visible: true }).fill("5");
+    await app.tap("Siguiente"); await app.shot("mejoras-sin-inventario"); await app.tap("Guardar registro", 1500);
+    r.check("guarda sin tocar el inventario", !!(await app.btn("Registrar otro")));
+    await app.go("/salud");
+    r.check("Luna queda en retiro de carne", await app.has("Luna"));
+  });
+  await r.step("aborto", async () => {
+    await app.go("/reproduccion");
+    await app.tap("Registrar para Rosa", 900); await app.tap("Aborto: perdió la cría", 600); await app.shot("mejoras-aborto"); await app.tap("Guardar", 1500);
+    await app.tap("Registrar para Rosa", 900);
+    r.check("Rosa deja de estar preñada", !(await app.btn("Aborto: perdió la cría")));
+    await app.page.keyboard.press("Escape"); await app.wait(500);
+  });
+  await r.step("mellizos", async () => {
+    await app.go("/animal/nuevo?motherId=demo-a-rosa"); await app.wait(500);
+    await app.fill("Ej: 00127", "00801"); await app.tap("Siguiente", 700); await app.fill("Ej: Luna", "Gemela"); await app.tap("Siguiente", 700);
+    await app.tap("Mellizos (2)", 400); await app.shot("mejoras-mellizos");
+    await app.tap("Siguiente", 700); await app.tap("Guardar animal", 1800); await app.shot("mejoras-mellizos2");
+    r.check("ofrece la segunda cría", await app.has(/segund|otra cría|cría 2/i), (await app.text()).slice(0, 300));
+  });
+  await r.step("ordeño repetido", async () => {
+    await app.go("/leche");
+    for (const n of ["20", "25"]) {
+      await app.tap("Anotar ordeño", 900); await app.tap("Total del tanque"); await app.tap("Todo el día", 200); await app.fill("Ej: 85", n);
+      const other = await app.btn("Ya la saqué: no está en este total"); if (other) await app.tap("Ya la saqué: no está en este total", 300);
+      await app.tap(`Guardar ${n} litros`, 1200);
+      if (n === "20" && (await app.btn("Es otro: sumar"))) await app.tap("Es otro: sumar", 1200);
+    }
+    r.check("avisa que ya estaba anotado", !!(await app.btn("Es el mismo: reemplazar lo anotado")));
+    await app.shot("mejoras-ordeno"); await app.tap("Es el mismo: reemplazar lo anotado", 1500);
+    r.check("queda una sola vez", await app.has("25 L"));
+  });
+  await r.step("lote lleno", async () => {
+    await app.go("/lotes"); await app.tap("Nuevo lote", 700); await app.fill("Ej: Lote 2 · Levante", "Corral chico");
+    await app.page.getByLabel("¿Cuántos animales le caben?").filter({ visible: true }).fill("1"); await app.tap("Guardar", 1200);
+    await app.tap("Mover animales a Corral chico", 900); await app.tap("Luna", 200); await app.tap("Miel", 200); await app.shot("mejoras-mover"); await app.tap("Pasar 2 animales", 1500);
+    await app.shot("mejoras-lotes"); await app.go("/alertas");
+    r.check("avisa que no caben", await app.has("Tiene 2 animales y le caben 1"));
+  });
+  await r.step("tienda", async () => {
+    await app.go("/tienda"); await app.wait(500); await app.shot("mejoras-tienda");
+  });
+  noErrors(app, "mejoras");
 }
 
 if (run("finca")) {
@@ -190,10 +297,8 @@ if (run("cuenta")) {
       await a.go("/cuenta"); await a.tap("Guardar en la nube ahora", 4000);
       await a.go("/equipo"); await a.wait(1500);
       await a.tap("Agregar persona", 900);
-      await a.fill("Número de celular", "320 111 " + String(Date.now()).slice(-4));
-      await a.fill("Nombre de la persona (opcional)", "Don Jairo");
-      await a.tap("Enviar invitación", 2500);
-      r.check("invitación lista", await a.has("Invitación lista"));
+      // A new account is on Gratis, which has no team: it offers the plan (inviting is tested on the server).
+      r.check("el equipo pide plan", await a.has("¡Tu finca ya necesita equipo!"));
       noErrors(a, "cuenta");
     });
   }

@@ -1,49 +1,48 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { randomUUID } from "expo-crypto";
-import { getPref, setPref } from "../db/repo";
+import { addDays, newerStamp, todayDay, type FarmNote } from "@trazagro/shared";
+import { outbox, type Row } from "../db/core";
 
 /**
- * Personal reminders written in the Agenda ("Llamar al veterinario", "Comprar sal"), on top of the tasks the agenda
- * works out from the records. They live on this phone (prefs) and become a phone notification at the chosen time,
- * without internet. Not shared with the farm's team yet (that needs a synced table).
+ * Reminders written by hand in the Agenda ("Llamar al veterinario", "Comprar sal"), on top of the tasks the agenda
+ * works out from the records. They are records of the farm: they reach the person's other phones, and the whole team
+ * when they are for everyone (`shared`). Each phone makes its own notification at the chosen time, without internet.
  */
-export interface AgendaNote {
-  id: string;
-  farmId: string;
-  title: string;
-  /** "YYYY-MM-DD" */
-  date: string;
-  /** "HH:MM", local time of the notification. */
-  time: string;
-}
+export type AgendaNote = FarmNote;
 
-const KEY = "agenda_notes";
+const toNote = (r: Row): FarmNote => ({
+  id: r.id, farmId: r.farm_id, title: r.title, date: r.date, time: r.time, shared: r.shared ? true : undefined,
+  createdBy: r.created_by ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at ?? undefined,
+});
 
-async function readAll(db: SQLiteDatabase): Promise<AgendaNote[]> {
-  try {
-    const list = JSON.parse((await getPref(db, KEY)) ?? "[]") as AgendaNote[];
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The reminders of one farm, or of every farm. */
+/** The reminders of one farm, or of every farm on this phone. Those of more than 60 days ago are not shown. */
 export async function listNotes(db: SQLiteDatabase, farmId?: string): Promise<AgendaNote[]> {
-  const all = await readAll(db);
-  return (farmId ? all.filter((n) => n.farmId === farmId) : all).sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  const from = addDays(todayDay(), -60);
+  const rows = farmId
+    ? await db.getAllAsync<Row>("SELECT * FROM notes WHERE farm_id = ? AND deleted = 0 AND date >= ? ORDER BY date, time", farmId, from)
+    : await db.getAllAsync<Row>("SELECT * FROM notes WHERE deleted = 0 AND date >= ? ORDER BY date, time", from);
+  return rows.map(toNote);
 }
 
-export async function addNote(db: SQLiteDatabase, note: Omit<AgendaNote, "id">): Promise<AgendaNote> {
-  const n = { ...note, title: note.title.trim().slice(0, 120), id: randomUUID() };
-  // Old ones (more than 60 days ago) go away so the list doesn't grow forever.
-  const cutoff = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  await setPref(db, KEY, JSON.stringify([...(await readAll(db)).filter((x) => x.date >= cutoff), n]));
+export async function addNote(db: SQLiteDatabase, note: Pick<FarmNote, "farmId" | "title" | "date" | "time" | "shared">): Promise<AgendaNote> {
+  const n: FarmNote = { ...note, title: note.title.trim().slice(0, 120), shared: note.shared || undefined, id: randomUUID(), createdAt: new Date().toISOString() };
+  await db.withTransactionAsync(async () => {
+    await db.runAsync("INSERT INTO notes (id,farm_id,title,date,time,shared,created_at) VALUES (?,?,?,?,?,?,?)", n.id, n.farmId, n.title, n.date, n.time, n.shared ? 1 : 0, n.createdAt);
+    await outbox(db, n.farmId, "notes", n.id, "insert", n);
+  });
   return n;
 }
 
+/** Deletes a reminder on every phone that has it. */
 export async function removeNote(db: SQLiteDatabase, id: string) {
-  await setPref(db, KEY, JSON.stringify((await readAll(db)).filter((n) => n.id !== id)));
+  const row = await db.getFirstAsync<Row>("SELECT * FROM notes WHERE id = ?", id);
+  if (!row) return;
+  const n = toNote(row);
+  const gone = { ...n, deleted: true, updatedAt: newerStamp(n) };
+  await db.withTransactionAsync(async () => {
+    await db.runAsync("UPDATE notes SET deleted = 1, updated_at = ? WHERE id = ?", gone.updatedAt, id);
+    await outbox(db, n.farmId, "notes", id, "update", gone);
+  });
 }
 
 /** "HH:MM" from what the person typed ("6", "630", "18:30"); undefined when it isn't a time. */

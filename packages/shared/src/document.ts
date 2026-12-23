@@ -24,6 +24,11 @@ export interface DocShell {
   seal?: boolean;
   /** Main content (HTML). */
   body: string;
+  /**
+   * «¿Quieres esto para tu finca?»: an invitation with the code of whoever made the document, at the end, so the
+   * person who receives the ficha (a buyer, a neighbor) can get the app with a free month.
+   */
+  invite?: { code: string; url: string };
 }
 
 const esc = (t: unknown) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -103,6 +108,10 @@ export function docHtml(d: DocShell): string {
   .closing .text b { color: #1B5E20; }
   .qrapp { text-align: center; font-size: 9.5px; color: #1B5E20; font-weight: 700; }
   .qrapp svg { width: 84px; height: 84px; display: block; margin: 0 auto 2px; }
+  .invite { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #1B5E20; color: #fff; font-size: 11.5px; break-inside: avoid; }
+  .invite b { color: #C5E1A5; } .invite .url { color: #E8F5E9; font-size: 10.5px; word-break: break-all; }
+  .papeles { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 10px 3px 6px; border-radius: 999px; border: 1.5px solid #1B5E20; color: #1B5E20; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; background: #F1F7EC; }
+  .papeles i { width: 14px; height: 14px; border-radius: 7px; background: #1B5E20; color: #fff; font-style: normal; font-size: 10px; line-height: 14px; text-align: center; }
 </style></head><body>
 <div class="wm">${d.logo ? `<img src="${d.logo}" alt="">` : ""}<div class="wtext">TRAZAGRO</div></div>
 <div class="page">
@@ -118,6 +127,7 @@ export function docHtml(d: DocShell): string {
   <div class="text"><b>Documento generado con TrazAgro</b> a partir de los registros de la finca. Código de verificación <b>${esc(d.code)}</b>, emitido el ${esc(d.issued)}. La información es la que el productor ha registrado en la app.</div>
   ${d.qrApp ? `<div class="qrapp">${d.qrApp}Descarga TrazAgro</div>` : ""}
 </div>
+${d.invite ? `<div class="invite"><b>¿Quieres esto para tu finca?</b> Lleva la historia de tus animales en el celular con TrazAgro, gratis y sin señal. Al crear tu cuenta usa el código <b>${esc(d.invite.code)}</b> y gana un mes gratis.<div class="url">${esc(d.invite.url)}</div></div>` : ""}
 </div></body></html>`;
 }
 

@@ -23,9 +23,10 @@ export const ROLE_DETAIL: Record<Role, string> = {
 const WRITES: Record<Role, readonly SyncTable[]> = {
   dueno: SYNC_TABLES,
   administrador: SYNC_TABLES,
-  tecnico: ["animals", "events", "products", "milk", "lots"],
-  vaquero: ["animals", "events", "milk"],
-  solo_ver: [],
+  tecnico: ["animals", "events", "products", "stock", "milk", "lots", "notes"],
+  vaquero: ["animals", "events", "milk", "notes"],
+  // Only their own reminders: the server refuses the ones for the whole team.
+  solo_ver: ["notes"],
 };
 
 export const canWrite = (role: Role, table: SyncTable) => WRITES[role].includes(table);
@@ -38,6 +39,24 @@ export interface Member {
   fullName?: string;
   role: Role;
 }
+
+/** Someone invited to a farm who hasn't answered yet. */
+export interface FarmInvite { id: string; phone: string; fullName?: string; role: Role; createdAt: string }
+
+/** What waits for this person's answer: an invitation to a team, or a farm its owner wants to hand over. */
+export interface MyInvite {
+  id: string;
+  kind: "equipo" | "dueno";
+  farmId: string;
+  farmName: string;
+  /** Who sends it. */
+  from: string;
+  role: Role;
+  createdAt: string;
+}
+
+/** The farm's owner is passing it to someone, who hasn't accepted yet. */
+export interface Handover { id: string; phone: string; createdAt: string }
 
 export interface MyFarm {
   farmId: string;

@@ -1,5 +1,5 @@
 import type {
-  AdminLoginStep, AdminMe, AdminOffer, AdminStats, AdminVet, AuditEntry, ClientDetail, ClientRow, Lead, Note, NoteKind, Offer, PlanId, Source, Stage,
+  AdminLoginStep, AdminMe, AdminOffer, AdminOrder, OrderStatus, Paged, AdminStats, AdminVet, AuditEntry, ClientDetail, ClientRow, Lead, Note, NoteKind, Offer, PlanId, Source, Stage,
 } from "@trazagro/shared";
 
 /**
@@ -80,9 +80,12 @@ export const api = {
 
   editNote: (id: string, e: { resolved?: boolean; text?: string }) => call<{ ok: true }>(`/admin/notes/${id}`, { method: "PATCH", body: e }),
   deleteNote: (id: string) => call<{ ok: true }>(`/admin/notes/${id}`, { method: "DELETE" }),
-  cases: (all: boolean) => call<Note[]>(`/admin/cases?status=${all ? "todos" : "abiertos"}`),
+  cases: (all: boolean, page = 0) => call<Paged<Note>>(`/admin/cases?status=${all ? "todos" : "abiertos"}&page=${page}`),
 
-  leads: (q: { q?: string; stage?: string }) => call<Lead[]>(`/admin/leads?${qs(q)}`),
+  orders: (q: { q?: string; status?: string; page?: number }) => call<Paged<AdminOrder>>(`/admin/orders?${qs(q)}`),
+  editOrder: (id: string, e: { status?: OrderStatus; note?: string }) => call<{ ok: true }>(`/admin/orders/${encodeURIComponent(id)}`, { method: "PATCH", body: e }),
+
+  leads: (q: { q?: string; stage?: string; page?: number }) => call<Paged<Lead>>(`/admin/leads?${qs(q)}`),
   lead: (id: string) => call<Lead>(`/admin/leads/${id}`),
   addLead: (l: Partial<Lead> & { name: string }) => call<{ id: string }>("/admin/leads", { method: "POST", body: l }),
   addLeads: (source: Source, rows: { name: string; phone?: string; place?: string }[]) =>
@@ -92,7 +95,7 @@ export const api = {
   deleteLead: (id: string) => call<{ ok: true }>(`/admin/leads/${id}`, { method: "DELETE" }),
   addLeadNote: (id: string, kind: NoteKind, text: string) => call<Note>(`/admin/leads/${id}/notes`, { method: "POST", body: { kind, text } }),
 
-  vets: (status: string) => call<AdminVet[]>(`/admin/vets?status=${status}`),
+  vets: (status: string, page = 0) => call<Paged<AdminVet>>(`/admin/vets?status=${status}&page=${page}`),
   reviewVet: (id: string, verified: boolean, note?: string) => call<{ ok: true }>(`/admin/vets/${id}/review`, { method: "POST", body: { verified, note } }),
 
   offers: () => call<AdminOffer[]>("/admin/offers"),

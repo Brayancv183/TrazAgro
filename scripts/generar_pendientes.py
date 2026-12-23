@@ -19,12 +19,12 @@ VERSION = sys.argv[1] if len(sys.argv) > 1 else "7.0"
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 SELVA, PASTO, LINE, TINT, MUTED = "1B5E20", "2E7D32", "C9D3C2", "F1F6EE", "5F6B62"
 WIDTHS = [2700, 4660, 1300, 700]
-FECHA = "17 de diciembre de 2026"
+FECHA = "23 de diciembre de 2026"
 # Cambia este texto en cada ronda.
-INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. Lo que probaste el 17 dic quedó marcado como **Probado**; "
-         "lo que encontraste ese día ya está arreglado y sale como **POR PROBAR OTRA VEZ** o en «Cambios del 17 dic». "
-         "También trae la revisión general de seguridad (sección 7.1) y las decisiones nuevas: el plan Gratis no tiene "
-         "equipo y el material de feria deja «Hecho en el Huila». Los **precios** siguen para el final de todo, en la sección 2.")
+INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. Empieza por la sección 1: «Arreglos del 23 dic» y «Mejoras del 23 dic»; "
+         "«Widget de Android» necesita el APK nuevo. En la sección 2 está lo que falta de tu parte y los errores 22 a 26 que quedan. "
+         "Las mejoras de lo que ya existe quedaron hechas (sección 7.4). "
+         "Nómina, entrada por voz y resumen semanal siguen descartadas.")
 WHO = {"1": "Tú: probar", "2": "Tú", "3": "Tú + Claude", "4": "Después", "5": "Idea"}
 
 

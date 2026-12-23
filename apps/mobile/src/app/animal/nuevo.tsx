@@ -3,10 +3,10 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Path } from "react-native-svg";
-import { animalLabel, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
+import { animalLabel, sireOf, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
 import { countActive, shortLot } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
-import { createAnimal, DuplicateTagError, listAnimals, listLots } from "../../db/repo";
+import { createAnimal, DuplicateTagError, listAllAnimals, listFarmEvents, listLots } from "../../db/repo";
 import { checkNewAnimal } from "../../lib/plan";
 import { PlanSheet } from "../../ui/PlanSheet";
 import { useFarm, useFarmId } from "../../lib/farm";
@@ -14,7 +14,7 @@ import { RequireWrite } from "../../ui/NoPermission";
 import { useDbQuery } from "../../lib/useDb";
 import { DateField, splitDay, toDay } from "../../ui/DateField";
 import { Icon } from "../../ui/Icon";
-import { Txt } from "../../ui/kit";
+import { Chip, Txt } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
 import { BarGhost, BarMain, BottomBar, CheckCard, ChoiceCard, DashedButton, Note, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
 import { pickPhoto } from "../../ui/animales/photo";
@@ -25,7 +25,9 @@ const TITLES = ["¿Qué arete tiene?", "¿Cómo es?", "¿De dónde viene?", "¿T
 
 interface Form {
   tag: string; rfid: string; noTag: boolean; name: string; sex: AnimalSex; breed: string;
-  birth: { d: string; m: string; y: string }; origin: AnimalOrigin; motherId?: string; sire: string;
+  birth: { d: string; m: string; y: string }; origin: AnimalOrigin; motherId?: string;
+  /** What was written; undefined until touched, and then the service of the mother is suggested. */
+  sire?: string; fatherId?: string; calves: number;
   seller: string; price: string; bought: { d: string; m: string; y: string }; lotId?: string;
   photo?: string; guide?: string;
 }
@@ -45,7 +47,7 @@ function NuevoAnimalScreen() {
   const [saved, setSaved] = useState<{ id: string; total: number }>();
   const blank = (): Form => ({
     tag: "", rfid: "", noTag: false, name: "", sex: "hembra", breed: "", birth: splitDay(today), origin: "nacido", motherId: undefined,
-    sire: "", seller: "", price: "", bought: splitDay(today),
+    calves: 1, seller: "", price: "", bought: splitDay(today),
   });
   const [f, setF] = useState<Form>(() => ({
     ...blank(), motherId, tag: tag && /^\d+$/.test(tag) ? tag : "", rfid: tag && !/^\d+$/.test(tag) ? tag : "",
@@ -53,7 +55,12 @@ function NuevoAnimalScreen() {
   const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId }>();
   const set = (patch: Partial<Form>) => { setError(undefined); setF((o) => ({ ...o, ...patch })); };
 
-  const { data } = useDbQuery(async (d) => ({ animals: await listAnimals(d, farmId), lots: await listLots(d, farmId) }), [farmId]);
+  const { data } = useDbQuery(async (d) => {
+    const [everyone, lots, events] = await Promise.all([listAllAnimals(d, farmId), listLots(d, farmId), listFarmEvents(d, farmId)]);
+    return { everyone, animals: everyone.filter((a) => a.status === "activo"), lots, events };
+  }, [farmId]);
+  // Twins: which calf of the birth this is.
+  const [nth, setNth] = useState(1);
   const mothers = (data?.animals ?? []).filter((a) => a.sex === "hembra" && monthsBetween(a.birthDate, today) >= 15);
   const lots = data?.lots ?? [];
   const mother = mothers.find((m) => m.id === f.motherId);
@@ -61,6 +68,14 @@ function NuevoAnimalScreen() {
 
   const birthDay = toDay(f.birth);
   const boughtDay = toDay(f.bought);
+  // The father comes from the service of the mother that gives this birth, unless the person says otherwise.
+  const service = mother && birthDay ? sireOf((data?.events ?? []).filter((e) => e.animalId === mother.id), birthDay) : undefined;
+  const untouched = f.sire === undefined && f.fatherId === undefined;
+  const bull = data?.everyone.find((a) => a.id === (untouched ? service?.sireId : f.fatherId));
+  const sireText = untouched ? (bull ? "" : service?.note ?? "") : f.sire ?? "";
+  const bulls = (data?.animals ?? []).filter((a) => a.sex === "macho" && monthsBetween(a.birthDate, today) >= 15);
+  const tagged = (a: { name?: string; tagVisual?: string }) => `${a.name ?? ""} #${a.tagVisual ?? "—"}`.trim();
+  const twins = f.origin === "nacido" && !!mother && f.calves > 1;
   const category = birthDay ? categoryOf(f.sex, birthDay, 0, today) : undefined;
   const label = animalLabel({ name: f.name.trim(), tagVisual: f.noTag ? undefined : f.tag || undefined });
 
@@ -87,7 +102,8 @@ function NuevoAnimalScreen() {
         farmId, lotId: f.lotId ?? (f.origin === "nacido" ? mother?.lotId : undefined),
         tagVisual: f.noTag ? undefined : f.tag.trim(), rfid: f.noTag ? undefined : f.rfid.trim() || undefined,
         name: f.name.trim() || undefined, sex: f.sex, breed: f.breed || undefined, birthDate: birthDay!, origin: f.origin,
-        motherId: f.origin === "nacido" ? f.motherId : undefined, sireNote: f.sire.trim() || undefined,
+        motherId: f.origin === "nacido" ? f.motherId : undefined,
+        fatherId: f.origin === "nacido" ? bull?.id : undefined, sireNote: f.origin === "nacido" ? (bull ? tagged(bull) : sireText.trim() || undefined) : undefined,
         purchase: f.origin === "comprado" ? { seller: f.seller.trim(), price: Number(f.price.replace(/\D/g, "")) || 0, date: boughtDay! } : undefined,
       });
       if (f.photo) await addPhoto(db, { farmId, animalId: animal.id, uri: f.photo, note: f.origin === "nacido" ? "Al nacer" : "Al llegar" });
@@ -101,6 +117,12 @@ function NuevoAnimalScreen() {
   async function photo(key: "photo" | "guide") {
     const uri = await pickPhoto("camera");
     if (uri) set({ [key]: uri });
+  }
+
+  /** The next calf of the same birth: mother, day, father, lot and breed stay. */
+  function nextCalf() {
+    setSaved(undefined); setStep(0); setNth(nth + 1);
+    setF({ ...blank(), motherId: f.motherId, birth: f.birth, breed: f.breed, lotId: f.lotId, calves: f.calves, ...(untouched ? {} : { sire: f.sire, fatherId: f.fatherId }) });
   }
 
   if (saved) {
@@ -135,7 +157,8 @@ function NuevoAnimalScreen() {
         </ScrollView>
         <BottomBar>
           <BarGhost label="Salir" onPress={() => router.back()} />
-          <BarMain label="Registrar otro" onPress={() => { setSaved(undefined); setStep(0); setF(blank()); }} />
+          {twins && nth < f.calves ? <BarMain label={`Registrar la cría ${nth + 1} de ${f.calves}`} onPress={nextCalf} />
+            : <BarMain label="Registrar otro" onPress={() => { setSaved(undefined); setStep(0); setNth(1); setF(blank()); }} />}
         </BottomBar>
         {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} /> : null}
       </View>
@@ -145,7 +168,7 @@ function NuevoAnimalScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-        <WizardHeader kicker={`NUEVO ANIMAL · PASO ${step + 1} DE 4`} closeLabel="Cancelar" onClose={() => router.back()} steps={STEPS} step={step} />
+        <WizardHeader kicker={`${nth > 1 || (twins && step === 3) ? `CRÍA ${nth} DE ${f.calves}` : "NUEVO ANIMAL"} · PASO ${step + 1} DE 4`} closeLabel="Cancelar" onClose={() => router.back()} steps={STEPS} step={step} />
 
         <Rise key={step} style={{ paddingHorizontal: 16, gap: 12 }}>
           <Txt w="extrabold" size={28} style={{ letterSpacing: -0.56 }}>{TITLES[step]}</Txt>
@@ -201,7 +224,22 @@ function NuevoAnimalScreen() {
                   <SelectField label="Madre" value={f.motherId ?? ""} sheetTitle="¿Quién es la madre?"
                     options={[...mothers.map((m) => ({ id: m.id, label: `${m.name ?? ""} #${m.tagVisual ?? "—"}`.trim() })), { id: "", label: "No sé" }]}
                     onChange={(id) => set({ motherId: id || undefined })} />
-                  <WizField label="Padre o pajilla (opcional)" value={f.sire} onChangeText={(t) => set({ sire: t })} placeholder="Ej: Capitán #00124 o código de pajilla" />
+                  {mother && nth === 1 ? (
+                    <View style={{ gap: 6 }}>
+                      <Txt w="semibold" size={14} color={colors.textMuted}>¿Cuántas crías nacieron?</Txt>
+                      <View role="radiogroup" accessibilityLabel="Cuántas crías nacieron" style={{ flexDirection: "row", gap: 8 }}>
+                        {[1, 2, 3].map((n) => <Chip key={n} label={n === 1 ? "Una" : n === 2 ? "Mellizos (2)" : "Tres"} active={f.calves === n} onPress={() => set({ calves: n })} />)}
+                      </View>
+                      {twins ? <Txt size={13} color={colors.textMuted}>{`Registras una por una, cada una con su arete. Cuenta como un solo parto de ${animalLabel(mother)}.`}</Txt> : null}
+                    </View>
+                  ) : null}
+                  {bulls.length || bull ? (
+                    <SelectField label="Padre" value={bull?.id ?? ""} sheetTitle="¿Quién es el padre?"
+                      options={[...(bull && !bulls.some((b) => b.id === bull.id) ? [bull] : []), ...bulls].map((b) => ({ id: b.id, label: tagged(b) })).concat({ id: "", label: "Otro toro, pajilla o no sé" })}
+                      onChange={(id) => set({ fatherId: id || undefined, sire: "" })} />
+                  ) : null}
+                  {bull ? null : <WizField label="Padre o pajilla (opcional)" value={sireText} onChangeText={(t) => set({ sire: t, fatherId: undefined })} placeholder="Ej: Capitán #00124 o código de pajilla" />}
+                  {untouched && service ? <Note icon="check">Lo tomamos del servicio que anotaste a la madre. Cámbialo si no es.</Note> : null}
                   {mother ? <Note icon="heart">{`Se anota solo el parto de la madre y ${f.name.trim() || "la cría"} aparece como ${f.sex === "macho" ? "su hijo" : "su hija"} en la ficha de ${animalLabel(mother)}.`}</Note> : null}
                 </>
               ) : (

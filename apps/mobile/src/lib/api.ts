@@ -1,4 +1,4 @@
-import type { Member, MyFarm, PlanId, OtpRequestResponse, OtpVerifyResponse, PullResponse, PushResponse, Role, SyncChange } from "@trazagro/shared";
+import { SYNC_VERSION, type CloudOrder, type FarmInvite, type Handover, type MyInvite, type OrderLine, type Person, type Member, type MyFarm, type PlanId, type ReferralInfo, type OtpRequestResponse, type OtpVerifyResponse, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
 
 /** A veterinarian of "Veterinarios cerca" (server: apps/backend/src/vets.ts). */
 export interface VetListing {
@@ -6,7 +6,7 @@ export interface VetListing {
 }
 
 /** A photo stored in the cloud, without the image (server: apps/backend/src/photos.ts). */
-export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; movementId?: string; note?: string; createdAt: string; mime: string }
+export interface CloudPhoto { id: string; farmId: string; animalId?: string; eventId?: string; productId?: string; movementId?: string; doc?: string; note?: string; createdAt: string; mime: string; deletedAt?: string }
 
 /** An animal another user wants to pass to this person (server: apps/backend/src/transfers.ts). */
 export interface IncomingTransfer {
@@ -50,13 +50,33 @@ export const api = {
   /** A fresh 6-month session for a valid one. */
   refresh: (token: string) => call<{ token: string }>("/auth/refresh", { method: "POST", token }),
   push: (token: string, changes: SyncChange[], device?: string) => call<PushResponse>("/sync/push", { method: "POST", token, device, body: JSON.stringify({ changes }) }),
-  pull: (token: string, since: number, device?: string) => call<PullResponse>(`/sync/pull?since=${since}`, { token, device }),
+  pull: (token: string, since: number, device?: string) => call<PullResponse>(`/sync/pull?since=${since}&v=${SYNC_VERSION}`, { token, device }),
   myFarms: (token: string) => call<MyFarm[]>("/me/farms", { token }),
   deletedFarms: (token: string) => call<string[]>("/me/farms/deleted", { token }),
   deleteFarm: (token: string, farmId: string) => call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}`, { method: "DELETE", token }),
   members: (token: string, farmId: string) => call<Member[]>(`/farms/${encodeURIComponent(farmId)}/members`, { token }),
   invite: (token: string, farmId: string, phone: string, role: Role, fullName?: string) =>
-    call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members`, { method: "POST", token, body: JSON.stringify({ phone, role, fullName }) }),
+    call<{ ok: true; pending: true }>(`/farms/${encodeURIComponent(farmId)}/members`, { method: "POST", token, body: JSON.stringify({ phone, role, fullName }) }),
+  invites: (token: string, farmId: string) => call<FarmInvite[]>(`/farms/${encodeURIComponent(farmId)}/invites`, { token }),
+  cancelInvite: (token: string, farmId: string, id: string) => call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/invites/${id}`, { method: "DELETE", token }),
+  leaveFarm: (token: string, farmId: string) => call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/leave`, { method: "POST", token }),
+  /** Passing the farm to another owner: offered with the owner's SMS code, received with the new owner's. */
+  handover: (token: string, farmId: string) => call<{ handover: Handover | null }>(`/farms/${encodeURIComponent(farmId)}/handover`, { token }),
+  offerFarm: (token: string, farmId: string, phone: string, code: string) =>
+    call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/handover`, { method: "POST", token, body: JSON.stringify({ phone, code }) }),
+  cancelHandover: (token: string, farmId: string) => call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/handover`, { method: "DELETE", token }),
+  myInvites: (token: string) => call<MyInvite[]>("/me/invites", { token }),
+  acceptInvite: (token: string, id: string, code?: string) => call<{ ok: true; farmId: string }>(`/me/invites/${id}/accept`, { method: "POST", token, body: JSON.stringify({ code }) }),
+  rejectInvite: (token: string, id: string) => call<{ ok: true }>(`/me/invites/${id}/reject`, { method: "POST", token }),
+  /** Names of who has written on each farm, for «quién anotó». */
+  people: (token: string) => call<{ me: string; farms: Record<string, Person[]> }>("/me/people", { token }),
+  setName: (token: string, fullName: string) => call<{ ok: true; fullName: string }>("/me", { method: "PATCH", token, body: JSON.stringify({ fullName }) }),
+  /** Sends the alerts read on this phone and gets back the ones read on all of the person's phones. */
+  reads: (token: string, farms: Record<string, string[]>) => call<{ farms: Record<string, string[]> }>("/me/reads", { method: "POST", token, body: JSON.stringify({ farms }) }),
+  sendOrder: (token: string, o: { id: string; farmId?: string; farmName?: string; place?: string; lines: OrderLine[]; quoted: string[] }) =>
+    call<CloudOrder>("/orders", { method: "POST", token, body: JSON.stringify(o) }),
+  orders: (token: string) => call<CloudOrder[]>("/orders", { token }),
+  orderReceived: (token: string, id: string, date: string) => call<{ ok: true }>(`/orders/${encodeURIComponent(id)}/received`, { method: "POST", token, body: JSON.stringify({ date }) }),
   changeRole: (token: string, farmId: string, userId: string, role: Role) =>
     call<{ ok: true }>(`/farms/${encodeURIComponent(farmId)}/members/${userId}`, { method: "PATCH", token, body: JSON.stringify({ role }) }),
   vets: (token: string, municipality?: string, department?: string) =>
@@ -71,6 +91,9 @@ export const api = {
     call<{ answer: string }>("/vet/ask", { method: "POST", token, body: JSON.stringify({ messages }) }),
   uploadPhoto: (token: string, p: CloudPhoto & { base64: string }) => call<{ ok: true }>("/photos", { method: "POST", token, body: JSON.stringify(p) }),
   farmPhotos: (token: string, farmId: string) => call<CloudPhoto[]>(`/farms/${encodeURIComponent(farmId)}/photos`, { token }),
+  trashPhoto: (token: string, id: string, restore = false) =>
+    call<{ ok: true }>(`/photos/${encodeURIComponent(id)}/${restore ? "restore" : "trash"}`, { method: "POST", token }),
+  emptyTrash: (token: string, farmId: string) => call<{ ok: true; deleted: number }>(`/farms/${encodeURIComponent(farmId)}/trash`, { method: "DELETE", token }),
   photo: (token: string, id: string) => call<{ mime: string; base64: string }>(`/photos/${encodeURIComponent(id)}`, { token }),
   transfer: (token: string, farmId: string, animalId: string, toPhone: string, price?: number) =>
     call<{ id: string }>("/transfers", { method: "POST", token, body: JSON.stringify({ farmId, animalId, toPhone, price }) }),
@@ -83,6 +106,9 @@ export const api = {
   /** Erases the account, the farms they own (for the whole team) and their access to others' farms. */
   /** The plan the server enforces (no payments yet: set by hand or by the trial). */
   myPlan: (token: string) => call<{ plan: PlanId; until?: string; trial?: { plan: PlanId; until: string }; trialUsed: boolean; effective: PlanId }>("/me/plan", { token }),
+  /** «Invita a un vecino»: this account's code and who it invited. */
+  referral: (token: string) => call<ReferralInfo>("/me/referral", { token }),
+  enterReferral: (token: string, code: string) => call<ReferralInfo>("/me/referral", { method: "POST", token, body: JSON.stringify({ code }) }),
   /** Ends every session of the account, this one included (lost or stolen phone). */
   logoutAll: (token: string) => call<{ ok: true }>("/auth/logout-all", { method: "POST", token }),
   deleteAccount: (token: string) => call<{ ok: true; farmsDeleted: number }>("/me", { method: "DELETE", token }),

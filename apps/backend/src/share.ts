@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { addDays, canManageTeam, fichaHtml, shortDate, todayDay, type Animal, type AnimalEvent, type Lot, type MilkRecord, type Product } from "@trazagro/shared";
+import { addDays, animalDocLabel, canManageTeam, fichaHtml, inviteUrl, shortDate, todayDay, type Animal, type AnimalEvent, type Lot, type MilkRecord, type Product } from "@trazagro/shared";
 import type { Db } from "./db";
 import { farmRoles } from "./sync";
+import { referralCode } from "./referrals";
+import { photoBase64, type PhotoStore } from "./storage";
 
 /** How long a shared link keeps working. */
 export const SHARE_DAYS = 30;
@@ -34,6 +36,27 @@ const downloadCard = (svg: string) => `<style>
 <h3>Lleva la historia de tus animales en el <b>celular</b></h3>
 <p>Vacunas, pesajes, partos y retiros de cada animal, siempre a la mano. Gratis y funciona sin señal.</p>
 <a href="${APP_URL}" rel="noopener">Descargar TrazAgro</a><small>Escanea el código con la cámara de tu celular</small></div></aside>`;
+
+/**
+ * The animal's profile photo for its link, as the app shows it: the newest photo of the animal itself (not one of an
+ * event, a product or a receipt). Only image types go in the page; none means the page shows the ear tag instead.
+ */
+/** The papers of an animal (certificado de pureza…), by name and date: the link names them, the files stay private. */
+export async function animalPapers(db: Db, farmId: string, animalId: string): Promise<{ label: string; date: string }[]> {
+  const rows = await db.query<{ doc: string; created_at: string }>(
+    "SELECT doc, created_at FROM photos WHERE farm_id = $1 AND animal_id = $2 AND doc IS NOT NULL AND deleted_at IS NULL ORDER BY created_at", [farmId, animalId]);
+  return rows.map((r) => ({ label: animalDocLabel(r.doc), date: String(r.created_at).slice(0, 10) }));
+}
+
+export async function profilePhoto(db: Db, farmId: string, animalId: string, store?: PhotoStore): Promise<string | undefined> {
+  const [p] = await db.query<{ mime: string; data: string | null; stored: string | null }>(
+    `SELECT mime, data, stored FROM photos WHERE farm_id = $1 AND animal_id = $2 AND event_id IS NULL AND product_id IS NULL AND movement_id IS NULL AND doc IS NULL AND deleted_at IS NULL
+     ORDER BY created_at DESC LIMIT 1`, [farmId, animalId]);
+  if (!p || !/^image\/(jpeg|png|webp)$/.test(p.mime)) return undefined;
+  // Without its photo the ficha is still worth opening.
+  const data = await photoBase64(store, p).catch(() => "");
+  return /^[A-Za-z0-9+/=]+$/.test(data) ? `data:${p.mime};base64,${data}` : undefined;
+}
 
 type Mood = "missing" | "expired" | "gone";
 
@@ -94,7 +117,7 @@ ${downloadCard(qrSvg)}</main></body></html>`;
  * Read-only links to an animal's ficha. The owner or an admin creates one from the app (and can revoke them); whoever opens
  * the link sees the same page as the PDF, built from what the farm has synced. Links expire after SHARE_DAYS.
  */
-export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
+export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string, store?: PhotoStore) {
   app.post("/share/animal", { onRequest: [app.authenticate] }, async (req, reply) => {
     const body = Body.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Faltan datos del animal" });
@@ -129,8 +152,8 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
     // send it to other sites (Referer). No other site may show the ficha inside a frame.
     reply.header("x-robots-tag", "noindex, nofollow").header("referrer-policy", "no-referrer")
       .header("x-frame-options", "DENY").header("x-content-type-options", "nosniff");
-    const [link] = await db.query<{ farm_id: string; animal_id: string; expires_at: string | Date }>(
-      "SELECT farm_id, animal_id, expires_at FROM share_links WHERE token = $1", [req.params.token],
+    const [link] = await db.query<{ farm_id: string; animal_id: string; expires_at: string | Date; created_by: string }>(
+      "SELECT farm_id, animal_id, expires_at, created_by FROM share_links WHERE token = $1", [req.params.token],
     );
     if (!link) return reply.code(404).send(page("¡Uy! Esta vaca no está por aquí", "Este enlace ya no existe: puede que lo hayan anulado o que te llegara por error o incompleto. Si necesitas la ficha, pídele a quien te lo envió uno nuevo.", "missing", await appQr()));
     const expires = new Date(link.expires_at);
@@ -151,8 +174,14 @@ export function shareRoutes(app: FastifyInstance, db: Db, publicUrl?: string) {
     const milk = of<MilkRecord>("milk").filter((m) => !m.deleted && m.date > addDays(today, -7));
     const days = new Set(milk.map((m) => m.date)).size;
     reply.header("cache-control", "no-store");
+    // «¿Quieres esto para tu finca?» with the code of whoever shared the link, and a QR to the app with that code.
+    const code = await referralCode(db, link.created_by).catch(() => undefined);
+    const invite = code ? { code, url: inviteUrl(APP_URL, code) } : undefined;
+    const qrApp = invite ? await QRCode.toString(invite.url, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#1B5E20", light: "#FFFFFF" } }).catch(() => undefined) : undefined;
     return fichaHtml({
-      animal, events: of<AnimalEvent>("events"), products: of<Product>("products"), today,
+      invite, qrApp,
+      animal, events: of<AnimalEvent>("events").filter((e) => !e.deleted), products: of<Product>("products"), today, photo: await profilePhoto(db, link.farm_id, animal.id, store),
+      papers: await animalPapers(db, link.farm_id, animal.id),
       farmName: (of<{ name?: string }>("farms")[0]?.name) ?? undefined,
       lotName: of<Lot>("lots").find((l) => l.id === animal.lotId)?.name,
       motherLabel: mother ? `${mother.name ?? ""}${mother.tagVisual ? ` #${mother.tagVisual}` : ""}`.trim() : undefined,

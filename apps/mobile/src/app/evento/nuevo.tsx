@@ -4,8 +4,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import {
-  addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
-  type Animal, type Product, type ProductKind, radius } from "@trazagro/shared";
+  addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, SYMPTOMS, symptomLabel, todayDay, weightFromTape, weightSummary, withdrawalPreview,
+  type Animal, type Product, type ProductKind, type Symptom, radius } from "@trazagro/shared";
 import { findByTag, listAnimals, listFarmEvents, listLots, listProducts, recordEvents, type RecordableType } from "../../db/repo";
 import { useFarmId } from "../../lib/farm";
 import { RequireWrite } from "../../ui/NoPermission";
@@ -32,6 +32,9 @@ const TYPES: { id: Kind; label: string; icon: IconName; bg: string; fg: string }
   { id: "nota", label: "Nota", icon: "note", bg: colors.warnSoft, fg: colors.warn },
 ];
 
+/** «No lo tengo en inventario» in the product list. */
+const OTHER = "otro";
+
 const PRODUCT_KIND: Partial<Record<Kind, ProductKind>> = { vacuna: "vacuna", tratamiento: "medicina", desparasitacion: "medicina" };
 
 function RegistrarEventoScreen() {
@@ -50,6 +53,9 @@ function RegistrarEventoScreen() {
   const [productId, setProductId] = useState<string>();
   const [dose, setDose] = useState("");
   const [doseUnit, setDoseUnit] = useState<string>();
+  // Vaccinated by someone else, or with a product that was never in the inventory: name and withdrawal days by hand.
+  const [other, setOther] = useState({ name: "", milk: "", meat: "" });
+  const [expiredOk, setExpiredOk] = useState(false);
   const [date, setDate] = useState(splitDay(today));
   const [weights, setWeights] = useState<Record<string, string>>({});
   // "cinta": the person types the heart girth in cm and the app fills the estimated kilos.
@@ -62,6 +68,7 @@ function RegistrarEventoScreen() {
     setWeights((w) => ({ ...w, [id]: est ? String(est) : "" }));
   };
   const [notes, setNotes] = useState("");
+  const [symptom, setSymptom] = useState<Symptom>();
   const [photo, setPhoto] = useState<string>();
   const [error, setError] = useState<string>();
   // Stock left is captured at save time: after reload() the product list already reflects the use.
@@ -77,6 +84,7 @@ function RegistrarEventoScreen() {
   const chosen = animals.filter((a) => selected.includes(a.id));
   const products = (data?.products ?? []).filter((p) => p.kind === PRODUCT_KIND[kind]);
   const product = products.find((p) => p.id === productId);
+  const byHand = !!PRODUCT_KIND[kind] && (productId === OTHER || (!!data && !products.length));
   const day = toDay(date);
   // Only the number is typed: the unit is always the product's own (ml, dosis…), so the inventory takes exactly that.
   // With «ml por dosis» on the product it can also be written in the other unit (ml ↔ dosis) and is converted.
@@ -87,6 +95,7 @@ function RegistrarEventoScreen() {
   const doseText = product && perAnimal !== undefined ? `${num(doseValue)} ${written}` : undefined;
   const containerUnit = !!product && /^(frascos?|bultos?|cajas?|unidad(es)?|tarros?|botellas?|sobres?|bolsas?)$/i.test(product.unit.trim());
   const used = perAnimal !== undefined ? perAnimal * chosen.length : undefined;
+  const expired = !!product?.expiresOn && !!day && product.expiresOn < day;
   const lastWeights = useMemo(() => {
     const out = new Map<string, { kg: number; date: string }>();
     for (const a of chosen) {
@@ -112,8 +121,11 @@ function RegistrarEventoScreen() {
     }
     if (step === 2) {
       if (!day || day > today) return "Revisa la fecha.";
-      if (PRODUCT_KIND[kind] && !product) return "Elige el producto del inventario.";
-      if (PRODUCT_KIND[kind] && perAnimal === undefined) return `Escribe la dosis: solo el número, en ${written}.`;
+      if (byHand && !other.name.trim()) return "Escribe el nombre del producto.";
+      if (byHand && (!other.milk || !other.meat)) return "Escribe los días de retiro de leche y de carne. Si el producto no tiene, pon 0.";
+      if (PRODUCT_KIND[kind] && !byHand && !product) return "Elige el producto del inventario.";
+      if (product && expired && !expiredOk) return `${product.name} venció el ${shortDate(product.expiresOn!, today)}. Si de verdad lo aplicaste, confírmalo abajo.`;
+      if (product && perAnimal === undefined) return `Escribe la dosis: solo el número, en ${written}.`;
       if (PRODUCT_KIND[kind] && product && used !== undefined && used > product.stock) return `No alcanza: hay ${num(product.stock)} ${product.unit} y la dosis total es ${num(used)} ${product.unit}. Revisa la dosis o agrega más en Inventario.`;
       if (kind === "pesaje" && !chosen.some((a) => kg(weights[a.id]) > 0)) return "Escribe al menos un peso.";
       if (kind === "nota" && !notes.trim()) return "Escribe la nota.";
@@ -140,9 +152,11 @@ function RegistrarEventoScreen() {
     try {
       const n = await recordEvents(db, {
         farmId, type: kind as RecordableType, date: day!, animalIds: chosen.map((a) => a.id),
-        productId: product?.id, dose: doseText, quantityEach: perAnimal,
+        productId: product?.id, dose: byHand ? dose.trim() || undefined : doseText, quantityEach: perAnimal,
+        product: byHand ? { name: other.name.trim(), withdrawalMilkDays: Number(other.milk) || 0, withdrawalMeatDays: Number(other.meat) || 0 } : undefined,
         weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, kg(v)])),
-        weightMethod: weighBy, notes: notes.trim() || undefined,
+        weightMethod: weighBy, symptom: kind === "tratamiento" ? symptom : undefined,
+        notes: notes.trim() || (product && expired ? `Aplicado vencido (venció el ${product.expiresOn})` : undefined),
         photo: photo ? { uri: photo, note: kind === "nota" ? notes.trim() || undefined : TYPES.find((t) => t.id === kind)?.label } : undefined,
       });
       const single = chosen.length === 1 ? kg(weights[chosen[0]!.id]) : 0;
@@ -158,6 +172,7 @@ function RegistrarEventoScreen() {
 
   function again() {
     setSaved(undefined); setStep(0); setSelected(animalId ? [animalId] : []); setDose(""); setWeights({}); setGirths({}); setNotes(""); setPhoto(undefined);
+    setProductId(undefined); setOther({ name: "", milk: "", meat: "" }); setExpiredOk(false);
   }
 
   if (saved) {
@@ -214,7 +229,7 @@ function RegistrarEventoScreen() {
                 return (
                   <Rise key={t.id} index={i + 1} style={{ width: "48.5%" }}>
                     <Tap accessibilityRole="button" accessibilityLabel={t.label} accessibilityState={{ selected: on }} aria-pressed={on}
-                      onPress={() => reset(() => { setKind(t.id); setProductId(undefined); setDose(""); })}
+                      onPress={() => reset(() => { setKind(t.id); setProductId(undefined); setDose(""); setExpiredOk(false); })}
                       style={[s.tile, on && s.tileOn]}>
                       <View style={[s.tileIcon, { backgroundColor: t.bg }]}><Icon name={t.icon} color={t.fg} size={24} /></View>
                       <Txt w="bold" size={16}>{t.label}</Txt>
@@ -264,18 +279,46 @@ function RegistrarEventoScreen() {
 
           {step === 2 && PRODUCT_KIND[kind] ? (
             <>
+              {kind === "tratamiento" ? (
+                <Rise index={0} style={{ gap: 8 }}>
+                  <SectionLabel>¿Por qué lo tratas?</SectionLabel>
+                  <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Motivo del tratamiento">
+                    {SYMPTOMS.map((x) => (
+                      <Chip key={x.id} label={x.label} active={symptom === x.id} onPress={() => reset(() => setSymptom(symptom === x.id ? undefined : x.id))} />
+                    ))}
+                  </View>
+                  <Txt size={12} color={colors.textMuted}>Opcional. Si varios animales del mismo lote enferman de lo mismo en una semana, te avisamos.</Txt>
+                </Rise>
+              ) : null}
               <Rise index={1} style={{ gap: 8 }}>
                 {products.length ? (
                   <SelectField label={`${typeUi.label}: producto del inventario`} value={productId ?? ""} placeholder="Toca para elegir"
                     sheetTitle={kind === "vacuna" ? "¿Qué vacuna?" : kind === "desparasitacion" ? "¿Qué desparasitante?" : "¿Qué medicina?"}
-                    options={products.map((p) => ({
+                    options={[...products.map((p) => ({
                       id: p.id, label: p.name,
                       sub: [`Hay ${num(p.stock)} ${p.unit}`, p.withdrawalMilkDays || p.withdrawalMeatDays ? `retiro: leche ${p.withdrawalMilkDays} · carne ${p.withdrawalMeatDays} días` : "sin días de retiro", p.expiresOn ? `vence ${shortDate(p.expiresOn, today)}` : ""].filter(Boolean).join(" · "),
-                    }))}
-                    onChange={(id) => reset(() => { setProductId(id); setDose(""); setDoseUnit(undefined); })} />
+                    })), { id: OTHER, label: "No lo tengo en inventario", sub: "Escribes el nombre y los días de retiro" }]}
+                    onChange={(id) => reset(() => { setProductId(id); setDose(""); setDoseUnit(undefined); setExpiredOk(false); })} />
                 ) : null}
-                {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Agrégalo en Inventario para descontarlo solo." /> : null}
+                {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Escríbelo aquí. Si lo agregas en Inventario, la próxima vez se descuenta solo." /> : null}
               </Rise>
+              {byHand ? (
+                <Rise index={2} style={{ gap: 12 }}>
+                  <Field label="Nombre del producto" value={other.name} onChangeText={(t) => reset(() => setOther({ ...other, name: t }))} maxLength={80} placeholder={kind === "vacuna" ? "Ej: Aftosa (brigada)" : "Ej: Oxitetraciclina"} />
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <Field label="Retiro leche (días)" value={other.milk} onChangeText={(t) => reset(() => setOther({ ...other, milk: t.replace(/\D/g, "").slice(0, 3) }))} keyboardType="number-pad" placeholder="0" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Field label="Retiro carne (días)" value={other.meat} onChangeText={(t) => reset(() => setOther({ ...other, meat: t.replace(/\D/g, "").slice(0, 3) }))} keyboardType="number-pad" placeholder="0" />
+                    </View>
+                  </View>
+                  <Txt size={12} color={colors.textMuted}>Los días de retiro vienen en la etiqueta del producto. No se descuenta nada del inventario.</Txt>
+                  <Field label="Dosis (opcional)" value={dose} onChangeText={(t) => reset(() => setDose(t))} maxLength={40} placeholder="Ej: 2 ml" />
+                  <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
+                  {day && (Number(other.milk) || Number(other.meat)) ? <WithdrawalNote day={day} today={today} milk={Number(other.milk) || 0} meat={Number(other.meat) || 0} /> : null}
+                </Rise>
+              ) : (
               <Rise index={2} style={{ gap: 12 }}>
                 <View style={{ gap: 6 }}>
                   <Txt w="semibold" size={14} color={colors.textMuted}>{chosen.length > 1 ? "Dosis por animal" : "Dosis"}</Txt>
@@ -310,6 +353,13 @@ function RegistrarEventoScreen() {
                 {containerUnit ? <Note icon="alert" tone="warn" title={`Este producto se lleva en ${product!.unit}`} text={`Si lo aplicas en ml, en Inventario cámbialo a ml (por ejemplo, 4 frascos de 500 ml = 2000 ml) y la dosis se descuenta exacta.`} /> : null}
                 <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
               </Rise>
+              )}
+              {product && expired ? (
+                <Rise index={3} style={{ gap: 10 }}>
+                  <Note icon="alert" tone="danger" title={`Este producto venció el ${shortDate(product.expiresOn!, today)}`} text="Vencido puede no servir o hacerle daño al animal. Revisa la fecha del frasco y la del registro." />
+                  <View style={{ flexDirection: "row" }}><Chip label="Sí, lo apliqué vencido" active={expiredOk} onPress={() => reset(() => setExpiredOk(!expiredOk))} /></View>
+                </Rise>
+              ) : null}
               {product && day ? <Rise index={3} style={{ gap: 10 }}><ProductNotes product={product} day={day} today={today} used={used} vaccine={kind === "vacuna"} /></Rise> : null}
             </>
           ) : null}
@@ -438,7 +488,10 @@ function RegistrarEventoScreen() {
   function summary(): [string, string][] {
     const who = chosen.length === 1 ? `${chosen[0]!.name ?? ""} #${chosen[0]!.tagVisual ?? ""}` : `${chosen.length} animales`;
     const rows: [string, string][] = [["Qué", typeUi.label], ["A quién", who]];
+    if (kind === "tratamiento" && symptom) rows.push(["Motivo", symptomLabel(symptom)!]);
     if (product) rows.push(["Producto", `${product.name} · ${doseText ?? ""}${chosen.length > 1 ? " c/u" : ""}`]);
+    if (byHand) rows.push(["Producto", [other.name.trim(), dose.trim()].filter(Boolean).join(" · ")], ["Retiro", `leche ${Number(other.milk) || 0} · carne ${Number(other.meat) || 0} días`]);
+    if (product && expired) rows.push(["Ojo", "Producto vencido"]);
     if (kind === "pesaje") {
       const n = chosen.filter((a) => kg(weights[a.id]) > 0).length;
       if (chosen.length === 1 && n) rows.push(["Peso", `${num(kg(weights[chosen[0]!.id]))} kg · ${weighBy === "cinta" ? "estimado con cinta" : "escrito a mano"}`]);
@@ -565,6 +618,13 @@ function Note({ icon, title, text, tone }: { icon: IconName; title: string; text
         {text ? <Txt w="medium" size={13} color={pal[2]} style={{ lineHeight: 18 }}>{text}</Txt> : null}
       </View>
     </View>
+  );
+}
+
+function WithdrawalNote({ day, today, milk, meat }: { day: string; today: string; milk: number; meat: number }) {
+  return (
+    <Note icon="retiro" tone="warn" title="Días de retiro calculados solos"
+      text={[milk && `Leche: hasta el ${shortDate(addDays(day, milk), today)}`, meat && `Carne: hasta el ${shortDate(addDays(day, meat), today)}`].filter(Boolean).join(" · ")} />
   );
 }
 

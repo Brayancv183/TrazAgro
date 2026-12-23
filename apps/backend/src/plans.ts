@@ -1,4 +1,4 @@
-import { addDays, NEXT_PLAN, PLANS, TRIAL_DAYS, todayDay, type Plan, type PlanId } from "@trazagro/shared";
+import { addDays, NEXT_PLAN, planInForce, PLANS, TRIAL_DAYS, todayDay, type Plan, type PlanId } from "@trazagro/shared";
 import type { Db } from "./db";
 
 /**
@@ -20,11 +20,9 @@ export async function planState(db: Db, userId: string): Promise<ServerPlan> {
   };
 }
 
-/** The plan in force today: an active trial wins; a paid plan past its date falls back to Gratis. */
+/** The plan in force today: the bigger of the paid plan (Gratis past its date) and an active trial. */
 export function effective(s: ServerPlan, today = todayDay()): Plan {
-  if (s.trial && s.trial.until >= today) return PLANS[s.trial.plan];
-  if (s.until && s.until < today) return PLANS.gratis;
-  return PLANS[s.plan];
+  return planInForce(s, today);
 }
 
 export async function planOf(db: Db, userId: string): Promise<Plan> {

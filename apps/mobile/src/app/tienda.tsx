@@ -2,15 +2,17 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { listOrders, receiveOrder, rememberOrder, type StoreOrder } from "../db/orders";
+import { listOrders, receiveOrder, rememberOrder, sendOrder, type StoreOrder } from "../db/orders";
 import Svg, { Circle, Path } from "react-native-svg";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, fonts, inPacks, money, num, todayDay, radius } from "@trazagro/shared";
+import { addDays, colors, daysBetween, EXPIRY_WARN_DAYS, fonts, inPacks, money, num, ORDER_STATUS_NAMES, orderTotal, todayDay, radius } from "@trazagro/shared";
 import { listProducts } from "../db/repo";
 import { useFarm } from "../lib/farm";
-import { shareText } from "../lib/share";
+import { ApiError } from "../lib/api";
+import { loadSession } from "../lib/session";
+import { openWhatsApp } from "../lib/support";
 import { useDbQuery } from "../lib/useDb";
 import { Icon } from "../ui/Icon";
-import { Chip, Sheet, Txt } from "../ui/kit";
+import { Button, Chip, Sheet, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { CATALOG, QUOTED, unitPrice } from "../ui/cuenta/catalog";
 import { useOffers } from "../lib/offers";
@@ -57,7 +59,8 @@ function ProductArt({ id, color }: { id: string; color: string }) {
 
 /**
  * Store (Tienda.dc + Carrito.dc + Pedido.dc): TrazAgro hardware plus a restock list from the farm's own inventory.
- * Online payment is not connected yet, so the order goes out as a message to the TrazAgro advisor.
+ * Online payment is not connected yet: the order reaches TrazAgro's panel, an advisor confirms price and delivery, and
+ * its state shows here. Without signal it waits on the phone and goes up with the next sync.
  */
 export default function TiendaScreen() {
   const router = useRouter();
@@ -71,7 +74,9 @@ export default function TiendaScreen() {
   const [q, setQ] = useState("");
   const [withRestock, setWithRestock] = useState(!!pedir);
   const [open, setOpen] = useState(false);
-  const [sent, setSent] = useState<{ total: number; lines: number; shared: boolean }>();
+  const [sent, setSent] = useState<{ order: StoreOrder; lines: number; state: SentState; text: string }>();
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string>();
   const db = useSQLiteContext();
   const [arrivedMsg, setArrivedMsg] = useState<string>();
   const { data: orders, reload: reloadOrders } = useDbQuery((d) => (farm ? listOrders(d, farm.id) : Promise.resolve([] as StoreOrder[])), [farm?.id]);
@@ -95,7 +100,8 @@ export default function TiendaScreen() {
   const kit = CATALOG.find((c) => c.id === "kit-rfid")!;
   const showRestock = restock.length > 0 && (cat === "todo" || cat === "insumos") && (!needle || restock.some((p) => p.name.toLowerCase().includes(needle)));
 
-  async function order() {
+  /** The order as a message, for whoever prefers to talk to the advisor. */
+  const orderText = () => {
     const lines = [
       `Pedido TrazAgro — ${farm?.name ?? ""}${farm ? ` (${farm.municipality}, ${farm.department})` : ""}`,
       ...CATALOG.filter((c) => cart[c.id]).map((c) => `· ${cart[c.id]} × ${c.name} = ${money(cart[c.id]! * priceOf(c).price)}${priceOf(c).pct ? ` (−${priceOf(c).pct} %)` : ""}`),
@@ -103,23 +109,39 @@ export default function TiendaScreen() {
       `Total aproximado: ${money(total)}${listPrice > total ? ` · ahorras ${money(listPrice - total)}` : ""}${plan?.storeDiscount ? ` · plan ${plan.name}` : ""}`,
       ...(withRestock && restock.length ? ["", "Insumos por reponer:", ...restock.map((p) => `· ${p.name} (quedan ${num(p.stock)} ${p.unit}${inPacks(p.stock, p.packSize, p.packName) ? `, ${inPacks(p.stock, p.packSize, p.packName)}` : ""}${p.packSize ? `; viene en ${p.packName ?? "frasco"} de ${num(p.packSize)} ${p.unit}` : ""})`)] : []),
     ];
-    const r = await shareText("Pedido TrazAgro", lines.join("\n"), "Pedido_TrazAgro.txt");
-    if (r !== "cancelled") {
-      setSent({ shared: r === "shared", total, lines: [...CATALOG, ...QUOTED].filter((c) => cart[c.id]).length + (withRestock ? restock.length : 0) });
-      if (farm) {
-        await rememberOrder(db, farm.id, {
-          date: today,
-          lines: CATALOG.filter((c) => cart[c.id]).map((c) => ({ id: c.id, name: c.name, qty: cart[c.id]!, unitPrice: priceOf(c).price, kind: c.group === "gps" || c.id === "lector" ? "herramienta" : "insumo", unit: c.id === "rfid" ? "pares" : c.id === "kit-rfid" ? "kits" : c.service ? "collares/mes" : "unidades", ...(c.service ? { service: true } : {}) })),
-          quoted: [...QUOTED.filter((c) => cart[c.id]).map((c) => c.name), ...(withRestock ? restock.map((p) => p.name) : [])],
-        });
-        reloadOrders();
-      }
+    return lines.join("\n");
+  };
+
+  async function order() {
+    if (!farm || sending) return;
+    setSending(true);
+    setProblem(undefined);
+    try {
+      const saved = await rememberOrder(db, farm.id, {
+        date: today,
+        lines: CATALOG.filter((c) => cart[c.id]).map((c) => ({ id: c.id, name: c.name, qty: cart[c.id]!, unitPrice: Math.round(priceOf(c).price), kind: c.group === "gps" || c.id === "lector" ? "herramienta" : "insumo", unit: c.id === "rfid" ? "pares" : c.id === "kit-rfid" ? "kits" : c.service ? "collares/mes" : "unidades", ...(c.service ? { service: true } : {}) })),
+        quoted: [...QUOTED.filter((c) => cart[c.id]).map((c) => `${cart[c.id]} × ${c.name}`), ...(withRestock ? restock.map((p) => p.name) : [])],
+      });
+      const session = await loadSession();
+      const arrived = await sendOrder(db, session?.token, farm.id, saved);
+      setSent({ order: saved, text: orderText(), lines: saved.lines.length + saved.quoted.length, state: arrived ? "recibido" : session ? "espera" : "sesion" });
+    } catch (e) {
+      setProblem(e instanceof ApiError ? e.message : "No se pudo guardar el pedido. Intenta de nuevo.");
+    } finally {
+      setSending(false);
+      reloadOrders();
     }
   }
 
   async function arrived(o: StoreOrder) {
     if (!farm) return;
-    await receiveOrder(db, farm.id, o, today);
+    setProblem(undefined);
+    try {
+      await receiveOrder(db, (await loadSession())?.token, farm.id, o, today);
+    } catch (e) {
+      reloadOrders();
+      return setProblem(e instanceof ApiError && e.status ? e.message : "Necesitas señal para marcar que llegó. Intenta de nuevo cuando tengas internet.");
+    }
     reloadOrders();
     setArrivedMsg(o.lines.length ? `Pedido agregado al inventario${o.quoted.length ? ". Lo cotizado agrégalo con «Agregar» en Inventario" : ""}` : "Agrega lo que llegó con «Agregar» en Inventario");
   }
@@ -175,19 +197,24 @@ export default function TiendaScreen() {
             </Tap>
           ) : null}
           {arrivedMsg ? <StatusCard icon="check" tone="ok" title={arrivedMsg} /> : null}
-          {orders?.some((o) => !o.received) ? (
+          {problem && !open ? <StatusCard icon="alert" tone="danger" title={problem} /> : null}
+          {orders?.some(openOrder) ? (
             <View style={{ gap: 8 }}>
               <SectionKicker>MIS PEDIDOS</SectionKicker>
-              {orders.filter((o) => !o.received).slice(0, 3).map((o) => (
+              {orders.filter(openOrder).slice(0, 5).map((o) => (
                 <View key={o.id} style={s.quote}>
                   <View style={[s.lineIcon, { backgroundColor: colors.limaSoft }]}><Icon name="box" color={colors.selva} size={20} /></View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Txt w="bold" size={15}>{`Pedido del ${o.date.slice(8)}/${o.date.slice(5, 7)}`}</Txt>
                     <Txt size={12} color={colors.textMuted} numberOfLines={2}>{[...o.lines.map((l) => `${l.qty} × ${l.name}`), ...o.quoted].join(" · ")}</Txt>
+                    <Txt w="bold" size={12} color={o.problem || o.status === "cancelado" ? colors.danger : o.sent === false ? colors.warn : colors.selva}>{stateText(o)}</Txt>
+                    {o.note ? <Txt size={12}>{`TrazAgro: ${o.note}`}</Txt> : null}
                   </View>
-                  <Tap accessibilityRole="button" accessibilityLabel="Me llegó: agregar al inventario" onPress={() => arrived(o)} style={s.smallBtn}>
-                    <Txt w="bold" size={13} color={colors.onDark}>Me llegó</Txt>
-                  </Tap>
+                  {o.sent === false || o.status === "cancelado" ? null : (
+                    <Tap accessibilityRole="button" accessibilityLabel="Me llegó: agregar al inventario" onPress={() => arrived(o)} style={s.smallBtn}>
+                      <Txt w="bold" size={13} color={colors.onDark}>Me llegó</Txt>
+                    </Tap>
+                  )}
                 </View>
               ))}
             </View>
@@ -202,9 +229,7 @@ export default function TiendaScreen() {
             </View>
           </Rise>
 
-          {sent ? <StatusCard icon="check" tone="ok" title="Pedido listo para enviar" detail="Un asesor de TrazAgro te contacta para confirmarlo." /> : null}
-
-          {showRestock ? (
+                    {showRestock ? (
             <Rise index={1}>
               <SoftCard style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20 }}>
                 <View style={{ flex: 1, gap: 1 }}>
@@ -235,7 +260,7 @@ export default function TiendaScreen() {
                 <Txt w="extrabold" size={24} color={colors.onDark} style={{ lineHeight: 27 }}>{kit.name}</Txt>
                 <Txt size={14} color={colors.onDarkMuted} style={{ maxWidth: 250, lineHeight: 20 }}>{kit.detail}</Txt>
                 <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                  <Txt w="extrabold" size={26} color={colors.onDark}>{money(kit.price)}</Txt>
+                  <Txt w="extrabold" size={26} color={colors.onDark}>{money(priceOf(kit).price)}</Txt>
                   <Txt size={13} color={colors.onDarkMuted}>{cart[kit.id] ? `${cart[kit.id]} en el carrito` : "toca para agregar"}</Txt>
                 </View>
               </Tap>
@@ -272,7 +297,7 @@ export default function TiendaScreen() {
 
       <Sheet open={open} onClose={() => setOpen(false)} title={sent ? "" : "Tu pedido"}>
         {sent ? (
-          <OrderSent total={sent.total} lines={sent.lines} shared={sent.shared} onHome={() => { setOpen(false); router.navigate("/"); }} onMore={() => { setOpen(false); setCart({}); setWithRestock(false); setSent(undefined); }} />
+          <OrderSent total={orderTotal(sent.order)} lines={sent.lines} state={sent.state} onWhatsApp={() => openWhatsApp(sent.text)} onLogin={() => { setOpen(false); router.push("/cuenta"); }} onHome={() => { setOpen(false); router.navigate("/"); }} onMore={() => { setOpen(false); setCart({}); setWithRestock(false); setSent(undefined); }} />
         ) : (
           <ScrollView style={{ maxHeight: 620 }} contentContainerStyle={{ gap: 12 }}>
             <SectionKicker>{`ENTREGA EN ${farm?.name.toUpperCase() ?? "TU FINCA"}`}</SectionKicker>
@@ -333,11 +358,12 @@ export default function TiendaScreen() {
               </View>
               {listPrice > total ? <Txt w="bold" size={13} color={colors.link}>{`Ahorras ${money(listPrice - total)} con ofertas${plan?.storeDiscount ? ` y tu plan ${plan.name}` : ""}`}</Txt> : null}
               {(withRestock && restock.length) || QUOTED.some((c) => cart[c.id]) ? <Txt size={12} color={colors.textMuted}>Lo que dice “se cotiza” lo confirma el asesor aparte.</Txt> : null}
-              <Tap accessibilityRole="button" accessibilityLabel={total ? `Enviar pedido · ${money(total)}` : "Enviar lista de compras"} disabled={!count} onPress={order} style={s.orderBtn}>
+              {problem ? <Txt w="semibold" size={13} color={colors.danger}>{problem}</Txt> : null}
+              <Tap accessibilityRole="button" accessibilityLabel={total ? `Enviar pedido · ${money(total)}` : "Enviar lista de compras"} disabled={!count || sending} onPress={order} style={[s.orderBtn, (!count || sending) && { opacity: 0.6 }]}>
                 <Icon name="send" color="#FFFFFF" size={18} />
-                <Txt w="bold" size={16} color={colors.onDark}>{total ? "Enviar pedido por mensaje" : "Enviar lista de compras"}</Txt>
+                <Txt w="bold" size={16} color={colors.onDark}>{sending ? "Enviando…" : total ? "Enviar pedido a TrazAgro" : "Enviar lista de compras"}</Txt>
               </Tap>
-              <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>No se cobra nada en la app: el pedido sale como mensaje para el asesor.</Txt>
+              <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>No se cobra nada en la app: un asesor te llama o te escribe para confirmarlo.</Txt>
             </View>
           </ScrollView>
         )}
@@ -383,11 +409,19 @@ function Pay({ label, sub, on, disabled }: { label: string; sub: string; on?: bo
   );
 }
 
-/** Pedido.dc confirmation: orbit check, then the honest next steps (no tracking yet). */
-function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; lines: number; shared: boolean; onHome: () => void; onMore: () => void }) {
+/** `recibido`: the server has it. `espera`: no signal. `sesion`: there is no account to send it from. */
+type SentState = "recibido" | "espera" | "sesion";
+
+const openOrder = (o: StoreOrder) => !o.received && !(o.status === "cancelado" && o.date < addDays(todayDay(), -15));
+const stateText = (o: StoreOrder) => (o.problem ? `TrazAgro no lo recibió: ${o.problem}` : o.sent === false ? "Sin enviar: sale cuando haya señal" : o.sent && o.status ? (o.status === "nuevo" ? "Recibido por TrazAgro" : ORDER_STATUS_NAMES[o.status]) : "Enviado por mensaje");
+
+/** Pedido.dc confirmation: orbit check, then the honest next steps. */
+function OrderSent({ total, lines, state, onWhatsApp, onLogin, onHome, onMore }: { total: number; lines: number; state: SentState; onWhatsApp: () => void; onLogin: () => void; onHome: () => void; onMore: () => void }) {
   const steps: [string, string, "done" | "now" | "next"][] = [
     ["Pedido armado", `${lines} ${lines === 1 ? "producto" : "productos"} · ${money(total)}`, "done"],
-    [shared ? "Enviado al asesor" : "Archivo del pedido listo", shared ? "Lo compartiste desde tu celular" : "Se descargó: envíaselo al asesor", "now"],
+    state === "recibido" ? ["Recibido por TrazAgro", "Un asesor te contacta a tu celular", "now"]
+      : state === "espera" ? ["Esperando señal", "Sale solo cuando tengas internet", "now"]
+      : ["Falta enviarlo", "Entra a tu cuenta, o mándalo por WhatsApp", "now"],
     ["Confirmación", "El asesor te confirma precio, envío y pago", "next"],
     ["Entrega en tu finca", "Con instalación si lleva gateway", "next"],
   ];
@@ -399,7 +433,7 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
         <Circle cx={80} cy={6} r={6} fill={colors.link} /><Circle cx={6} cy={80} r={6} fill={colors.lima} /><Circle cx={132} cy={132} r={6} fill={colors.link} />
         <Path d="M54 82l18 18 36-38" fill="none" stroke={colors.selva} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" />
       </Svg>
-      <Txt w="extrabold" size={26}>Pedido enviado</Txt>
+      <Txt w="extrabold" size={26}>{state === "recibido" ? "Pedido enviado" : "Pedido guardado"}</Txt>
       <View style={{ alignSelf: "stretch", paddingHorizontal: 4 }}>
         <View style={s.dash} />
         {steps.map(([t, d, st]) => (
@@ -414,7 +448,9 @@ function OrderSent({ total, lines, shared, onHome, onMore }: { total: number; li
           </View>
         ))}
       </View>
-      <View style={{ alignSelf: "stretch" }}>
+      <View style={{ alignSelf: "stretch", gap: 8 }}>
+        {state === "sesion" ? <Button label="Entrar a mi cuenta" onPress={onLogin} /> : null}
+        <Button kind="soft" icon="send" label="Escribir al asesor por WhatsApp" onPress={onWhatsApp} />
         <Tap accessibilityRole="button" accessibilityLabel="Volver al inicio" onPress={onHome} style={s.orderBtn}>
           <Txt w="bold" size={16} color={colors.onDark}>Volver al inicio</Txt>
         </Tap>

@@ -1,6 +1,6 @@
 import XLSX from "xlsx-js-style";
 import { docCode, shortDate, todayDay } from "@trazagro/shared";
-import type { Report } from "./reports";
+import { cellText, type Cell, type Report } from "./reports";
 import { excelWatermark } from "./brand";
 import { brandXlsx } from "./xlsxBrand";
 
@@ -8,10 +8,12 @@ const GREEN = "1B5E20", TINT = "F1F7EC", BORDER = "C9D3C2", GREY = "5B635E";
 const thin = { style: "thin", color: { rgb: BORDER } };
 const box = { top: thin, bottom: thin, left: thin, right: thin };
 
-type Cell = string | number | undefined;
-type Styled = { v: string | number; t: "s" | "n"; s?: object };
+type Styled = { v: string | number; t: "s" | "n"; s?: object; z?: string };
 
-const cell = (v: Cell, s?: object): Styled => (typeof v === "number" ? { v, t: "n", s } : { v: v ?? "", t: "s", s });
+/** Pesos as Excel numbers: they add up, and show as $1.250.000 (Excel puts the separator of its own language). */
+const PESOS = '"$"#,##0;[Red]-"$"#,##0';
+
+const cell = (v: Cell, s?: object): Styled => (typeof v === "object" ? { v: Math.round(v.money), t: "n", s: { ...s, numFmt: PESOS }, z: PESOS } : typeof v === "number" ? { v, t: "n", s } : { v: v ?? "", t: "s", s });
 
 /** Sheet names: at most 31 characters, no []:*?/\ and not repeated. */
 function sheetName(title: string, used: Set<string>) {
@@ -25,7 +27,7 @@ function sheetName(title: string, used: Set<string>) {
 /** Column widths from the longest value of each column (in characters). */
 function widths(rows: Cell[][]): { wch: number }[] {
   const n = Math.max(...rows.map((r) => r.length));
-  return Array.from({ length: n }, (_, c) => ({ wch: Math.min(48, Math.max(10, ...rows.map((r) => String(r[c] ?? "").length + 2))) }));
+  return Array.from({ length: n }, (_, c) => ({ wch: Math.min(48, Math.max(10, ...rows.map((r) => cellText(r[c]).length + 2))) }));
 }
 
 /** Brand line on top of every sheet. */

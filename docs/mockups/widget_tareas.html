@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup 2 · Widgets «Hoy en la finca» · TrazAgro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --selva:#1B5E20; --deep:#0C3010; --pasto:#2E7D32; --lima:#AED581; --limaSoft:#DCEDC8; --crema:#F7F5EF; --sand:#F1EEE6;
+    --tierra:#6D4C41; --rojo:#C62828; --ambar:#F9A825; --agua:#9CC3E6; --texto:#1F2A1F; --muted:#5F6B62;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: Outfit, "Segoe UI", Roboto, sans-serif; background: radial-gradient(1200px 600px at 20% -10%, #dfe9d3, #eef0ea 60%); color: var(--texto); }
+  button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; padding: 0; }
+
+  header.top { max-width: 1240px; margin: 0 auto; padding: 30px 24px 6px; }
+  .kicker { font-size: 12px; font-weight: 800; letter-spacing: 2px; color: var(--pasto); }
+  header.top h1 { margin: 4px 0 8px; font-size: 34px; color: var(--selva); letter-spacing: -.6px; }
+  header.top h1 span { color: var(--pasto); background: linear-gradient(transparent 62%, var(--lima) 62%); padding: 0 4px; }
+  header.top p { margin: 0; color: var(--muted); max-width: 820px; line-height: 1.5; font-size: 15.5px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 16px; }
+  .seg { display: inline-flex; background: #fff; border-radius: 999px; padding: 4px; box-shadow: 0 1px 2px rgba(27,94,32,.08), 0 8px 22px rgba(27,94,32,.07); }
+  .seg button { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: 13.5px; color: var(--muted); }
+  .seg button.on { background: var(--selva); color: #fff; }
+  .controls .lbl { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .4px; }
+  .reset { font-size: 13.5px; font-weight: 700; color: var(--pasto); text-decoration: underline; }
+
+  .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px; max-width: 1240px; margin: 0 auto; padding: 26px 24px 10px; }
+  .col { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .col h2 { margin: 0; font-size: 19px; color: var(--selva); }
+  .col .hint { font-size: 13px; color: var(--muted); max-width: 370px; text-align: center; line-height: 1.45; }
+
+  .phone { width: 372px; height: 790px; border-radius: 50px; padding: 11px; background: #0d0f0d; box-shadow: 0 30px 70px rgba(12,48,16,.35), inset 0 0 0 2px #2a2d2a; position: relative; }
+  .screen { width: 100%; height: 100%; border-radius: 40px; overflow: hidden; position: relative; padding: 50px 16px 16px; transition: background 1s; }
+  .android .screen { background: linear-gradient(165deg, #23402c 0%, #557a4d 48%, #cdb98d 100%); }
+  .ios .screen { background: linear-gradient(170deg, #1f3e52 0%, #46796a 52%, #dcc69c 100%); }
+  body.night .android .screen { background: linear-gradient(165deg, #0b1410 0%, #1c3326 55%, #3d4a37 100%); }
+  body.night .ios .screen { background: linear-gradient(170deg, #0a1420 0%, #1a3340 55%, #3a4a44 100%); }
+  .status { position: absolute; top: 15px; left: 28px; right: 28px; display: flex; justify-content: space-between; color: #fff; font-size: 13px; font-weight: 600; z-index: 3; }
+  .ios .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 112px; height: 31px; border-radius: 16px; background: #000; z-index: 3; }
+  .android .cam { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); width: 12px; height: 12px; border-radius: 6px; background: #000; z-index: 3; }
+  .apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 8px; margin-top: 16px; }
+  .app { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 10.5px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+  .app i { width: 56px; height: 56px; border-radius: 17px; background: rgba(255,255,255,.22); backdrop-filter: blur(6px); }
+  .android .app i { border-radius: 50%; }
+  .app.traz i { background: var(--selva) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 46'%3E%3Cpath d='M20 2a7 7 0 0 1 7 7v3h7a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4h7V9a7 7 0 0 1 7-7z' fill='%23AED581'/%3E%3Ccircle cx='20' cy='9' r='2.6' fill='%231B5E20'/%3E%3C/svg%3E") center/26px no-repeat; }
+  .dock { position: absolute; left: 16px; right: 16px; bottom: 18px; display: grid; grid-template-columns: repeat(4, 1fr); padding: 12px 8px; border-radius: 30px; background: rgba(255,255,255,.2); backdrop-filter: blur(12px); }
+  .android .dock { background: transparent; backdrop-filter: none; }
+  .pill { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); width: 120px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.75); }
+  .wlabel { font-size: 10.5px; color: rgba(255,255,255,.9); text-align: center; margin-top: 5px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+
+  /* The widget skin: pasture at dawn (or night) */
+  .w { position: relative; overflow: hidden; color: #fff; cursor: pointer; background: linear-gradient(160deg, #2E7D32 0%, #1B5E20 55%, #0C3010 100%); box-shadow: 0 10px 28px rgba(0,0,0,.28); }
+  body.night .w { background: linear-gradient(160deg, #173d24 0%, #0f2a17 55%, #07170b 100%); }
+  .w .sky { position: absolute; inset: 0; pointer-events: none; }
+  .w .sun { position: absolute; width: 74px; height: 74px; border-radius: 50%; right: -16px; top: -20px; background: radial-gradient(circle, #FFE082 0 38%, rgba(255,224,130,.35) 39% 60%, transparent 61%); transition: all 1s; }
+  body.night .w .sun { background: radial-gradient(circle at 60% 40%, transparent 0 30%, #F7F5EF 31% 38%, rgba(247,245,239,.18) 39% 60%, transparent 61%); }
+  .w .stars { position: absolute; inset: 0; opacity: 0; transition: opacity 1s; background-image: radial-gradient(1.4px 1.4px at 20% 30%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 45% 18%, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 70% 40%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 85% 15%, #fff 50%, transparent 51%); }
+  body.night .w .stars { opacity: .8; }
+  .w .hills { position: absolute; left: 0; right: 0; bottom: 0; height: 46%; }
+  .w .hills svg { width: 100%; height: 100%; display: block; }
+  .w .in { position: relative; z-index: 1; height: 100%; }
+
+  .wa-big { border-radius: 28px; height: 196px; padding: 14px 14px 12px; }
+  .wa-big .head { display: flex; align-items: center; gap: 10px; }
+  .ring { position: relative; flex: none; }
+  .ring svg { display: block; transform: rotate(-90deg); }
+  .ring .n { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+  .ring .n b { font-weight: 800; }
+  .ring .n small { font-size: 8.5px; font-weight: 600; opacity: .85; margin-top: 2px; }
+  .ring circle.fg { transition: stroke-dashoffset .7s cubic-bezier(.3,1.4,.5,1); }
+  .farm { flex: 1; min-width: 0; }
+  .farm .k { font-size: 10px; font-weight: 800; letter-spacing: 1.4px; color: var(--lima); }
+  .farm .t { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .farm .sw { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; opacity: .85; }
+  .farm .sw button { width: 22px; height: 22px; border-radius: 11px; background: rgba(255,255,255,.14); font-weight: 800; }
+  .plus { flex: none; height: 38px; padding: 0 13px; border-radius: 19px; background: var(--lima); color: var(--selva); font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 3px 0 #7CB342; transition: transform .12s; }
+  .plus:active { transform: translateY(2px); box-shadow: 0 1px 0 #7CB342; }
+  .tasks { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .task { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 6px 0 4px; border-radius: 12px; background: rgba(255,255,255,.1); backdrop-filter: blur(4px); transition: background .3s; }
+  .task .tag { flex: none; width: 24px; height: 28px; position: relative; }
+  .task .tag svg { position: absolute; inset: 0; }
+  .task .tag b { position: absolute; left: 0; right: 0; top: 12px; text-align: center; font-size: 8px; font-weight: 800; }
+  .task .tx { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .tx b { font-weight: 800; }
+  .task .tx span { opacity: .8; }
+  .chk { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,.65); display: flex; align-items: center; justify-content: center; transition: all .25s; }
+  .chk svg { opacity: 0; transform: scale(.4); transition: all .3s cubic-bezier(.3,1.6,.5,1); }
+  .task.done { background: rgba(174,213,129,.22); }
+  .task.done .chk { background: var(--lima); border-color: var(--lima); }
+  .task.done .chk svg { opacity: 1; transform: scale(1); }
+  .task.done .tx { text-decoration: line-through; opacity: .65; }
+  .task.retiro { background: rgba(198,40,40,.6); animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { background: rgba(198,40,40,.85); } }
+  .more { font-size: 11px; opacity: .8; text-align: center; margin-top: 4px; }
+
+  .party { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; flex-direction: column; gap: 4px; text-align: center; }
+  .w.allDone .party { display: flex; }
+  .w.allDone .in { visibility: hidden; }
+  .party b { font-size: 17px; font-weight: 800; }
+  .party span { font-size: 12px; opacity: .85; }
+  .cow { animation: bob 2.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-4px) rotate(-2deg); } }
+
+  .wa-sq { border-radius: 26px; height: 158px; padding: 12px; }
+  .wa-sq .center { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 6px; text-align: center; }
+  .wa-sq .next { font-size: 11px; line-height: 1.2; opacity: .9; max-width: 128px; }
+  .milk { background: linear-gradient(165deg, #F7F5EF 0%, #e9e2d3 100%); color: var(--selva); }
+  body.night .milk { background: linear-gradient(165deg, #3a3a33 0%, #23251f 100%); color: #F7F5EF; }
+  .milk .hills { opacity: .5; }
+  .milk .k { font-size: 10px; font-weight: 800; letter-spacing: 1.3px; color: var(--pasto); }
+  body.night .milk .k { color: var(--lima); }
+  .milk .lt { font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1; }
+  .milk .lt small { font-size: 14px; font-weight: 700; }
+  .milk .vs { font-size: 10.5px; font-weight: 700; color: var(--pasto); }
+  body.night .milk .vs { color: var(--lima); }
+  .stepper { display: flex; gap: 8px; margin-top: 6px; }
+  .stepper button { width: 40px; height: 32px; border-radius: 16px; background: var(--selva); color: #fff; font-weight: 800; font-size: 15px; transition: transform .1s; }
+  .stepper button.min { background: rgba(27,94,32,.14); color: var(--selva); }
+  body.night .stepper button.min { background: rgba(255,255,255,.14); color: #fff; }
+  .stepper button:active { transform: scale(.92); }
+  .drop { position: absolute; right: 10px; top: 10px; width: 22px; }
+
+  .wi-med { border-radius: 24px; height: 160px; padding: 13px 14px; }
+  .wi-sm { border-radius: 24px; height: 160px; padding: 13px; }
+  .wi-med .grid2 { display: grid; grid-template-columns: 96px 1fr; gap: 10px; height: 100%; }
+  .wi-med .left { display: flex; flex-direction: column; justify-content: space-between; }
+  .wi-med .left .k { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: var(--lima); }
+  .wi-med .left .t { font-size: 14px; font-weight: 800; line-height: 1.1; }
+  .wi-med .tasks { margin-top: 0; gap: 5px; }
+  .wi-med .task { height: 30px; }
+  .wi-med .task .tx { font-size: 11.5px; }
+  .wi-med .chk { width: 24px; height: 24px; }
+  .wi-sm .center { display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
+  .wi-sm .big { font-size: 38px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+  .wi-sm .lbl { font-size: 12px; font-weight: 700; opacity: .9; }
+  .wi-sm .nx { font-size: 11px; line-height: 1.2; opacity: .85; }
+  .bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,.2); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--lima); border-radius: 4px; transition: width .7s cubic-bezier(.3,1.4,.5,1); }
+
+  .lock .screen { background: linear-gradient(180deg, #0f2416 0%, #284733 45%, #6c7d5c 100%); padding-top: 64px; text-align: center; }
+  .lock .date { color: rgba(255,255,255,.85); font-weight: 600; font-size: 15px; }
+  .lock .clock { color: #fff; font-size: 84px; font-weight: 700; letter-spacing: -3px; line-height: 1; margin: 2px 0 14px; }
+  .lockw { display: flex; justify-content: center; gap: 12px; }
+  .lw { background: rgba(255,255,255,.16); backdrop-filter: blur(10px); color: #fff; border-radius: 18px; }
+  .lw.circ { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .lw.rect { width: 168px; height: 72px; padding: 9px 12px; text-align: left; font-size: 12px; line-height: 1.25; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .lw.rect b { font-size: 13px; }
+  .lock .notif { margin: 22px 6px 0; text-align: left; display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: 20px; background: rgba(255,255,255,.2); backdrop-filter: blur(12px); color: #fff; font-size: 13px; line-height: 1.3; }
+  .lock .notif i { flex: none; width: 36px; height: 36px; border-radius: 10px; }
+  .torch { position: absolute; bottom: 44px; width: 50px; height: 50px; border-radius: 25px; background: rgba(0,0,0,.35); }
+  .torch.l { left: 40px; } .torch.r { right: 40px; }
+
+  .toast { position: absolute; left: 50%; bottom: 110px; transform: translate(-50%, 20px); opacity: 0; background: rgba(12,48,16,.92); color: #fff; font-size: 12.5px; font-weight: 600; padding: 9px 14px; border-radius: 999px; white-space: nowrap; transition: all .35s; z-index: 5; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .leaf { position: fixed; width: 10px; height: 10px; border-radius: 0 10px; background: var(--lima); pointer-events: none; z-index: 6; animation: leaf .9s ease-out forwards; }
+  @keyframes leaf { to { transform: translate(var(--dx), var(--dy)) rotate(260deg); opacity: 0; } }
+
+  .notes { max-width: 1240px; margin: 10px auto 50px; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  .note { background: #fff; border-radius: 22px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(27,94,32,.08), 0 8px 22px rgba(27,94,32,.07); }
+  .note h3 { margin: 0 0 8px; color: var(--selva); font-size: 16px; }
+  .note ul { margin: 0; padding-left: 18px; color: #3d473f; font-size: 14px; line-height: 1.5; }
+  .note li { margin: 3px 0; }
+  .note .tagline { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--selva); background: var(--limaSoft); padding: 3px 9px; border-radius: 999px; margin-bottom: 8px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="kicker">MOCKUP 2 · PARA ELEGIR ANTES DE CONSTRUIR</div>
+  <h1>Hoy en la <span>finca</span>, desde la pantalla de inicio</h1>
+  <p>Toca los círculos para marcar tareas, el <b>+5</b> y el <b>−</b> de la leche y las flechas para cambiar de finca. Lo que marques en un widget se ve en todos, como pasaría en el celular. Arriba puedes ver cómo se ve de noche, con una alerta de retiro o con el día terminado.</p>
+  <div class="controls">
+    <span class="lbl">HORA</span>
+    <div class="seg" id="segTime"><button class="on" data-v="day">☀ Mañana</button><button data-v="night">☾ Noche</button></div>
+    <span class="lbl">CÓMO VA EL DÍA</span>
+    <div class="seg" id="segState"><button class="on" data-v="normal">Con tareas</button><button data-v="retiro">Alerta de retiro</button><button data-v="done">Todo listo</button></div>
+    <button class="reset" id="reset">Empezar de nuevo</button>
+  </div>
+</header>
+
+<section class="stage">
+  <div class="col">
+    <h2>Android</h2>
+    <div class="phone android"><div class="screen">
+      <div class="cam"></div>
+      <div class="status"><span class="time">6:12</span><span>▲ ▮ 87 %</span></div>
+
+      <div class="w wa-big">
+        <div class="sky"><div class="stars"></div><div class="sun"></div><div class="hills"></div></div>
+        <div class="in">
+          <div class="head">
+            <div class="ring" data-ring="52"></div>
+            <div class="farm">
+              <div class="k">HOY EN LA FINCA</div>
+              <div class="t farmName">El Roble</div>
+              <div class="sw"><button data-farm="-1" aria-label="Finca anterior">‹</button><span class="farmIdx">1 de 2</span><button data-farm="1" aria-label="Finca siguiente">›</button></div>
+            </div>
+            <button class="plus" data-act="registrar">+ Registrar</button>
+          </div>
+          <div class="tasks" data-list="3"></div>
+          <div class="more"></div>
+        </div>
+        <div class="party"><div class="cowSlot"></div><b>¡Todo listo por hoy!</b><span>Mañana: pesar el lote Ceba</span></div>
+      </div>
+      <div class="wlabel">4 × 2 · tareas, finca y registrar</div>
+
+      <div class="two">
+        <div>
+          <div class="w wa-sq">
+            <div class="sky"><div class="stars"></div><div class="sun"></div><div class="hills"></div></div>
+            <div class="in center">
+              <div class="ring" data-ring="78"></div>
+              <div class="next"></div>
+            </div>
+            <div class="party"><div class="cowSlot"></div><b style="font-size:14px">¡Listo!</b></div>
+          </div>
+          <div class="wlabel">2 × 2 · cuánto falta</div>
+        </div>
+        <div>
+          <div class="w wa-sq milk">
+            <div class="sky"><div class="hills"></div></div>
+            <svg class="drop" viewBox="0 0 24 30"><path d="M12 1C8 8 3 13 3 19a9 9 0 0 0 18 0C21 13 16 8 12 1z" fill="#9CC3E6"/><path d="M8 19a4 4 0 0 0 4 4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+            <div class="in center">
+              <div class="k">LECHE DE HOY</div>
+              <div class="lt"><span class="liters">186</span><small> L</small></div>
+              <div class="vs">▲ 4 % que ayer</div>
+              <div class="stepper"><button class="min" data-milk="-5" aria-label="Quitar 5 litros">−</button><button data-milk="5" aria-label="Sumar 5 litros">+5</button></div>
+            </div>
+          </div>
+          <div class="wlabel">2 × 2 · anotar leche</div>
+        </div>
+      </div>
+
+      <div class="apps" style="margin-top:18px">
+        <div class="app"><i></i>Fotos</div><div class="app"><i></i>Clima</div><div class="app traz"><i></i>TrazAgro</div><div class="app"><i></i>WhatsApp</div>
+      </div>
+      <div class="dock"><div class="app"><i></i></div><div class="app"><i></i></div><div class="app"><i></i></div><div class="app"><i></i></div></div>
+      <div class="toast"></div>
+    </div></div>
+    <div class="hint">Android deja marcar casillas y tocar botones dentro del widget (Android 12 o más nuevo). El tamaño lo escoge el ganadero al ponerlo.</div>
+  </div>
+
+  <div class="col">
+    <h2>iPhone</h2>
+    <div class="phone ios"><div class="screen">
+      <div class="island"></div>
+      <div class="status"><span class="time">6:12</span><span>▮▮▮ 87 %</span></div>
+
+      <div class="w wi-med">
+        <div class="sky"><div class="stars"></div><div class="sun"></div><div class="hills"></div></div>
+        <div class="in grid2">
+          <div class="left">
+            <div><div class="k">HOY</div><div class="t farmName">El Roble</div></div>
+            <div class="ring" data-ring="64"></div>
+          </div>
+          <div class="tasks" data-list="4"></div>
+        </div>
+        <div class="party"><div class="cowSlot"></div><b>¡Todo listo por hoy!</b><span>Buen trabajo en <span class="farmName">El Roble</span></span></div>
+      </div>
+      <div class="wlabel">Mediano · tareas con su círculo para marcar</div>
+
+      <div class="two">
+        <div>
+          <div class="w wi-sm">
+            <div class="sky"><div class="stars"></div><div class="sun"></div><div class="hills"></div></div>
+            <div class="in center">
+              <div class="lbl">Pendientes hoy</div>
+              <div><div class="big pend">5</div><div class="bar"><i class="barFill"></i></div></div>
+              <div class="nx"></div>
+            </div>
+            <div class="party"><div class="cowSlot"></div><b style="font-size:14px">¡Listo!</b></div>
+          </div>
+          <div class="wlabel">Pequeño</div>
+        </div>
+        <div>
+          <div class="w wi-sm milk">
+            <div class="sky"><div class="hills"></div></div>
+            <svg class="drop" viewBox="0 0 24 30"><path d="M12 1C8 8 3 13 3 19a9 9 0 0 0 18 0C21 13 16 8 12 1z" fill="#9CC3E6"/><path d="M8 19a4 4 0 0 0 4 4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+            <div class="in center" style="align-items:flex-start">
+              <div class="k">LECHE DE HOY</div>
+              <div class="lt"><span class="liters">186</span><small> L</small></div>
+              <div class="stepper"><button class="min" data-milk="-5" aria-label="Quitar 5 litros">−</button><button data-milk="5" aria-label="Sumar 5 litros">+5</button></div>
+            </div>
+          </div>
+          <div class="wlabel">Pequeño · leche</div>
+        </div>
+      </div>
+
+      <div class="apps" style="margin-top:18px">
+        <div class="app"><i></i>Fotos</div><div class="app traz"><i></i>TrazAgro</div><div class="app"><i></i>Clima</div><div class="app"><i></i>Notas</div>
+      </div>
+      <div class="dock"><div class="app"><i></i></div><div class="app"><i></i></div><div class="app"><i></i></div><div class="app"><i></i></div></div>
+      <div class="pill"></div>
+      <div class="toast"></div>
+    </div></div>
+    <div class="hint">En iPhone los botones del widget funcionan desde iOS 17. Tocar fuera de un botón abre la app en la Agenda.</div>
+  </div>
+
+  <div class="col">
+    <h2>Pantalla bloqueada</h2>
+    <div class="phone ios lock"><div class="screen">
+      <div class="island"></div>
+      <div class="status"><span></span><span>▮▮▮ 87 %</span></div>
+      <div class="date">viernes, 18 de diciembre</div>
+      <div class="clock time">6:12</div>
+      <div class="lockw">
+        <div class="lw circ"><div class="ring" data-ring="58" data-lock="1"></div></div>
+        <div class="lw rect"><b class="lockTitle">5 tareas hoy</b><span class="lockNext"></span></div>
+      </div>
+      <div class="notif"><i style="background:var(--selva)"></i><div><b>TrazAgro</b><br><span class="notifTx"></span></div></div>
+      <div class="torch l"></div><div class="torch r"></div>
+      <div class="pill"></div>
+    </div></div>
+    <div class="hint">Sin abrir el celular: el anillo dice cuánto falta y al lado sale la siguiente tarea o la alerta de retiro.</div>
+  </div>
+</section>
+
+<section class="notes">
+  <div class="note">
+    <span class="tagline">LA ESENCIA</span>
+    <h3>Se ve como TrazAgro</h3>
+    <ul>
+      <li>Verde selva con lomas y el sol de la mañana; de noche, luna y estrellas.</li>
+      <li>Cada tarea lleva el <b>arete</b> del animal con su número, como en la app.</li>
+      <li>El anillo se llena al marcar; al terminar sale la vaquita con «¡Todo listo por hoy!».</li>
+      <li>Rojo solo para lo urgente: un animal en retiro.</li>
+    </ul>
+  </div>
+  <div class="note">
+    <span class="tagline">LO QUE SE PUEDE TOCAR</span>
+    <h3>Interactivo de verdad</h3>
+    <ul>
+      <li>Marcar una tarea como hecha: queda anotada en la app y se respalda.</li>
+      <li>Sumar o quitar litros a la leche del día.</li>
+      <li>«+ Registrar» abre la app en Registrar; las flechas cambian de finca.</li>
+      <li>Tocar el fondo del widget abre la Agenda.</li>
+    </ul>
+  </div>
+  <div class="note">
+    <span class="tagline">MOCKUP VS. REAL</span>
+    <h3>Qué cambia en el celular</h3>
+    <ul>
+      <li>En el widget real las animaciones son más sencillas: el anillo y el cambio de estado sí, las hojitas que saltan no.</li>
+      <li>Se actualiza al abrir la app, al marcar algo y unas veces al día; no cada segundo.</li>
+      <li>Necesita código nativo y un APK nuevo: no sale en Expo Go.</li>
+    </ul>
+  </div>
+  <div class="note">
+    <span class="tagline">PARA DECIDIR</span>
+    <h3>Mi recomendación</h3>
+    <ul>
+      <li>Empezar por <b>Android 4 × 2</b> (tareas) y <b>2 × 2 de leche</b>: es donde están la mayoría de los ganaderos.</li>
+      <li>Después el iPhone mediano y la pantalla bloqueada.</li>
+      <li>Dime cuáles te gustan, cuáles sobran y si cambiarías colores o textos.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+const TAG = (fill, txt, dark) => `<svg viewBox="0 0 40 46"><path d="M20 2a7 7 0 0 1 7 7v3h7a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4h7V9a7 7 0 0 1 7-7z" fill="${fill}"/><circle cx="20" cy="9" r="2.6" fill="#fff"/></svg><b style="color:${dark ? "#1B5E20" : "#fff"}">${txt}</b>`;
+const CHECK = `<svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" stroke="#1B5E20" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const COW = (s) => `<svg class="cow" width="${s}" height="${s * .8}" viewBox="0 0 60 48"><ellipse cx="30" cy="30" rx="20" ry="14" fill="#F7F5EF"/><ellipse cx="22" cy="27" rx="6" ry="5" fill="#3E2723"/><ellipse cx="38" cy="34" rx="5" ry="4" fill="#3E2723"/><ellipse cx="30" cy="14" rx="11" ry="10" fill="#F7F5EF"/><ellipse cx="30" cy="19" rx="7" ry="4.5" fill="#F8BBD0"/><circle cx="26" cy="11" r="1.7" fill="#1F2A1F"/><circle cx="34" cy="11" r="1.7" fill="#1F2A1F"/><path d="M19 7c-4-1-6-4-6-6 3 1 5 2 8 3M41 7c4-1 6-4 6-6-3 1-5 2-8 3" fill="#AED581"/><rect x="36" y="2" width="7" height="8" rx="2" fill="#AED581" transform="rotate(20 39 6)"/></svg>`;
+const HILLS = `<svg viewBox="0 0 400 100" preserveAspectRatio="none"><path d="M0 60 C60 30 120 40 180 58 S300 30 400 50 V100 H0z" fill="rgba(174,213,129,.22)"/><path d="M0 78 C80 55 150 70 230 80 S340 62 400 72 V100 H0z" fill="rgba(174,213,129,.32)"/></svg>`;
+
+const FARMS = [
+  { name: "El Roble", tasks: [
+    { id: 1, tag: "452", color: "#AED581", dark: true, who: "Estrella", what: "vacuna aftosa" },
+    { id: 2, tag: "127", color: "#AED581", dark: true, who: "Miel", what: "palpar (45 días servida)" },
+    { id: 3, tag: "CEB", color: "#F7F5EF", who: "Lote Ceba", what: "pesar 12 animales", dark: true },
+    { id: 4, tag: "310", color: "#6D4C41", who: "Tornado", what: "desparasitar" },
+    { id: 5, tag: "088", color: "#AED581", dark: true, who: "Canela", what: "revisar la cojera" },
+  ] },
+  { name: "La Esperanza", tasks: [
+    { id: 11, tag: "021", color: "#AED581", dark: true, who: "Luna", what: "parto esperado hoy" },
+    { id: 12, tag: "HOR", color: "#F7F5EF", who: "Lote Horras", what: "sal mineralizada", dark: true },
+  ] },
+];
+const RETIRO = { id: 99, tag: "205", color: "#C62828", who: "Brisa", what: "en retiro hasta el 21", retiro: true };
+
+let farmAt = 0, mode = "normal", done = new Set(), liters = [186, 92];
+
+const tasksNow = () => (mode === "retiro" && farmAt === 0 ? [RETIRO, ...FARMS[0].tasks] : FARMS[farmAt].tasks.slice());
+
+function ring(el) {
+  const s = +el.dataset.ring, lock = !!el.dataset.lock, r = s / 2 - 5, c = 2 * Math.PI * r;
+  const list = tasksNow().filter((t) => !t.retiro), n = list.length, d = mode === "done" ? n : list.filter((t) => done.has(t.id)).length;
+  const left = n - d, w = lock ? 6 : 7, alert = mode === "retiro" && farmAt === 0;
+  el.innerHTML = `<svg width="${s}" height="${s}"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" stroke="rgba(255,255,255,.2)" stroke-width="${w}" fill="none"/>
+    <circle class="fg" cx="${s / 2}" cy="${s / 2}" r="${r}" stroke="${alert ? "#FFCDD2" : "#AED581"}" stroke-width="${w}" fill="none" stroke-linecap="round"
+    stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - (n ? d / n : 1))}"/></svg>
+    <div class="n"><b style="font-size:${s > 70 ? 24 : 17}px">${left}</b><small>${left === 1 ? "falta" : "faltan"}</small></div>`;
+}
+function taskRow(t) {
+  return `<div class="task ${done.has(t.id) ? "done" : ""} ${t.retiro ? "retiro" : ""}" data-id="${t.id}">
+    <div class="tag">${TAG(t.color, t.tag, t.dark)}</div>
+    <div class="tx"><b>${t.who}</b> <span>· ${t.what}</span></div>
+    ${t.retiro ? `<span style="font-size:15px;padding-right:6px">⚠</span>` : `<button class="chk" aria-label="Marcar ${t.who} como hecho">${CHECK}</button>`}
+  </div>`;
+}
+function render() {
+  const list = tasksNow();
+  const alert = list.find((t) => t.retiro);
+  const pending = mode === "done" ? [] : list.filter((t) => !t.retiro && !done.has(t.id));
+  const allDone = !pending.length && !alert;
+  document.querySelectorAll(".farmName").forEach((e) => (e.textContent = FARMS[farmAt].name));
+  document.querySelectorAll(".farmIdx").forEach((e) => (e.textContent = `${farmAt + 1} de ${FARMS.length}`));
+  document.querySelectorAll("[data-list]").forEach((box) => {
+    const max = +box.dataset.list;
+    // Alerts on top, then what's pending, then what's already marked.
+    const order = [...list.filter((t) => t.retiro), ...list.filter((t) => !t.retiro && !done.has(t.id)), ...list.filter((t) => !t.retiro && done.has(t.id))];
+    box.innerHTML = order.slice(0, max).map(taskRow).join("");
+    const more = box.parentElement.querySelector(".more");
+    if (more) more.textContent = order.length > max ? `y ${order.length - max} más · toca para ver la agenda` : "";
+  });
+  document.querySelectorAll("[data-ring]").forEach(ring);
+  document.querySelectorAll(".w").forEach((w) => w.classList.toggle("allDone", allDone && !w.classList.contains("milk")));
+  const next = pending[0];
+  document.querySelectorAll(".next, .nx").forEach((e) => (e.innerHTML = alert ? `<b>⚠ ${alert.who}</b> en retiro` : next ? `Sigue: <b>${next.who}</b>, ${next.what}` : ""));
+  document.querySelectorAll(".pend").forEach((e) => (e.textContent = pending.length));
+  const total = list.filter((t) => !t.retiro).length;
+  document.querySelectorAll(".barFill").forEach((e) => (e.style.width = `${total ? ((total - pending.length) / total) * 100 : 100}%`));
+  document.querySelectorAll(".lockTitle").forEach((e) => (e.textContent = allDone ? "Todo listo por hoy" : `${pending.length} ${pending.length === 1 ? "tarea" : "tareas"} hoy`));
+  document.querySelectorAll(".lockNext").forEach((e) => (e.textContent = alert ? "⚠ Brisa en retiro hasta el 21 dic" : next ? `${next.who} · ${next.what}` : "Mañana: pesar el lote Ceba"));
+  document.querySelectorAll(".notifTx").forEach((e) => (e.textContent = alert ? "Brisa está en retiro: no vendas su leche hasta el 21 dic." : "Canela termina el retiro hoy: ya puedes vender su leche."));
+  document.querySelectorAll(".liters").forEach((e) => (e.textContent = liters[farmAt]));
+  document.querySelectorAll(".cowSlot").forEach((e) => (e.innerHTML = COW(e.closest(".wa-big, .wi-med") ? 58 : 40)));
+}
+function toast(phone, text) {
+  const t = phone && phone.querySelector(".toast"); if (!t) return;
+  t.textContent = text; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1600);
+}
+function leaves(x, y) {
+  for (let i = 0; i < 9; i++) {
+    const l = document.createElement("i"); l.className = "leaf";
+    l.style.left = `${x - 5}px`; l.style.top = `${y - 5}px`;
+    l.style.setProperty("--dx", `${(Math.random() - .5) * 90}px`); l.style.setProperty("--dy", `${-20 - Math.random() * 60}px`);
+    document.body.appendChild(l); setTimeout(() => l.remove(), 950);
+  }
+}
+function setMode(v) {
+  mode = v;
+  document.querySelectorAll("#segState button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+}
+
+document.addEventListener("click", (e) => {
+  const phone = e.target.closest(".phone");
+  const chk = e.target.closest(".chk");
+  if (chk) {
+    const id = +chk.closest(".task").dataset.id;
+    const was = done.has(id); was ? done.delete(id) : done.add(id);
+    if (!was) { const r = chk.getBoundingClientRect(); leaves(r.left + r.width / 2, r.top + r.height / 2); }
+    const t = tasksNow().find((x) => x.id === id);
+    toast(phone, was ? "Se desmarcó" : `✓ Anotado: ${t.who}, ${t.what}`);
+    return render();
+  }
+  const m = e.target.closest("[data-milk]");
+  if (m) { liters[farmAt] = Math.max(0, liters[farmAt] + +m.dataset.milk); toast(phone, `Leche de hoy: ${liters[farmAt]} L`); return render(); }
+  const f = e.target.closest("[data-farm]");
+  if (f) { farmAt = (farmAt + +f.dataset.farm + FARMS.length) % FARMS.length; return render(); }
+  if (e.target.closest("[data-act=registrar]")) return toast(phone, "Abre TrazAgro en Registrar");
+  if (e.target.closest(".w")) return toast(phone, "Abre TrazAgro en la Agenda");
+});
+document.querySelectorAll("#segState button").forEach((b) => b.addEventListener("click", () => { setMode(b.dataset.v); done.clear(); farmAt = 0; render(); }));
+document.querySelectorAll("#segTime button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#segTime button").forEach((x) => x.classList.toggle("on", x === b));
+  document.body.classList.toggle("night", b.dataset.v === "night");
+  document.querySelectorAll(".time").forEach((t) => (t.textContent = b.dataset.v === "night" ? "7:48" : "6:12"));
+}));
+document.getElementById("reset").addEventListener("click", () => { done.clear(); farmAt = 0; liters = [186, 92]; setMode("normal"); render(); });
+
+document.querySelectorAll(".hills").forEach((h) => (h.innerHTML = HILLS));
+render();
+</script>
+</body>
+</html>

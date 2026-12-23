@@ -1,9 +1,10 @@
 import { Platform } from "react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
 import * as Notifications from "expo-notifications";
-import { agenda, remindersFor, todayDay } from "@trazagro/shared";
+import { agenda, remindersFor, todayDay, trialReminders } from "@trazagro/shared";
 import { getPref, listFarms, loadFarmBundle } from "../db/repo";
 import { listNotes } from "./agendaNotes";
+import { getPlanState } from "./plan";
 
 /**
  * Phone reminders that need neither internet nor server: the agenda (palpar, partos, fin de retiro, vacunas, vencimientos)
@@ -61,6 +62,8 @@ export async function refreshReminders(db: SQLiteDatabase, ask = false): Promise
     const at = `${n.date}T${n.time}`;
     if (farm && at > now) all.push({ farm: farm.name, r: { id: `nota:${n.id}`, at, title: n.title, body: "Recordatorio de tu agenda" } });
   }
+  // The end of the free trial: a week, 3 days and 1 day before, and the last day (the account's, not a farm's).
+  for (const r of trialReminders((await getPlanState(db)).trial, now)) all.push({ farm: "", r });
   all.sort((a, b) => a.r.at.localeCompare(b.r.at));
 
   await Notifications.cancelAllScheduledNotificationsAsync();
@@ -71,7 +74,7 @@ export async function refreshReminders(db: SQLiteDatabase, ask = false): Promise
     const [hh, mm] = time!.split(":").map(Number);
     await Notifications.scheduleNotificationAsync({
       identifier: `${r.id}@${farm}`,
-      content: { title: r.title, body: farms.length > 1 ? `${farm} · ${r.body}` : r.body },
+      content: { title: r.title, body: farm && farms.length > 1 ? `${farm} · ${r.body}` : r.body },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(y!, m! - 1, d!, hh!, mm!), channelId: CHANNEL },
     }).catch(() => undefined);
   }

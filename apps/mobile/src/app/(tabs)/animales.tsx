@@ -14,6 +14,8 @@ import { AnimalSheet } from "../../ui/animales/AnimalSheet";
 import { FiltersSheet, passes, type FilterKey } from "../../ui/animales/FiltersSheet";
 import { OfferNudge } from "../../ui/OfferNudge";
 import { useBrandRefresh } from "../../ui/BrandRefresh";
+import { useDesktop } from "../../ui/web/desktop";
+import { HerdTable } from "../../ui/web/HerdTable";
 
 type Quick = "todos" | "hembras" | "machos" | "alerta" | "prenadas";
 const QUICK: { id: Quick; label: string }[] = [
@@ -49,6 +51,9 @@ export default function AnimalesScreen() {
     return !needle || [a.name, a.tagVisual].some((v) => v?.toLowerCase().includes(needle)) || (!!bare && !!a.rfid?.replace(/\s/g, "").includes(bare));
   });
   const open = rows.find((r) => r.a.id === openId);
+  const desktop = useDesktop();
+  const filtered = !!q || quick !== "todos" || on.size > 0;
+  const empty = { title: filtered ? "Ningún animal con ese filtro" : "Todavía no hay animales", text: filtered ? "Prueba con otro arete, nombre o filtro." : "Registra el primero con el botón Nuevo." };
 
   const header = (
     <>
@@ -103,6 +108,12 @@ export default function AnimalesScreen() {
 
   return (
     <View style={{ flex: 1 }}>
+      {desktop ? (
+        <>
+          {header}
+          {data ? <HerdTable rows={shown} lots={lots} canEdit={canEdit} empty={empty} onChanged={reload} /> : null}
+        </>
+      ) : (
       <FlatList
         data={shown}
         keyExtractor={(r) => r.a.id}
@@ -114,6 +125,7 @@ export default function AnimalesScreen() {
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         renderItem={({ item, index }) => <Row r={item} index={index} onPress={() => setOpenId(item.a.id)} />}
       />
+      )}
       {overlay}
       {canEdit ? <Fab label="Nuevo" accessibilityLabel="Registrar un animal nuevo" onPress={() => router.push({ pathname: "/animal/nuevo", params: { farmId: id } })} /> : null}
 

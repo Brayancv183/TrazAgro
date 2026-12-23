@@ -15,6 +15,7 @@ El panel es la herramienta interna del equipo para manejar el negocio: clientes,
 | **Clientes** (CRM) | Todas las cuentas: buscar, filtrar por etapa o plan y descargar en CSV para Excel. La ficha de cada cliente trae: fincas (solo cuántos animales y personas), etapa, origen, próximo contacto, etiquetas, historial de notas y llamadas, cambio de plan a mano y "Cerrar sus sesiones" si perdió el celular. |
 | **Prospectos** (CRM) | Ganaderos sin cuenta: de la feria, referidos y comités. Se agregan uno por uno o pegando la lista de la feria (nombre, celular, municipio). Cuando uno crea su cuenta con ese celular, el panel lo enlaza con su ficha de cliente. |
 | **Soporte** | Casos abiertos desde la ficha de un cliente o prospecto. Quedan abiertos hasta marcarlos resueltos. |
+| **Pedidos** | Los pedidos de la Tienda: qué piden, para qué finca y el celular. Se pasan de nuevo a cotizado, entregado o cancelado, con una nota que el ganadero ve en la app. |
 | **Planes** | Precios y límites que aplican la app y el servidor, con cuántas cuentas hay en cada plan. |
 | **Ofertas** | Las ofertas que la app muestra en Inicio, la Tienda y cada módulo: crear, editar, pausar, ordenar y borrar. La app las toma al abrirse con señal; sin señal usa la última copia que guardó. |
 | **Veterinarios** | Los registrados en «Veterinarios cerca». Se verifica la tarjeta profesional (COMVEZCOL) antes de aprobarlos: solo los verificados les aparecen a los ganaderos. También se pueden rechazar con el motivo. |
@@ -29,6 +30,18 @@ Si nadie le pone etapa a una cuenta, el panel la calcula sola:
 - **Nuevo** en los demás casos.
 
 El botón "Etapa automática" vuelve a ese cálculo.
+
+## Roles
+
+El rol va pegado al número en `ADMIN_PHONES`: `3001112233` (administrador), `3001112233:ventas` o `3001112233:soporte`. El servidor lo revisa en cada petición, no solo la pantalla. Un rol mal escrito no entra.
+
+| Rol | Qué ve |
+|---|---|
+| **Administrador** | Todo |
+| **Ventas** | Resumen, clientes, seguimiento, prospectos, pedidos y ofertas |
+| **Soporte** | Resumen, clientes, seguimiento, soporte, veterinarios y cerrar sesiones |
+
+Solo el administrador cambia planes, descarga el CSV y ve el registro.
 
 ## Seguridad
 
@@ -75,6 +88,6 @@ UPDATE admin_users SET totp_on = false, totp_secret = NULL, token_version = toke
 
 - [ ] **Cobros automáticos:** cuando estén los pagos por Google Play (RevenueCat), el plan debe cambiar solo. Hoy se pone a mano en la ficha del cliente.
 - [ ] **Precios:** siguen fijos en `packages/shared/src/plans.ts`, porque son provisionales y se definen al final. Si se quieren cambiar desde el panel, la app tendría que leerlos del servidor.
-- [ ] **Roles dentro del panel:** por ahora todo el que entra puede hacer todo. Si entran asesores, darles acceso solo al CRM y no a planes ni ofertas.
+- [x] **Roles dentro del panel** (23 dic): ver «Roles».
 - [ ] **Mensajes a muchos clientes** (por ejemplo, a todos los que están en prueba): con la API oficial de WhatsApp Business, igual que las alertas automáticas.
-- [ ] **Escala:** la lista de clientes se arma completa en el servidor. Sirve bien para miles de cuentas; con decenas de miles toca paginar en la consulta.
+- [x] **Escala** (23 dic): clientes, prospectos, casos, veterinarios y pedidos se buscan en el servidor y llegan de 50 en 50.

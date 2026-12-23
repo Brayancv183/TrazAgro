@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import { SOURCE_NAMES, SOURCES, STAGE_NAMES, STAGES, addDays, type Lead, type Source, type Stage } from "@trazagro/shared";
 import { api } from "../api";
 import { Notes } from "./Notes";
-import { date, Loading, Modal, num, Page, phone, StageBadge, today, useAction, useLoad, whatsapp } from "../ui";
+import { date, Loading, Modal, num, Page, Pager, phone, StageBadge, today, useAction, useLoad, whatsapp } from "../ui";
 
 /** Stages a prospect can be in (an account takes over once they sign up). */
 const LEAD_STAGES = STAGES.filter((s) => ["prospecto", "contactado", "en_prueba", "perdido"].includes(s));
 
 export function Prospectos() {
-  const [q, setQ] = useState({ q: "", stage: "" });
+  const [q, setQ] = useState({ q: "", stage: "", page: 0 });
   const [typed, setTyped] = useState("");
   const [adding, setAdding] = useState<"one" | "many">();
-  const list = useLoad(() => api.leads(q), [q.q, q.stage]);
+  const list = useLoad(() => api.leads(q), [q.q, q.stage, q.page]);
   const t = today();
   return (
     <Page title="Prospectos" sub="Ganaderos que todavía no tienen cuenta: los de la feria, referidos y comités."
@@ -20,22 +20,22 @@ export function Prospectos() {
         <button className="btn" onClick={() => setAdding("one")}>Agregar prospecto</button>
       </>}>
       <div className="card stack">
-        <form className="row" onSubmit={(e) => { e.preventDefault(); setQ({ ...q, q: typed }); }}>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); setQ({ ...q, q: typed, page: 0 }); }}>
           <input className="input search grow" type="search" placeholder="Buscar por nombre, celular o municipio" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Buscar prospectos" />
-          <select className="input" style={{ width: "auto" }} value={q.stage} onChange={(e) => setQ({ ...q, stage: e.target.value })} aria-label="Etapa">
+          <select className="input" style={{ width: "auto" }} value={q.stage} onChange={(e) => setQ({ ...q, stage: e.target.value, page: 0 })} aria-label="Etapa">
             <option value="">Todas las etapas</option>
             {LEAD_STAGES.map((s) => <option key={s} value={s}>{STAGE_NAMES[s]}</option>)}
           </select>
           <button className="btn">Buscar</button>
         </form>
         <Loading error={list.error} loading={list.loading}>
-          {list.data?.length === 0 ? <div className="empty">No hay prospectos. Agrega los contactos de la feria para hacerles seguimiento.</div> : null}
-          {list.data?.length ? (
+          {list.data?.total === 0 ? <div className="empty">{q.q || q.stage ? "No hay prospectos con esos filtros." : "No hay prospectos. Agrega los contactos de la feria para hacerles seguimiento."}</div> : null}
+          {list.data?.rows.length ? (
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Prospecto</th><th>Lugar</th><th>Origen</th><th>Etapa</th><th className="num">Animales</th><th>Próximo contacto</th><th /></tr></thead>
                 <tbody>
-                  {list.data.map((l: Lead) => (
+                  {list.data.rows.map((l: Lead) => (
                     <tr key={l.id} className="click" tabIndex={0} onClick={() => { location.hash = `#/prospectos/${l.id}`; }} onKeyDown={(e) => { if (e.key === "Enter") location.hash = `#/prospectos/${l.id}`; }}>
                       <td><div className="name">{l.name}</div><div className="sub">{l.phone ? phone(l.phone) : "Sin celular"}</div></td>
                       <td className="small">{l.place ?? "—"}</td>
@@ -50,6 +50,7 @@ export function Prospectos() {
               </table>
             </div>
           ) : null}
+          {list.data?.total ? <Pager page={q.page} total={list.data.total} one="prospecto" many="prospectos" onPage={(page) => setQ({ ...q, page })} /> : null}
         </Loading>
       </div>
       {adding === "one" ? <AddLead onClose={() => setAdding(undefined)} done={list.reload} /> : null}

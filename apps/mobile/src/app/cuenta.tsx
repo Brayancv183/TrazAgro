@@ -9,6 +9,7 @@ import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { clearSession, loadSession, saveSession, type Session } from "../lib/session";
 import { getPref, setPref } from "../db/core";
+import { refreshPeople } from "../lib/people";
 import { EXPIRED_PREF } from "../sync/auto";
 import { clearAccountData, conflictDiff, discardRejected, dropConflict, keepMine, runSync, syncStatus, type SyncStatus } from "../sync/engine";
 import { Icon } from "../ui/Icon";
@@ -47,6 +48,7 @@ export default function CuentaScreen() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [erase, setErase] = useState<string>(); // undefined: closed; text: what they typed to confirm
   const [message, setMessage] = useState<Msg>();
+  const [newName, setNewName] = useState<string>(); // undefined: not being edited
 
   const refresh = useCallback(async () => {
     const s = await loadSession();
@@ -90,6 +92,15 @@ export default function CuentaScreen() {
     setCode("");
     const r = await runSync(db, res.token);
     setMessage({ tone: "ok", text: `Listo. Se subieron ${r.pushed} cambios y bajaron ${r.pulled}.` });
+  });
+
+  // The name the team sees next to what this person writes.
+  const saveName = () => act(async () => {
+    const { fullName } = await api.setName(session!.token, newName!.trim());
+    await saveSession({ ...session!, user: { ...session!.user, fullName } });
+    await refreshPeople(db, session!.token).catch(() => undefined);
+    setNewName(undefined);
+    setMessage({ tone: "ok", text: "Nombre guardado. Tu equipo lo ve en lo que anotes." });
   });
 
   const syncNow = () => act(async () => {
@@ -232,7 +243,23 @@ export default function CuentaScreen() {
 
         <Rise index={4}>
           <SoftCard list>
-            <SectionKicker style={{ marginTop: 10, marginBottom: 2 }}>RESPALDO</SectionKicker>
+            <SectionKicker style={{ marginTop: 10, marginBottom: 2 }}>TUS DATOS</SectionKicker>
+            {newName === undefined ? (
+              <ListRow>
+                <View style={{ flex: 1 }}>
+                  <Txt w="semibold" size={15}>{session.user.fullName ?? "Sin nombre todavía"}</Txt>
+                  <Txt size={12} color={colors.textMuted}>Así sales en lo que anotas en la finca</Txt>
+                </View>
+                <Tap accessibilityRole="button" accessibilityLabel="Cambiar mi nombre" onPress={() => setNewName(session.user.fullName ?? "")} hitSlop={8} style={{ minHeight: 44, justifyContent: "center" }}>
+                  <Txt w="bold" size={14} color={colors.link}>{session.user.fullName ? "Cambiar" : "Poner nombre"}</Txt>
+                </Tap>
+              </ListRow>
+            ) : (
+              <ListRow style={{ flexWrap: "wrap" }}>
+                <View style={{ flex: 1, minWidth: 180 }}><PillInput height={48} value={newName} onChangeText={setNewName} maxLength={80} autoCapitalize="words" placeholder="Ej: Pedro Ruiz" accessibilityLabel="Tu nombre" /></View>
+                <Button label="Guardar" disabled={busy || newName.trim().length < 2} onPress={saveName} />
+              </ListRow>
+            )}
             <ListRow>
               <Txt w="semibold" size={15} style={{ flex: 1 }}>Celular</Txt>
               <Txt w="bold" size={15}>{formatPhone(session.user.phone)}</Txt>

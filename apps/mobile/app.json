@@ -73,7 +73,55 @@
           "color": "#1B5E20"
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "react-native-android-widget",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/outfit/500Medium/Outfit_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/outfit/700Bold/Outfit_700Bold.ttf",
+            "./node_modules/@expo-google-fonts/outfit/800ExtraBold/Outfit_800ExtraBold.ttf"
+          ],
+          "widgets": [
+            {
+              "name": "HoyEnLaFinca",
+              "label": "Hoy en la finca",
+              "description": "Tus tareas de hoy, para marcarlas sin abrir la app",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/widgets/hoy.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "CuantoFalta",
+              "label": "Cuánto falta hoy",
+              "description": "Cuántas tareas faltan y cuál sigue",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/widgets/falta.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "LecheDeHoy",
+              "label": "Leche de hoy",
+              "description": "Los litros del día, con +5 y −5",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/widgets/leche.png",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
     ],
     "extra": {
       "router": {

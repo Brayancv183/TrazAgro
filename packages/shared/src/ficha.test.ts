@@ -22,4 +22,22 @@ describe("fichas de varios animales", () => {
     // The single ficha still renders on its own.
     expect(fichaHtml(list[0]!)).toContain("Ficha del animal");
   });
+
+  it("each animal's profile photo goes in its ficha and as a thumbnail in the summary; no photos, no column", () => {
+    const photo = "data:image/jpeg;base64,AAAA";
+    const html = fichasHtml([
+      { animal: cow("a1", "00123", "hembra"), events: [], products: [], today: "2026-12-18", photo },
+      { animal: cow("a2", "00124", "macho"), events: [], products: [], today: "2026-12-18" },
+    ], { today: "2026-12-18" });
+    expect(html.match(/class="th"/g)).toHaveLength(2);
+    expect(html.split(photo).length - 1).toBe(2);
+    expect(html).toContain('class="tagbox"');
+    const none = fichasHtml([{ animal: cow("a2", "00124", "macho"), events: [], products: [], today: "2026-12-18" }], { today: "2026-12-18" });
+    expect(none).not.toContain('class="th"');
+  });
+  it("lists the animal's papers (certificado de pureza) under its name", () => {
+    const html = fichaHtml({ animal: cow("a1", "0452", "hembra"), events: [], products: [], today: "2026-12-18", papers: [{ label: "Certificado de pureza", date: "2026-12-10" }] });
+    expect(html).toContain("Certificado de pureza");
+    expect(fichaHtml({ animal: cow("a1", "0452", "hembra"), events: [], products: [], today: "2026-12-18" })).not.toContain('class="papers"');
+  });
 });

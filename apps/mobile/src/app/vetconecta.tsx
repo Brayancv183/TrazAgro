@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,11 +12,16 @@ import { Segmented } from "../ui/finca/parts";
 import { api, ApiError } from "../lib/api";
 import { loadSession } from "../lib/session";
 import { Icon } from "../ui/Icon";
-import { Button, Txt } from "../ui/kit";
+import { Button, Chip, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { CuentaHeader, StatusCard } from "../ui/cuenta/parts";
 
 type Msg = { role: "user" | "assistant"; content: string };
+
+/** The conversation stays on this phone until «Nueva conversación» or signing out (clearAccountData). */
+const CHAT = "vet_chat";
+const KEEP = 60;
+const MAX_QUESTION = 2000;
 
 const SUGGESTIONS = [
   "Una vaca no quiere comer y tiene la nariz seca",
@@ -39,6 +44,23 @@ export default function VetConectaScreen() {
   const [tab, setTab] = useState<"ia" | "consulta" | "cerca">("ia");
   const db = useSQLiteContext();
   const month = todayDay().slice(0, 7);
+  const [confirmNew, setConfirmNew] = useState(false);
+  useEffect(() => {
+    getPref(db, CHAT).then((raw) => {
+      const saved = JSON.parse(raw ?? "[]") as Msg[];
+      // A question sent before this finished reading stays.
+      if (Array.isArray(saved) && saved.length) setMessages((now) => (now.length ? now : saved));
+    }).catch(() => undefined);
+  }, [db]);
+
+  async function newChat() {
+    if (!confirmNew) return setConfirmNew(true);
+    await setPref(db, CHAT, "[]");
+    setMessages([]);
+    setError(undefined);
+    setConfirmNew(false);
+  }
+
   const { data: quota, reload: reloadQuota } = useDbQuery(async (d) => ({
     plan: effectivePlan(await getPlanState(d)),
     used: Number((await getPref(d, `ia:${month}`)) ?? "0"),
@@ -56,10 +78,15 @@ export default function VetConectaScreen() {
     setText("");
     setError(undefined);
     setBusy(true);
+    setConfirmNew(false);
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
     try {
-      const { answer } = await api.vetAsk(session.token, next);
-      setMessages([...next, { role: "assistant", content: answer }]);
+      // The server reads the end of a long conversation: sending the last messages is enough.
+      const { answer } = await api.vetAsk(session.token, next.slice(-20));
+      const done: Msg[] = [...next, { role: "assistant", content: answer }];
+      // Saved before showing it: if the person already left the screen, the answer waits here.
+      await setPref(db, CHAT, JSON.stringify(done.slice(-KEEP)));
+      setMessages(done);
       await setPref(db, `ia:${month}`, String((quota?.used ?? 0) + 1));
       reloadQuota();
     } catch (e) {
@@ -108,6 +135,12 @@ export default function VetConectaScreen() {
             </View>
           </Rise>
 
+          {messages.length ? (
+            <View style={{ flexDirection: "row", justifyContent: "center", gap: 8 }}>
+              <Chip label={confirmNew ? "Sí, borrar y empezar otra" : "Nueva conversación"} active={confirmNew} onPress={busy ? undefined : newChat} />
+              {confirmNew ? <Chip label="No" onPress={() => setConfirmNew(false)} /> : null}
+            </View>
+          ) : null}
           {!messages.length ? (
             <Rise index={1}>
               <View style={s.intro}>
@@ -162,7 +195,7 @@ export default function VetConectaScreen() {
           </ScrollView>
         ) : null}
         <View style={s.composer}>
-          <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor={colors.hint} multiline
+          <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={setText} placeholder="Escribe tu pregunta" placeholderTextColor={colors.hint} multiline maxLength={MAX_QUESTION}
             accessibilityLabel="Tu pregunta" onSubmitEditing={() => send()}
             style={[s.input, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
           <Tap accessibilityRole="button" accessibilityLabel="Enviar" disabled={!canSend} onPress={() => send()} style={s.send}>

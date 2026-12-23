@@ -1,7 +1,7 @@
 // Data helpers for the farm screens (fincas, lotes, costos, reportes, ICA). Reads only through repo.ts.
 import type { SQLiteDatabase } from "expo-sqlite";
-import {
-  addDays, categoryOf, farmAlerts, inWithdrawal, noveltiesFor, shortDate, todayDay, weightSummary, withdrawalFor,
+import { calvingDates,
+  addDays, appliedProduct, categoryOf, farmAlerts, inWithdrawal, noveltiesFor, shortDate, todayDay, weightSummary, withdrawalFor,
   type Movement,
 } from "@trazagro/shared";
 import { getPref, listLots, listMilk, loadFarmBundle, setPref } from "./repo";
@@ -100,7 +100,7 @@ export async function exportReport(db: SQLiteDatabase, farmId: string, kind: Rep
     const rows = b.animals.filter((a) => !opts.onlyActive || a.status === "activo").sort((x, y) => (x.tagVisual ?? "").localeCompare(y.tagVisual ?? "")).map((a) => {
       const ev = b.events.filter((e) => e.animalId === a.id);
       const w = weightSummary(ev);
-      return csvRow([a.tagVisual, a.rfid, a.name, a.sex, a.breed, a.birthDate, categoryOf(a.sex, a.birthDate, ev.filter((e) => e.type === "parto").length, today),
+      return csvRow([a.tagVisual, a.rfid, a.name, a.sex, a.breed, a.birthDate, categoryOf(a.sex, a.birthDate, calvingDates(ev).length, today),
         lots.find((l) => l.id === a.lotId)?.name, a.origin, w.lastKg, w.lastDate, STATUS[a.status]]);
     });
     r = await shareText(`Inventario ${b.farm.name}`, [csvRow(["Arete", "RFID", "Nombre", "Sexo", "Raza", "Nacimiento", "Categoría", "Lote", "Origen", "Último peso (kg)", "Fecha peso", "Estado"]), ...rows].join("\n"), `Inventario_${slug}_${today}.csv`);
@@ -128,7 +128,7 @@ export async function exportReport(db: SQLiteDatabase, farmId: string, kind: Rep
       ...retiro.map(({ a, w }) => `· ${name(a.id)}: leche hasta ${w.milkUntil ? shortDate(w.milkUntil) : "—"}, carne hasta ${w.meatUntil ? shortDate(w.meatUntil) : "—"}`),
       "",
       "APLICACIONES (90 días):",
-      ...recent.map((e) => `· ${shortDate(e.date)} ${EVENT_LABEL[e.type] ?? e.type} — ${name(e.animalId)} — ${b.products.find((p) => p.id === e.productId)?.name ?? ""} ${e.dose ?? ""}`.trim()),
+      ...recent.map((e) => `· ${shortDate(e.date)} ${EVENT_LABEL[e.type] ?? e.type} — ${name(e.animalId)} — ${appliedProduct(e, b.products)?.name ?? ""} ${e.dose ?? ""}`.trim()),
       "",
       "Generado con TrazAgro",
     ].join("\n");

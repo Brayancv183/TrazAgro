@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, YEAR_MONTHS, radius } from "@trazagro/shared";
+import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, trialStatus, trialText, YEAR_MONTHS, radius } from "@trazagro/shared";
 import { effectivePlan, getPlanState } from "../lib/plan";
 import { useDbQuery } from "../lib/useDb";
 import { useFarm } from "../lib/farm";
@@ -22,6 +22,7 @@ export default function SuscripcionScreen() {
   const { data: state } = useDbQuery((d) => getPlanState(d), []);
   const current = state ? effectivePlan(state, today) : undefined;
   const onTrial = !!state?.trial && state.trial.until >= today;
+  const trial = trialStatus(state?.trial, today);
   const [yearly, setYearly] = useState(false);
   const [asked, setAsked] = useState<string>();
   const price = (m: number) => money(yearly ? m * YEAR_MONTHS : m);
@@ -62,6 +63,7 @@ export default function SuscripcionScreen() {
             <Txt w="extrabold" size={24} color={colors.onDark} style={{ letterSpacing: -0.5 }}>
               {onTrial ? "$0 " : current && current.month ? `${price(current.month)} ` : "$0 "}<Txt w="bold" size={14} color={colors.onDarkMuted}>{onTrial ? `hasta el ${shortDate(state!.trial!.until)}` : current && current.month ? per : "para siempre"}</Txt>
             </Txt>
+            {trial ? <View style={[s.badge, { alignSelf: "flex-start" }]}><Txt w="extrabold" size={12} color={colors.selva}>{trialText(trial)}</Txt></View> : null}
             <Txt size={13} color={colors.onDarkMuted} style={{ lineHeight: 19 }}>
               {current ? `${current.animals === null ? "Animales ilimitados" : `Hasta ${current.animals} animales`} · ${current.farms === null ? "fincas ilimitadas" : `hasta ${current.farms} ${current.farms === 1 ? "finca" : "fincas"}`}${current.storeDiscount ? ` · ${current.storeDiscount} % en la Tienda` : ""}. Si pasas el tope, tus datos nunca se bloquean.` : ""}
             </Txt>
