@@ -1,5 +1,6 @@
 import type { PlanId } from "./plans";
 import type { Offer } from "./catalog";
+import type { CloudOrder } from "./orders";
 
 /**
  * TrazAgro admin panel (apps/admin) and its server routes (apps/backend/src/admin.ts): types both sides share.
@@ -25,7 +26,31 @@ export const SOURCE_NAMES: Record<Source, string> = {
   app: "Se registró solo", feria: "Feria", referido: "Referido", comite: "Comité / asociación", redes: "Redes sociales", pagina: "Página web", otro: "Otro",
 };
 
-export interface AdminMe { phone: string; name?: string }
+/**
+ * What each person may do in the panel. The server checks it on every request; the panel only hides the rest.
+ * "administrador" does everything; "ventas" sells and follows up; "soporte" helps clients and never sees the revenue.
+ */
+export const ADMIN_ROLES = ["administrador", "ventas", "soporte"] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+export const ADMIN_ROLE_NAMES: Record<AdminRole, string> = { administrador: "Administrador", ventas: "Ventas", soporte: "Soporte" };
+
+export const ADMIN_AREAS = ["resumen", "clientes", "seguimiento", "prospectos", "soporte", "pedidos", "veterinarios", "ofertas", "planes", "sesiones", "descargas", "registro"] as const;
+export type AdminArea = (typeof ADMIN_AREAS)[number];
+const ADMIN_CAN: Record<AdminRole, readonly AdminArea[]> = {
+  administrador: ADMIN_AREAS,
+  ventas: ["resumen", "clientes", "seguimiento", "prospectos", "pedidos", "ofertas"],
+  soporte: ["resumen", "clientes", "seguimiento", "soporte", "veterinarios", "sesiones"],
+};
+export const adminCan = (role: AdminRole, area: AdminArea) => ADMIN_CAN[role].includes(area);
+
+export interface AdminMe { phone: string; name?: string; role: AdminRole }
+
+/** Lists of the panel come 50 at a time. */
+export const ADMIN_PAGE = 50;
+export interface Paged<T> { total: number; rows: T[] }
+
+/** An order of the Tienda as the panel sees it. */
+export interface AdminOrder extends CloudOrder { phone: string; name?: string; clientId: string; farmName?: string; place?: string }
 
 export interface AdminLoginStep {
   /** Short-lived pass for the second step (5 minutes). */
@@ -38,9 +63,9 @@ export interface AdminStats {
   users: number; new7: number; new30: number; active7: number; active30: number;
   farms: number; animals: number;
   plans: Record<PlanId, number>; trials: number;
-  /** Monthly revenue of paid plans in force today (COP), trials not counted. */
-  mrr: number;
-  vetsPending: number; openCases: number; followUps: number; leads: number;
+  /** Monthly revenue of paid plans in force today (COP), trials not counted. Only for administrators. */
+  mrr?: number;
+  vetsPending: number; openCases: number; followUps: number; leads: number; newOrders: number;
   vetQuestions30: number; sms24: number;
   /** New accounts per week, oldest first: [monday "YYYY-MM-DD", count]. */
   weekly: [string, number][];

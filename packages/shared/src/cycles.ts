@@ -1,5 +1,5 @@
 import type { Animal, AnimalEvent, Product } from "./domain";
-import { monthsBetween } from "./rules";
+import { appliedProduct, monthsBetween } from "./rules";
 
 /**
  * Official vaccination coverage as the ICA asks for it, instead of "any vaccine in the last year":
@@ -10,11 +10,11 @@ import { monthsBetween } from "./rules";
 export interface Coverage { label: string; vaccinated: number; total: number }
 
 const isAftosa = (name: string) => /aftosa/i.test(name);
-const isBrucelosis = (name: string) => /brucel|rb ?51|b ?19/i.test(name);
+export const isBrucelosis = (name: string) => /brucel|rb ?51|b ?19/i.test(name);
 
 function vaccinatedWith(events: AnimalEvent[], products: Product[], test: (name: string) => boolean, from = "0000") {
-  const ids = new Set(products.filter((p) => test(p.name)).map((p) => p.id));
-  return new Set(events.filter((e) => e.type === "vacuna" && e.productId && ids.has(e.productId) && e.date >= from).map((e) => e.animalId));
+  const byId = new Map(products.map((p) => [p.id, p]));
+  return new Set(events.filter((e) => e.type === "vacuna" && e.date >= from && test(appliedProduct(e, byId)?.name ?? "")).map((e) => e.animalId));
 }
 
 export function aftosaCycle(animals: Animal[], events: AnimalEvent[], products: Product[], today: string): Coverage {

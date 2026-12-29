@@ -1,13 +1,15 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
-  addDays, mondayOf, normalizePhone, NOTE_KINDS, PLANS, SOURCES, STAGES, todayDay,
-  type AdminStats, type AdminVet, type AuditEntry, type ClientDetail, type ClientFarm, type ClientRow, type Lead, type Note, type PlanId, type Source, type Stage,
+  addDays, ADMIN_PAGE, ADMIN_ROLES, adminCan, mondayOf, normalizePhone, ORDER_STATUSES, NOTE_KINDS, PLANS, SOURCES, STAGES, todayDay, trialInForce,
+  type AdminArea, type AdminMe, type AdminOrder, type AdminRole, type Paged, type AdminStats, type AdminVet, type AuditEntry, type ClientDetail, type ClientFarm, type ClientRow, type Lead, type Note, type PlanId, type Source, type Stage,
 } from "@trazagro/shared";
 import { consumeCode } from "./auth";
 import type { Db } from "./db";
 import { listOffers, OfferBody } from "./offers";
+import { toOrder, type OrderSql } from "./orders";
 import { effective, type ServerPlan } from "./plans";
+import { applySavedDays } from "./referrals";
 import { fixedWindow } from "./rateLimit";
 import { matchStep, newSecret, otpauthUri, seal, unseal } from "./totp";
 
@@ -17,6 +19,8 @@ import { matchStep, newSecret, otpauthUri, seal, unseal } from "./totp";
  * Who gets in: only the phones in ADMIN_PHONES, in two steps — the SMS code of the app, then the code of an
  * authenticator app (set up with a QR the first time). The session lasts 8 hours and is not an app session: app
  * routes refuse it and admin routes refuse app sessions. Removing a phone from ADMIN_PHONES shuts it out at once.
+ * Each phone has a role (administrador, ventas or soporte): every route says which area it belongs to and the server
+ * checks it, whatever the panel shows.
  *
  * What it shows: contact data, plan, counts and the CRM notes; never a farm's animals, events or money (Ley 1581,
  * data minimization). Every look at a client and every change is written to admin_audit with who and when.
@@ -60,7 +64,7 @@ const serverPlan = (r?: SubRow | null): ServerPlan => !r?.plan ? { plan: "gratis
 
 /** Stage when nobody set one: from the plan, and "en riesgo" when someone with a plan stops opening the app. */
 export function autoStage(s: ServerPlan, lastSeen: string | undefined, today = todayDay()): Stage {
-  const trial = !!s.trial && s.trial.until >= today;
+  const trial = !!trialInForce(s, today);
   const paying = !trial && effective(s, today).id !== "gratis";
   if ((trial || paying) && lastSeen && lastSeen.slice(0, 10) < addDays(today, -14)) return "en_riesgo";
   if (trial) return "en_prueba";
@@ -97,7 +101,7 @@ async function clientRows(db: Db, onlyId?: string): Promise<(ClientRow & { trial
     const lastSeen = iso(r.last_seen_at);
     return {
       id: r.id, phone: r.phone, name: r.full_name ?? undefined, createdAt: iso(r.created_at)!, lastSeen,
-      plan: s.plan, effective: effective(s, today).id, until: s.until, trialUntil: s.trial && s.trial.until >= today ? s.trial.until : undefined,
+      plan: s.plan, effective: effective(s, today).id, until: s.until, trialUntil: trialInForce(s, today)?.until,
       stage: (r.stage as Stage | null) ?? autoStage(s, lastSeen, today), source: (r.source as Source | null) ?? undefined,
       nextContact: r.next_contact ?? undefined, tags: Array.isArray(r.tags) ? r.tags : [],
       farms: r.farms, animals: r.animals, place: r.place || undefined, openCases: r.open_cases, trialUsed: !!r.trial_used,
@@ -131,7 +135,14 @@ const cell = (v: unknown) => {
 };
 
 export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adminPhones: string[]) {
-  const allowed = new Set(adminPhones.map((p) => normalizePhone(p)).filter((p): p is string => !!p));
+  const allowed = new Map<string, AdminRole>();
+  for (const entry of adminPhones) {
+    const [number = "", role = "administrador"] = entry.split(":").map((x) => x.trim());
+    const phone = normalizePhone(number);
+    // A role written wrong must not end up giving full access.
+    if (phone && ADMIN_ROLES.includes(role as AdminRole)) allowed.set(phone, role as AdminRole);
+    else app.log.error(`ADMIN_PHONES: no se entiende una de las entradas (rol «${role}»); ese número no entra al panel`);
+  }
   const loginLimit = fixedWindow(20, 15 * 60_000);
   const totpLimit = fixedWindow(5, 15 * 60_000);
 
@@ -157,7 +168,19 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     const [a] = await db.query<{ token_version: number }>("SELECT token_version FROM admin_users WHERE phone = $1", [req.user.phone]);
     if (!a || a.token_version !== (req.user.v ?? 0)) return reply.code(401).send({ error: "Se cerró la sesión del panel. Entra de nuevo." });
   });
+  const roleOf = (req: FastifyRequest) => allowed.get(req.user.phone)!;
+  /** Any person of the panel. */
   const guard = { onRequest: [app.admin] };
+  /** Only the roles with one of these areas. */
+  const only = (...areas: AdminArea[]) => ({
+    onRequest: [app.admin, async (req: FastifyRequest, reply: FastifyReply) => {
+      if (!reply.sent && !areas.some((a) => adminCan(roleOf(req), a))) return reply.code(403).send({ error: "Tu rol en el panel no permite esto" });
+    }],
+  });
+  const paged = <T,>(list: T[], page?: string): Paged<T> => {
+    const p = Math.max(0, Number(page ?? 0) || 0);
+    return { total: list.length, rows: list.slice(p * ADMIN_PAGE, (p + 1) * ADMIN_PAGE) };
+  };
 
   // ── Entrar: código SMS y después el código de la app autenticadora ──────────────────────────────
   app.post("/admin/auth/verify", async (req, reply) => {
@@ -220,10 +243,10 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
-  app.get("/admin/me", guard, async (req) => ({ phone: req.user.phone }));
+  app.get("/admin/me", guard, async (req) => ({ phone: req.user.phone, role: roleOf(req) }) satisfies AdminMe);
 
   // ── Resumen ──────────────────────────────────────────────────────────────────────────────────
-  app.get("/admin/stats", guard, async () => {
+  app.get("/admin/stats", only("resumen"), async (req) => {
     const today = todayDay();
     const [u] = await db.query<{ users: number; new7: number; new30: number; active7: number; active30: number }>(
       `SELECT COUNT(*)::int AS users,
@@ -239,7 +262,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
       const s = serverPlan(r);
       const now = effective(s, today);
       plans[now.id] += 1;
-      if (s.trial && s.trial.until >= today) trials += 1;
+      if (trialInForce(s, today)) trials += 1;
       else mrr += now.month;
     }
     plans.gratis += (u?.users ?? 0) - subs.length;
@@ -254,7 +277,8 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
       users: u?.users ?? 0, new7: u?.new7 ?? 0, new30: u?.new30 ?? 0, active7: u?.active7 ?? 0, active30: u?.active30 ?? 0,
       farms: await one("SELECT COUNT(DISTINCT farm_id)::int AS n FROM farm_members"),
       animals: await one("SELECT COUNT(*)::int AS n FROM records WHERE table_name = 'animals' AND COALESCE(payload->>'status', 'activo') = 'activo'"),
-      plans, trials, mrr,
+      plans, trials, mrr: roleOf(req) === "administrador" ? mrr : undefined,
+      newOrders: await one("SELECT COUNT(*)::int AS n FROM orders WHERE status = 'nuevo'"),
       vetsPending: await one("SELECT COUNT(*)::int AS n FROM vets WHERE NOT verified AND reviewed_at IS NULL"),
       openCases: await one("SELECT COUNT(*)::int AS n FROM crm_notes WHERE kind = 'soporte' AND resolved IS NOT TRUE"),
       followUps: await one(`SELECT ((SELECT COUNT(*) FROM crm WHERE next_contact <= CURRENT_DATE)
@@ -268,7 +292,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
   });
 
   /** People to call: clients and prospects whose next contact is today or earlier, then the next 7 days. */
-  app.get("/admin/followups", guard, async () => {
+  app.get("/admin/followups", only("seguimiento"), async () => {
     const clients = await db.query<{ id: string; phone: string; full_name: string | null; next_contact: string; stage: string | null }>(
       `SELECT u.id, u.phone, u.full_name, c.next_contact::text, c.stage FROM crm c JOIN users u ON u.id = c.user_id
        WHERE c.next_contact <= CURRENT_DATE + 7 ORDER BY c.next_contact`);
@@ -292,14 +316,13 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return list;
   };
 
-  app.get<{ Querystring: { q?: string; stage?: string; plan?: string; sort?: string; page?: string } }>("/admin/clients", guard, async (req) => {
+  app.get<{ Querystring: { q?: string; stage?: string; plan?: string; sort?: string; page?: string } }>("/admin/clients", only("clientes"), async (req) => {
     const list = filterClients((await clientRows(db)).map(({ trialUsed: _t, ...r }) => r), req.query);
-    const page = Math.max(0, Number(req.query.page ?? 0) || 0);
     await logView(req, "vio la lista de clientes", undefined, req.query.q ? { buscar: req.query.q } : undefined);
-    return { total: list.length, rows: list.slice(page * 50, page * 50 + 50) };
+    return paged(list, req.query.page);
   });
 
-  app.get<{ Querystring: { q?: string; stage?: string; plan?: string; sort?: string } }>("/admin/clients.csv", guard, async (req, reply) => {
+  app.get<{ Querystring: { q?: string; stage?: string; plan?: string; sort?: string } }>("/admin/clients.csv", only("descargas"), async (req, reply) => {
     const list = filterClients(await clientRows(db), req.query);
     await log(req, "descargó la lista de clientes", undefined, { filas: list.length });
     const head = ["Nombre", "Celular", "Lugar", "Plan", "Plan hoy", "Etapa", "Origen", "Fincas", "Animales", "Próximo contacto", "Última vez", "Se registró"];
@@ -308,7 +331,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
       .send(`﻿${[head.map(cell).join(","), ...lines].join("\r\n")}`);
   });
 
-  app.get<{ Params: { id: string } }>("/admin/clients/:id", guard, async (req, reply) => {
+  app.get<{ Params: { id: string } }>("/admin/clients/:id", only("clientes"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(404).send({ error: "No existe ese cliente" });
     const [row] = await clientRows(db, req.params.id);
     if (!row) return reply.code(404).send({ error: "No existe ese cliente" });
@@ -334,7 +357,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
 
   const userExists = async (id: string) => Id.safeParse(id).success && !!(await db.query("SELECT 1 FROM users WHERE id = $1", [id]))[0];
 
-  app.patch<{ Params: { id: string } }>("/admin/clients/:id/crm", guard, async (req, reply) => {
+  app.patch<{ Params: { id: string } }>("/admin/clients/:id/crm", only("seguimiento"), async (req, reply) => {
     const body = CrmBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos no válidos" });
     if (!(await userExists(req.params.id))) return reply.code(404).send({ error: "No existe ese cliente" });
@@ -356,7 +379,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
   });
 
   /** Sets the plan by hand (payments by transfer or convenio, until Google Play billing exists). */
-  app.patch<{ Params: { id: string } }>("/admin/clients/:id/plan", guard, async (req, reply) => {
+  app.patch<{ Params: { id: string } }>("/admin/clients/:id/plan", only("planes"), async (req, reply) => {
     const body = PlanBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Revisa el plan y la fecha" });
     if (!(await userExists(req.params.id))) return reply.code(404).send({ error: "No existe ese cliente" });
@@ -368,12 +391,14 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
       await db.query("UPDATE subscriptions SET trial_plan = $2, trial_until = $3, trial_used = trial_used OR $4 WHERE user_id = $1",
         [req.params.id, trial?.plan ?? null, trial?.until ?? null, !!trial]);
     }
+    // A free month won by inviting while the plan had no end date: now there may be something to extend.
+    await applySavedDays(db, req.params.id);
     await log(req, "cambió el plan de un cliente", req.params.id, body.data);
     return { ok: true };
   });
 
   /** Ends every session of the client's account (a stolen phone, at their request). */
-  app.post<{ Params: { id: string } }>("/admin/clients/:id/logout", guard, async (req, reply) => {
+  app.post<{ Params: { id: string } }>("/admin/clients/:id/logout", only("sesiones"), async (req, reply) => {
     if (!(await userExists(req.params.id))) return reply.code(404).send({ error: "No existe ese cliente" });
     await db.query("UPDATE users SET token_version = token_version + 1 WHERE id = $1", [req.params.id]);
     await log(req, "cerró las sesiones de un cliente", req.params.id);
@@ -392,12 +417,12 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return toNote(n!);
   };
 
-  app.post<{ Params: { id: string } }>("/admin/clients/:id/notes", guard, async (req, reply) => {
+  app.post<{ Params: { id: string } }>("/admin/clients/:id/notes", only("seguimiento"), async (req, reply) => {
     if (!(await userExists(req.params.id))) return reply.code(404).send({ error: "No existe ese cliente" });
     return addNote(req, reply, { user: req.params.id });
   });
 
-  app.patch<{ Params: { id: string } }>("/admin/notes/:id", guard, async (req, reply) => {
+  app.patch<{ Params: { id: string } }>("/admin/notes/:id", only("seguimiento"), async (req, reply) => {
     const body = NoteEdit.safeParse(req.body);
     if (!body.success || !Id.safeParse(req.params.id).success) return reply.code(400).send({ error: "Datos no válidos" });
     const [n] = await db.query<{ kind: string }>("SELECT kind FROM crm_notes WHERE id = $1", [req.params.id]);
@@ -408,32 +433,37 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
-  app.delete<{ Params: { id: string } }>("/admin/notes/:id", guard, async (req, reply) => {
+  app.delete<{ Params: { id: string } }>("/admin/notes/:id", only("seguimiento"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(404).send({ error: "No existe esa nota" });
+    const [n] = await db.query<{ admin_phone: string }>("SELECT admin_phone FROM crm_notes WHERE id = $1", [req.params.id]);
+    if (n && n.admin_phone !== req.user.phone && roleOf(req) !== "administrador") return reply.code(403).send({ error: "Solo quien la escribió o un administrador borra esa nota" });
     await db.query("DELETE FROM crm_notes WHERE id = $1", [req.params.id]);
     await log(req, "borró una nota", req.params.id);
     return { ok: true };
   });
 
-  app.get<{ Querystring: { status?: string } }>("/admin/cases", guard, async (req) => {
+  app.get<{ Querystring: { status?: string; page?: string } }>("/admin/cases", only("soporte"), async (req) => {
     const open = req.query.status !== "todos";
-    const rows = await db.query<NoteSql>(`${NOTE_SELECT} WHERE n.kind = 'soporte' ${open ? "AND n.resolved IS NOT TRUE" : ""} ORDER BY n.resolved IS TRUE, n.created_at DESC LIMIT 300`);
-    return rows.map(toNote);
+    const where = `n.kind = 'soporte' ${open ? "AND n.resolved IS NOT TRUE" : ""}`;
+    const [count] = await db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM crm_notes n WHERE ${where}`);
+    const page = Math.max(0, Math.trunc(Number(req.query.page ?? 0)) || 0);
+    const rows = await db.query<NoteSql>(`${NOTE_SELECT} WHERE ${where} ORDER BY n.resolved IS TRUE, n.created_at DESC LIMIT $1 OFFSET $2`, [ADMIN_PAGE, page * ADMIN_PAGE]);
+    return { total: count?.n ?? 0, rows: rows.map(toNote) } satisfies Paged<Note>;
   });
 
   // ── Prospectos ───────────────────────────────────────────────────────────────────────────────
   const leadPhone = (p: string | null | undefined): string | null | false => (p ? normalizePhone(p) ?? false : null);
 
-  app.get<{ Querystring: { q?: string; stage?: string } }>("/admin/leads", guard, async (req) => {
+  app.get<{ Querystring: { q?: string; stage?: string; page?: string } }>("/admin/leads", only("prospectos"), async (req) => {
     const rows = (await db.query<LeadSql>(`${LEAD_SELECT} ORDER BY l.created_at DESC`)).map(toLead);
     const needle = (req.query.q ?? "").trim().toLowerCase();
     const digits = needle.replace(/\D/g, "");
     await logView(req, "vio la lista de prospectos");
-    return rows.filter((l) => (!req.query.stage || l.stage === req.query.stage) &&
-      (!needle || l.name.toLowerCase().includes(needle) || (l.place ?? "").toLowerCase().includes(needle) || (digits.length >= 3 && (l.phone ?? "").includes(digits))));
+    return paged(rows.filter((l) => (!req.query.stage || l.stage === req.query.stage) &&
+      (!needle || l.name.toLowerCase().includes(needle) || (l.place ?? "").toLowerCase().includes(needle) || (digits.length >= 3 && (l.phone ?? "").includes(digits)))), req.query.page);
   });
 
-  app.get<{ Params: { id: string } }>("/admin/leads/:id", guard, async (req, reply) => {
+  app.get<{ Params: { id: string } }>("/admin/leads/:id", only("prospectos"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(404).send({ error: "No existe ese prospecto" });
     const [l] = await db.query<LeadSql>(`${LEAD_SELECT} WHERE l.id = $1`, [req.params.id]);
     if (!l) return reply.code(404).send({ error: "No existe ese prospecto" });
@@ -442,7 +472,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ...toLead(l), notes: notes.map(toNote) } satisfies Lead;
   });
 
-  app.post("/admin/leads", guard, async (req, reply) => {
+  app.post("/admin/leads", only("prospectos"), async (req, reply) => {
     const body = LeadBody.safeParse(req.body);
     const phone = body.success ? leadPhone(body.data.phone) : false;
     if (!body.success || phone === false) return reply.code(400).send({ error: body.success ? "El celular no es válido" : "Revisa el nombre y los datos" });
@@ -455,7 +485,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
   });
 
   /** A list pasted from the feria sheet: one prospect per row; numbers already listed are skipped. */
-  app.post("/admin/leads/bulk", guard, async (req, reply) => {
+  app.post("/admin/leads/bulk", only("prospectos"), async (req, reply) => {
     const body = LeadBulk.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Cada fila necesita al menos un nombre" });
     let added = 0, skipped = 0;
@@ -470,7 +500,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { added, skipped };
   });
 
-  app.patch<{ Params: { id: string } }>("/admin/leads/:id", guard, async (req, reply) => {
+  app.patch<{ Params: { id: string } }>("/admin/leads/:id", only("prospectos"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(404).send({ error: "No existe ese prospecto" });
     const body = LeadBody.partial().safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos no válidos" });
@@ -487,14 +517,14 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
-  app.delete<{ Params: { id: string } }>("/admin/leads/:id", guard, async (req, reply) => {
+  app.delete<{ Params: { id: string } }>("/admin/leads/:id", only("prospectos"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(404).send({ error: "No existe ese prospecto" });
     await db.query("DELETE FROM leads WHERE id = $1", [req.params.id]);
     await log(req, "borró un prospecto", req.params.id);
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>("/admin/leads/:id/notes", guard, async (req, reply) => {
+  app.post<{ Params: { id: string } }>("/admin/leads/:id/notes", only("prospectos"), async (req, reply) => {
     if (!Id.safeParse(req.params.id).success || !(await db.query("SELECT 1 FROM leads WHERE id = $1", [req.params.id]))[0]) {
       return reply.code(404).send({ error: "No existe ese prospecto" });
     }
@@ -502,22 +532,22 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
   });
 
   // ── Veterinarios de VetConecta ───────────────────────────────────────────────────────────────
-  app.get<{ Querystring: { status?: string } }>("/admin/vets", guard, async (req) => {
+  app.get<{ Querystring: { status?: string; page?: string } }>("/admin/vets", only("veterinarios"), async (req) => {
     const rows = await db.query<{ id: string; name: string; license: string; phone: string; municipality: string; department: string; services: string[]; verified: boolean; reviewed_at: Date | null; review_note: string | null; created_at: Date; user_phone: string }>(
       `SELECT v.id, v.name, v.license, v.phone, v.municipality, v.department, v.services, v.verified, v.reviewed_at, v.review_note, v.created_at, u.phone AS user_phone
        FROM vets v JOIN users u ON u.id = v.user_id ORDER BY v.verified, v.reviewed_at IS NOT NULL, v.created_at DESC`);
     const status = req.query.status ?? "pendientes";
     await logView(req, "vio los veterinarios");
-    return rows
+    return paged(rows
       .filter((v) => status === "todos" || (status === "pendientes" ? !v.verified && !v.reviewed_at : status === "verificados" ? v.verified : !v.verified && !!v.reviewed_at))
       .map((v): AdminVet => ({
         id: v.id, name: v.name, license: v.license, phone: v.phone, place: `${v.municipality}, ${v.department}`, services: Array.isArray(v.services) ? v.services : [],
         verified: v.verified, reviewedAt: iso(v.reviewed_at), reviewNote: v.review_note ?? undefined, createdAt: iso(v.created_at)!, userPhone: v.user_phone,
-      }));
+      })), req.query.page);
   });
 
   /** Approve after checking the tarjeta profesional (COMVEZCOL), or turn it down with the reason. */
-  app.post<{ Params: { id: string } }>("/admin/vets/:id/review", guard, async (req, reply) => {
+  app.post<{ Params: { id: string } }>("/admin/vets/:id/review", only("veterinarios"), async (req, reply) => {
     const body = Review.safeParse(req.body);
     if (!body.success || !Id.safeParse(req.params.id).success) return reply.code(400).send({ error: "Datos no válidos" });
     const [v] = await db.query<{ id: string }>("UPDATE vets SET verified = $2, reviewed_at = now(), review_note = $3 WHERE id = $1 RETURNING id",
@@ -527,11 +557,42 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
+  // ── Pedidos de la Tienda ──
+  app.get<{ Querystring: { status?: string; q?: string; page?: string } }>("/admin/orders", only("pedidos"), async (req) => {
+    const status = ORDER_STATUSES.find((x) => x === req.query.status) ?? null;
+    const needle = (req.query.q ?? "").trim().toLowerCase();
+    const digits = needle.replace(/\D/g, "");
+    const page = Math.max(0, Math.trunc(Number(req.query.page ?? 0)) || 0);
+    // strpos instead of LIKE: a "%" written in the search is just a character.
+    const from = `FROM orders o JOIN users u ON u.id = o.user_id
+      WHERE ($1::text IS NULL OR o.status = $1) AND ($2 = '' OR strpos(lower(concat_ws(' ', u.full_name, o.farm_name, o.place)), $2) > 0 OR ($3 <> '' AND strpos(u.phone, $3) > 0))`;
+    const params = [status, needle, digits.length >= 3 ? digits : ""];
+    const [count] = await db.query<{ n: number }>(`SELECT COUNT(*)::int AS n ${from}`, params);
+    const rows = await db.query<OrderSql & { phone: string; full_name: string | null }>(
+      `SELECT o.*, u.phone, u.full_name ${from} ORDER BY o.created_at DESC LIMIT $4 OFFSET $5`, [...params, ADMIN_PAGE, page * ADMIN_PAGE]);
+    await logView(req, "vio los pedidos");
+    return {
+      total: count?.n ?? 0,
+      rows: rows.map((r): AdminOrder => ({ ...toOrder(r), phone: r.phone, name: r.full_name ?? undefined, clientId: r.user_id, farmName: r.farm_name ?? undefined, place: r.place ?? undefined })),
+    } satisfies Paged<AdminOrder>;
+  });
+
+  app.patch<{ Params: { id: string } }>("/admin/orders/:id", only("pedidos"), async (req, reply) => {
+    const body = z.object({ status: z.enum(ORDER_STATUSES).optional(), note: z.string().trim().max(300).optional() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos no válidos" });
+    const [o] = await db.query<{ id: string }>(
+      "UPDATE orders SET status = COALESCE($2, status), note = CASE WHEN $3::text IS NULL THEN note ELSE NULLIF($3, '') END, updated_at = now() WHERE id = $1 RETURNING id",
+      [req.params.id, body.data.status ?? null, body.data.note ?? null]);
+    if (!o) return reply.code(404).send({ error: "No existe ese pedido" });
+    await log(req, "cambió un pedido", o.id, body.data);
+    return { ok: true };
+  });
+
   // ── Ofertas de la app ────────────────────────────────────────────────────────────────────────
-  app.get("/admin/offers", guard, async () => listOffers(db));
+  app.get("/admin/offers", only("ofertas"), async () => listOffers(db));
 
   /** Creates or replaces an offer: the app picks it up the next time it opens with signal. */
-  app.post("/admin/offers", guard, async (req, reply) => {
+  app.post("/admin/offers", only("ofertas"), async (req, reply) => {
     const body = OfferBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message ?? "Revisa la oferta" });
     const { active, ...offer } = body.data;
@@ -544,7 +605,7 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
-  app.post("/admin/offers/order", guard, async (req, reply) => {
+  app.post("/admin/offers/order", only("ofertas"), async (req, reply) => {
     const body = z.object({ ids: z.array(z.string().max(40)).max(100) }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos no válidos" });
     for (const [i, id] of body.data.ids.entries()) await db.query("UPDATE offers SET position = $2 WHERE id = $1", [id, i]);
@@ -552,14 +613,14 @@ export function adminRoutes(app: FastifyInstance, db: Db, jwtSecret: string, adm
     return { ok: true };
   });
 
-  app.delete<{ Params: { id: string } }>("/admin/offers/:id", guard, async (req) => {
+  app.delete<{ Params: { id: string } }>("/admin/offers/:id", only("ofertas"), async (req) => {
     await db.query("DELETE FROM offers WHERE id = $1", [req.params.id]);
     await log(req, "borró una oferta", req.params.id);
     return { ok: true };
   });
 
   // ── Registro de acciones ─────────────────────────────────────────────────────────────────────
-  app.get<{ Querystring: { before?: string } }>("/admin/audit", guard, async (req) => {
+  app.get<{ Querystring: { before?: string } }>("/admin/audit", only("registro"), async (req) => {
     const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
     const rows = await db.query<{ id: string | number; admin_phone: string; action: string; target: string | null; detail: unknown; at: Date }>(
       "SELECT id, admin_phone, action, target, detail, at FROM admin_audit WHERE id < $1 ORDER BY id DESC LIMIT 100", [before]);

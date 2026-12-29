@@ -60,7 +60,7 @@ export function CalendarRange({ value, onChange, max }: { value: DayRange; onCha
             <View key={day} style={[s.cell, inside && s.inside]}>
               <Tap accessibilityRole="button" accessibilityLabel={`${d} de ${MONTHS[view.m]}`} accessibilityState={{ selected: edge, disabled: future }}
                 disabled={future} onPress={() => pick(day)} style={[s.day, edge && s.edge, day === max && !edge && s.today]}>
-                <Txt w={edge ? "extrabold" : "semibold"} size={15} color={edge ? colors.onDark : future ? "#C4CBC0" : colors.text}>{String(d)}</Txt>
+                <Txt w={edge ? "extrabold" : "semibold"} size={15} color={edge ? colors.onDark : future ? colors.control : colors.text}>{String(d)}</Txt>
               </Tap>
             </View>
           );

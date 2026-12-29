@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { addDays, NEXT_PLAN, PLANS, planForMoreFarms, shortDate, todayDay, TRIAL_DAYS, type Plan, type PlanId } from "@trazagro/shared";
+import { addDays, NEXT_PLAN, planInForce, PLANS, planForMoreFarms, shortDate, todayDay, trialInForce, TRIAL_DAYS, type FarmPlan, type Plan, type PlanId, type Role } from "@trazagro/shared";
+import { countActive } from "../db/animales";
 import { getPref, setPref } from "../db/repo";
 
 /**
@@ -8,7 +9,9 @@ import { getPref, setPref } from "../db/repo";
  */
 export interface PlanState {
   plan: PlanId;
-  /** Free trial of a bigger plan, given once when Gratis runs out of animals. */
+  /** Last day of the paid plan, when it has one. */
+  until?: string;
+  /** Free trial of a bigger plan, given once when Gratis runs out of animals. Left out while the paid plan is as big or bigger. */
   trial?: { plan: PlanId; until: string };
   trialUsed: boolean;
 }
@@ -17,26 +20,56 @@ export async function getPlanState(db: SQLiteDatabase): Promise<PlanState> {
   const plan = ((await getPref(db, "plan")) as PlanId | undefined) ?? "gratis";
   let trial: PlanState["trial"];
   try { trial = JSON.parse((await getPref(db, "plan_trial")) ?? "null") ?? undefined; } catch { trial = undefined; }
-  return { plan: PLANS[plan] ? plan : "gratis", trial, trialUsed: !!trial };
+  const used = await getPref(db, "plan_trial_used");
+  const until = (await getPref(db, "plan_until")) || undefined;
+  const known = PLANS[plan] ? plan : "gratis";
+  const today = todayDay();
+  if (trial && trial.until >= today && !trialInForce({ plan: known, until, trial }, today)) return { plan: known, until, trialUsed: used !== "0" };
+  return { plan: known, until, trial, trialUsed: used === "1" || (used !== "0" && !!trial) };
 }
 
-/** The plan in force today: an active trial wins over the paid/free plan. */
+/** The plan in force today: the bigger of the paid plan and an active trial. */
 export function effectivePlan(s: PlanState, today = todayDay()): Plan {
-  return s.trial && s.trial.until >= today ? PLANS[s.trial.plan] : PLANS[s.plan];
+  return planInForce(s, today);
 }
 
-/** Real (non-test) farms and their active animals. */
+/** The owner's plan on a farm of someone else, as of the last sync. `base` = active animals on this phone back then. */
+export interface LocalFarmPlan extends FarmPlan { base: number }
+
+/** The plan of a farm the person doesn't own; undefined when it is theirs or hasn't come from the server yet. */
+export async function getFarmPlan(db: SQLiteDatabase, farmId: string): Promise<LocalFarmPlan | undefined> {
+  if (!(await worksFor(db, farmId))) return undefined;
+  try {
+    return (JSON.parse((await getPref(db, "farm_plans")) ?? "[]") as LocalFarmPlan[]).find((p) => p.farmId === farmId);
+  } catch { return undefined; }
+}
+
+/** The farm's plan today: a trial that ended since the last sync is over. */
+export const farmPlanToday = (p: FarmPlan, today = todayDay()): Plan => PLANS[p.trial && p.trial.until < today ? "gratis" : p.plan] ?? PLANS.gratis;
+
+/** Works on the farm without owning it. A farm with no role saved was created on this phone: it is the person's. */
+async function worksFor(db: SQLiteDatabase, farmId: string): Promise<boolean> {
+  const role = (await getPref(db, `role:${farmId}`)) as Role | undefined;
+  return !!role && role !== "dueno";
+}
+
+const OWN = "f.is_demo = 0 AND NOT EXISTS (SELECT 1 FROM prefs p WHERE p.key = 'role:' || f.id AND p.value <> 'dueno')";
+
+/** The person's own real farms and their active animals: the ones of a boss count on the boss's plan. */
 async function usage(db: SQLiteDatabase) {
-  const farms = (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM farms WHERE is_demo = 0"))?.n ?? 0;
+  const farms = (await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM farms f WHERE ${OWN}`))?.n ?? 0;
   const animals = (await db.getFirstAsync<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM animals a JOIN farms f ON f.id = a.farm_id WHERE f.is_demo = 0 AND a.status = 'activo'",
+    `SELECT COUNT(*) AS n FROM animals a JOIN farms f ON f.id = a.farm_id WHERE ${OWN} AND a.status = 'activo'`,
   ))?.n ?? 0;
   return { farms, animals };
 }
 
 export type LimitResult =
   | { ok: true; notice?: { title: string; text: string } }
-  | { ok: false; title: string; text: string; need?: PlanId };
+  /** `askOwner`: the farm is someone else's, so only its owner can change the plan. */
+  | { ok: false; title: string; text: string; need?: PlanId; askOwner?: AskOwner };
+
+export interface AskOwner { farm: string; owner?: string }
 
 /** Before creating a farm: Gratis allows 1, Esencial and Pro 3; more needs the next plan with room. */
 export async function checkNewFarm(db: SQLiteDatabase): Promise<LimitResult> {
@@ -45,8 +78,8 @@ export async function checkNewFarm(db: SQLiteDatabase): Promise<LimitResult> {
   if (plan.farms === null || farms < plan.farms) return { ok: true };
   const need = planForMoreFarms(farms);
   return {
-    ok: false, need, title: `Tu plan permite ${plan.farms === 1 ? "1 finca" : `${plan.farms} fincas`}`,
-    text: `Ya tienes ${farms}. Para manejar más fincas necesitas el plan ${PLANS[need].name}. Tus fincas y sus datos siguen intactos.`,
+    ok: false, need, title: "¡Uy, parece que estás creciendo!",
+    text: `Ya manejas ${farms === 1 ? "1 finca" : `${farms} fincas`} y eso nos emociona. Tu plan ${plan.name} llega hasta ahí; para sumar otra finca, pasa al siguiente nivel.`,
   };
 }
 
@@ -58,6 +91,16 @@ export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promis
   const demo = (await db.getFirstAsync<{ is_demo: number }>("SELECT is_demo FROM farms WHERE id = ?", farmId))?.is_demo;
   if (demo) return { ok: true };
   const today = todayDay();
+  if (await worksFor(db, farmId)) {
+    const fp = await getFarmPlan(db, farmId);
+    // Not known yet, or with room: the server has the last word when it syncs.
+    if (!fp || fp.room === null || (await countActive(db, farmId)) - fp.base < fp.room) return { ok: true };
+    const farm = (await db.getFirstAsync<{ name: string }>("SELECT name FROM farms WHERE id = ?", farmId))?.name ?? "la finca";
+    return {
+      ok: false, title: `${farm} llegó al tope de su plan`, askOwner: { farm, owner: fp.owner },
+      text: `El plan ${farmPlanToday(fp, today).name} de esta finca no tiene cupo para más animales. El plan lo maneja ${fp.owner ?? "el dueño"}: avísale para que lo cambie.`,
+    };
+  }
   const state = await getPlanState(db);
   const plan = effectivePlan(state, today);
   const { animals } = await usage(db);
@@ -66,6 +109,7 @@ export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promis
   if (plan.id === "gratis" && !state.trialUsed && next) {
     const until = addDays(today, TRIAL_DAYS);
     await setPref(db, "plan_trial", JSON.stringify({ plan: next, until }));
+    await setPref(db, "plan_trial_used", "1");
     return {
       ok: true,
       notice: {
@@ -75,7 +119,7 @@ export async function checkNewAnimal(db: SQLiteDatabase, farmId: string): Promis
     };
   }
   return {
-    ok: false, need: next, title: `Llegaste a ${plan.animals} animales`,
-    text: `Es el tope del plan ${plan.name}${state.trial && state.trial.until < today ? " (tu prueba gratis terminó)" : ""}. Todo lo que ya tienes sigue visible, editable y exportable; para registrar más animales pasa al plan ${next ? PLANS[next].name : "siguiente"}.`,
+    ok: false, need: next, title: "¡Tu hato está creciendo!",
+    text: `Ya tienes ${plan.animals} animales, el tope del plan ${plan.name}${state.trial && state.trial.until < today ? " (tu prueba gratis terminó)" : ""}. ¡Qué buena noticia! Para seguir registrando, es hora de pasar al siguiente nivel.`,
   };
 }

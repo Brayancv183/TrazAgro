@@ -1,5 +1,6 @@
-import type { Animal, AnimalEvent, Farm, Lot, Movement, Product } from "./domain";
+import { symptomLabel, type Animal, type AnimalEvent, type Farm, type Lot, type Movement, type Product, type Symptom } from "./domain";
 import { addDays, daysBetween, inWithdrawal, num, plural, shortDate, weightSummary, withdrawalFor } from "./rules";
+import { reproStatus } from "./herd";
 
 // ---------------------------------------------------------------- ICA / SINIGAN novelties
 
@@ -58,6 +59,41 @@ const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const LEVEL_ORDER: Record<AlertLevel, number> = { alta: 0, media: 1, info: 2 };
 export const EXPIRY_WARN_DAYS = 30;
 export const WEIGH_EVERY_DAYS = 60;
+/** A calving can come some days after the expected one: warn from here on. */
+export const LATE_CALVING_DAYS = 7;
+
+// ---------------------------------------------------------------- Outbreak warning
+
+/** Animals treated for the same reason, in the same lot, within this many days (today included)... */
+export const OUTBREAK_DAYS = 7;
+/** ...from this many on: a possible outbreak. */
+export const OUTBREAK_MIN = 3;
+
+export interface Outbreak { symptom: Symptom; label: string; lotId?: string; lotName?: string; animals: Animal[] }
+
+/**
+ * Possible outbreaks inside the farm: OUTBREAK_MIN or more animals of the same lot treated for the same reason in the
+ * last OUTBREAK_DAYS days. «Otro» never counts (it says nothing about the sickness). It never names a disease: it only
+ * says that several animals are sick with the same thing, so the person isolates them and calls the vet.
+ */
+export function outbreaks(animals: Animal[], events: AnimalEvent[], lots: Lot[], today: string): Outbreak[] {
+  const from = addDays(today, -(OUTBREAK_DAYS - 1));
+  const byId = new Map(animals.map((a) => [a.id, a]));
+  const groups = new Map<string, { symptom: Symptom; lotId?: string; ids: Set<string> }>();
+  for (const e of events) {
+    if (e.type !== "tratamiento" || !e.symptom || e.symptom === "otro" || e.date < from || e.date > today) continue;
+    const a = byId.get(e.animalId);
+    if (!a) continue;
+    const key = `${e.symptom}:${a.lotId ?? ""}`;
+    const g = groups.get(key) ?? { symptom: e.symptom, lotId: a.lotId, ids: new Set<string>() };
+    g.ids.add(a.id);
+    groups.set(key, g);
+  }
+  return [...groups.values()].filter((g) => g.ids.size >= OUTBREAK_MIN).map((g) => ({
+    symptom: g.symptom, label: symptomLabel(g.symptom) ?? g.symptom, lotId: g.lotId,
+    lotName: lots.find((l) => l.id === g.lotId)?.name, animals: [...g.ids].map((id) => byId.get(id)!),
+  }));
+}
 
 // ---------------------------------------------------------------- Pasture rotation
 
@@ -99,6 +135,9 @@ export function lotRotation(lot: Lot, animals: Animal[], events: AnimalEvent[], 
   return { state: "descanso", days, limit: lot.restDays, due: !!lot.restDays && days !== undefined && days >= lot.restDays };
 }
 
+/** Active animals in the lot. */
+export const lotLoad = (lot: Pick<Lot, "id">, animals: Animal[]) => animals.filter((a) => a.status === "activo" && a.lotId === lot.id).length;
+
 /** Everything the farmer should look at today, most urgent first. Only active animals count. */
 export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: Product[], novelties: Novelty[], today: string, lots: Lot[] = []): Alert[] {
   const active = animals.filter((a) => a.status === "activo");
@@ -116,6 +155,13 @@ export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: P
         id: `retiro:${a.id}`, level: "alta", animalId: a.id, title: `${label(a)} en días de retiro`,
         detail: capitalize([on.milk && `leche hasta el ${shortDate(w.milkUntil!, today)}`, on.meat && `carne hasta el ${shortDate(w.meatUntil!, today)}`].filter(Boolean).join(" · ")),
       });
+    }
+    if (a.sex === "hembra") {
+      const r = reproStatus(ev, today);
+      if (r.lateDays && r.lateDays > LATE_CALVING_DAYS) {
+        out.push({ id: `parto:${a.id}`, level: r.lateDays > 14 ? "alta" : "media", animalId: a.id, title: `Parto atrasado: ${label(a)}`,
+          detail: `Se esperaba el ${shortDate(r.expectedCalving!, today)}, hace ${r.lateDays} días. Anota el parto, el aborto o que no estaba preñada; si no ha parido, llama al veterinario.` });
+      }
     }
     if (!a.tagVisual) out.push({ id: `arete:${a.id}`, level: "media", animalId: a.id, title: `${label(a)} no tiene arete`, detail: "El ICA exige arete visual y RFID." });
     const lastWeigh = weightSummary(ev).lastDate;
@@ -149,11 +195,24 @@ export function farmAlerts(animals: Animal[], events: AnimalEvent[], products: P
   }
 
   for (const lot of lots) {
+    const n = lotLoad(lot, animals);
+    if (lot.capacity && n > lot.capacity) {
+      out.push({ id: `cupo:${lot.id}`, level: "media", lotId: lot.id, title: `${lot.name} está sobrecargado`, detail: `Tiene ${n} animales y le caben ${lot.capacity}. Pasa ${n - lot.capacity} a otro lote para cuidar el pasto.` });
+    }
     const r = lotRotation(lot, animals, events, today);
     if (!r.due) continue;
     out.push(r.state === "ocupado"
       ? { id: `rotar:${lot.id}`, level: "media", lotId: lot.id, title: `Toca rotar: ${lot.name}`, detail: `Lleva ${r.days} días con ganado (pediste aviso a los ${r.limit}). Pásalo a un potrero descansado.` }
       : { id: `listo:${lot.id}`, level: "info", lotId: lot.id, title: `${lot.name} ya descansó`, detail: `${r.days} días sin ganado: está listo para volver a usarse.` });
+  }
+
+  for (const b of outbreaks(animals, events, lots, today)) {
+    const who = b.animals.slice(0, 3).map(label).join(", ") + (b.animals.length > 3 ? ` y ${b.animals.length - 3} más` : "");
+    out.push({
+      id: `brote:${b.symptom}:${b.lotId ?? "sin-lote"}`, level: "alta",
+      title: `Posible brote: ${b.label.toLowerCase()}${b.lotName ? ` en ${b.lotName}` : ""}`,
+      detail: `${b.animals.length} animales tratados por lo mismo en ${OUTBREAK_DAYS} días (${who}). Separa a los enfermos y llama al veterinario.`,
+    });
   }
 
   const pending = novelties.filter((n) => !n.reported);

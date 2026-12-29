@@ -1,6 +1,6 @@
 import XLSX from "xlsx-js-style";
 import { docCode, shortDate, todayDay } from "@trazagro/shared";
-import type { Report } from "./reports";
+import { cellText, type Cell, type Report } from "./reports";
 import { excelWatermark } from "./brand";
 import { brandXlsx } from "./xlsxBrand";
 
@@ -8,10 +8,12 @@ const GREEN = "1B5E20", TINT = "F1F7EC", BORDER = "C9D3C2", GREY = "5B635E";
 const thin = { style: "thin", color: { rgb: BORDER } };
 const box = { top: thin, bottom: thin, left: thin, right: thin };
 
-type Cell = string | number | undefined;
-type Styled = { v: string | number; t: "s" | "n"; s?: object };
+type Styled = { v: string | number; t: "s" | "n"; s?: object; z?: string };
 
-const cell = (v: Cell, s?: object): Styled => (typeof v === "number" ? { v, t: "n", s } : { v: v ?? "", t: "s", s });
+/** Pesos as Excel numbers: they add up, and show as $1.250.000 (Excel puts the separator of its own language). */
+const PESOS = '"$"#,##0;[Red]-"$"#,##0';
+
+const cell = (v: Cell, s?: object): Styled => (typeof v === "object" ? { v: Math.round(v.money), t: "n", s: { ...s, numFmt: PESOS }, z: PESOS } : typeof v === "number" ? { v, t: "n", s } : { v: v ?? "", t: "s", s });
 
 /** Sheet names: at most 31 characters, no []:*?/\ and not repeated. */
 function sheetName(title: string, used: Set<string>) {
@@ -25,7 +27,7 @@ function sheetName(title: string, used: Set<string>) {
 /** Column widths from the longest value of each column (in characters). */
 function widths(rows: Cell[][]): { wch: number }[] {
   const n = Math.max(...rows.map((r) => r.length));
-  return Array.from({ length: n }, (_, c) => ({ wch: Math.min(48, Math.max(10, ...rows.map((r) => String(r[c] ?? "").length + 2))) }));
+  return Array.from({ length: n }, (_, c) => ({ wch: Math.min(48, Math.max(10, ...rows.map((r) => cellText(r[c]).length + 2))) }));
 }
 
 /** Brand line on top of every sheet. */
@@ -101,12 +103,12 @@ export async function animalsTemplateXlsx(): Promise<string> {
   const head = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: GREEN } }, border: box };
   const ex = { font: { italic: true, color: { rgb: GREY } }, border: box };
   const rows: Styled[][] = [
-    ["arete", "rfid", "nombre", "sexo", "raza", "nacimiento"].map((h) => cell(h, head)),
-    ["00201", "982000123456789", "Paloma", "hembra", "Gyr", "2022-03-15"].map((v) => cell(v, ex)),
-    ["00202", "", "Tornado", "macho", "Brahman", "10/08/2023"].map((v) => cell(v, ex)),
+    ["arete", "rfid", "nombre", "sexo", "raza", "nacimiento", "origen", "partos"].map((h) => cell(h, head)),
+    ["00201", "982000123456789", "Paloma", "hembra", "Gyr", "2020-03-15", "comprado", "2"].map((v) => cell(v, ex)),
+    ["00202", "", "Tornado", "macho", "Brahman", "10/08/2023", "nacido", ""].map((v) => cell(v, ex)),
   ];
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }];
+  ws["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 9 }];
   const notes = XLSX.utils.aoa_to_sheet([
     [cell("TRAZAGRO · Trazabilidad ganadera", BRAND)],
     [],
@@ -114,6 +116,8 @@ export async function animalsTemplateXlsx(): Promise<string> {
     [cell("• Una fila por animal. Borra las dos filas de ejemplo.")],
     [cell("• arete: el número visible (solo números). rfid: el número del chip del arete, si tiene.")],
     [cell("• sexo: hembra o macho. nacimiento: 2022-03-15 o 15/03/2022.")],
+    [cell("• origen: nacido (en tu finca) o comprado. Si lo dejas vacío queda como nacido.")],
+    [cell("• partos: cuántas veces ha parido la hembra. Con 1 o más queda como vaca; vacío o 0 queda como novilla.")],
     [cell("• Guárdala y súbela en TrazAgro → Ajustes y datos → Traer animales desde Excel.")],
   ]);
   notes["!cols"] = [{ wch: 90 }];

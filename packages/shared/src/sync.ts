@@ -1,13 +1,18 @@
 /** Wire format shared by the app and the server for offline sync. See docs/MODELO_DATOS.md. */
 
-export const SYNC_TABLES = ["farms", "lots", "animals", "products", "events", "movements", "milk"] as const;
+export const SYNC_TABLES = ["farms", "lots", "animals", "products", "stock", "events", "movements", "milk", "notes"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
+/** Tables whose records say who wrote them (`createdBy`). The server sets it: a phone can't sign for someone else. */
+export const SIGNED_TABLES: readonly SyncTable[] = ["stock", "events", "movements", "milk", "notes"];
+
 /**
- * Tables whose rows are never edited after creation; the server keeps the first copy it receives.
- * Milk is not here: a milking can be corrected or deleted (tombstone with `deleted`), newest `updatedAt` wins.
+ * What this version of the app understands. Sent when pulling: a phone with an older app never receives a table it
+ * doesn't have (it would stop its sync).
  */
-export const APPEND_ONLY: ReadonlySet<SyncTable> = new Set(["events", "movements"]);
+export const SYNC_VERSION = 2;
+/** Tables that need at least that version. */
+export const TABLES_SINCE_V2: readonly SyncTable[] = ["notes"];
 
 export interface SyncChange {
   table: SyncTable;
@@ -57,7 +62,10 @@ export interface OtpVerifyResponse {
   user: SessionUser;
 }
 
-/** Last-write-wins: the incoming copy replaces the stored one only when it is strictly newer. */
+/**
+ * Last-write-wins for every table; corrections and deletions (`deleted`, a tombstone) carry a new `updatedAt`.
+ * The incoming copy replaces the stored one only when it is strictly newer.
+ */
 export function isNewer(incoming: Record<string, unknown>, stored: Record<string, unknown> | undefined): boolean {
   if (!stored) return true;
   const a = String(incoming.updatedAt ?? incoming.createdAt ?? "");
@@ -65,4 +73,10 @@ export function isNewer(incoming: Record<string, unknown>, stored: Record<string
   // Lots and products carry no save time: the last change to arrive wins (before, their edits were never stored).
   if (!a && !b) return true;
   return a > b;
+}
+
+/** Save time for a correction: now, but always after the copy it replaces (another phone's clock may run ahead). */
+export function newerStamp(prev?: { updatedAt?: string; createdAt?: string }, now = new Date().toISOString()): string {
+  const last = prev?.updatedAt ?? prev?.createdAt;
+  return last && last >= now ? new Date(new Date(last).getTime() + 1).toISOString() : now;
 }

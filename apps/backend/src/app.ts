@@ -5,6 +5,8 @@ import { authRoutes, type SmsSender } from "./auth";
 import type { Db } from "./db";
 import { fixedWindow, type RateLimits } from "./rateLimit";
 import { memberRoutes } from "./members";
+import { orderRoutes } from "./orders";
+import type { PhotoStore } from "./storage";
 import { vetRoutes, type VetAsk } from "./vet";
 import { shareRoutes } from "./share";
 import { vetDirectoryRoutes } from "./vets";
@@ -14,6 +16,7 @@ import { syncRoutes } from "./sync";
 import { accountRoutes } from "./account";
 import { offerRoutes } from "./offers";
 import { adminRoutes } from "./admin";
+import { referralRoutes } from "./referrals";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
@@ -50,14 +53,16 @@ export interface AppOptions {
   corsOrigins?: string[] | true;
   /** VetConecta answerer (tests pass a fake one); by default Claude when ANTHROPIC_API_KEY is set. */
   vetAsk?: VetAsk;
-  /** Phones allowed in the admin panel (ADMIN_PHONES). Empty = the panel is closed. */
+  /** Phones allowed in the admin panel (ADMIN_PHONES), each with its role: "3001112233:ventas". Empty = the panel is closed. */
   adminPhones?: string[];
+  /** Where photos are kept (storage.ts). Without it, in the database. */
+  photoStore?: PhotoStore;
 }
 
 /** "/f/AbC123" → "/f/***": the token of a shared link is a key to the ficha. */
 export const hideTokens = (url: string) => url.replace(/^\/f\/[^/?#]+/, "/f/***");
 
-export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk, corsOrigins = true, adminPhones = [] }: AppOptions) {
+export async function buildApp({ db, sms, jwtSecret, logger = false, limits, trustProxy = false, publicUrl, vetAsk, corsOrigins = true, adminPhones = [], photoStore }: AppOptions) {
   const app = Fastify({
     // Shared-link tokens travel in the address: they never go to the logs (whoever reads them could open the ficha).
     logger: logger && { serializers: { req: (req: { method: string; url: string; ip: string }) => ({ method: req.method, url: hideTokens(req.url), remoteAddress: req.ip }) } },
@@ -94,14 +99,16 @@ export async function buildApp({ db, sms, jwtSecret, logger = false, limits, tru
   app.get("/health", async () => ({ status: "ok", service: "trazagro-backend" }));
   authRoutes(app, db, sms, jwtSecret, limits);
   syncRoutes(app, db);
-  memberRoutes(app, db);
-  shareRoutes(app, db, publicUrl);
+  memberRoutes(app, db, jwtSecret);
+  orderRoutes(app, db);
+  shareRoutes(app, db, publicUrl, photoStore);
   vetDirectoryRoutes(app, db);
-  photoRoutes(app, db);
+  photoRoutes(app, db, photoStore);
   transferRoutes(app, db);
   vetRoutes(app, db, vetAsk);
   accountRoutes(app, db);
   offerRoutes(app, db);
+  referralRoutes(app, db, jwtSecret);
   adminRoutes(app, db, jwtSecret, adminPhones);
   return app;
 }

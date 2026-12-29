@@ -2,7 +2,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useSQLiteContext } from "expo-sqlite";
 import { useRouter } from "expo-router";
-import { colors, daysBetween, EXPIRY_WARN_DAYS, inPacks, money, num, PACKS, packPlural, plural, shadow, shortDate, todayDay, type Product, type ProductKind } from "@trazagro/shared";
+import { colors, daysBetween, EXPIRY_WARN_DAYS, inPacks, money, num, PACKS, packPlural, plural, shadow, shortDate, todayDay, type Product, type ProductKind, radius } from "@trazagro/shared";
 import { adjustStock, listProducts, saveProduct } from "../db/repo";
 import { productPhotos, setProductPhoto } from "../db/photos";
 import { pickPhoto } from "../ui/animales/photo";
@@ -79,7 +79,7 @@ export default function InventarioScreen() {
           {expiring.length ? (
             <Rise index={0}>
               <Tap accessibilityRole="link" onPress={() => router.push("/alertas")} style={s.expiring}>
-                <Icon name="clock" color={colors.warn} size={22} />
+                <Icon name="retiro" color={colors.warn} size={22} />
                 <View style={{ flex: 1, gap: 1 }}>
                   <Txt w="extrabold" size={14} color={colors.signalText}>{`${plural(expiring.length, "producto vence", "productos vencen")} en menos de ${EXPIRY_WARN_DAYS} días`}</Txt>
                   <Txt size={12} color={colors.signalText} numberOfLines={2}>{expiring.slice(0, 3).map((p) => `${p.name} (${shortDate(p.expiresOn!, today)})`).join(" · ")}</Txt>
@@ -93,7 +93,7 @@ export default function InventarioScreen() {
               <Txt size={13} color={colors.selva} style={{ flex: 1, lineHeight: 18 }}>Lo que aplicas a un animal se <Txt w="bold" size={13} color={colors.selva}>descuenta solo</Txt> del inventario.</Txt>
             </View>
           </Rise>
-          {data && !products.length ? <Empty title="Nada por aquí" text="Agrega lo que tienes en la bodega para saber cuándo comprar." /> : null}
+          {data && !products.length ? <Empty title="La bodega está vacía" text="Anota tus vacunas, medicinas e insumos y te avisamos cuándo comprar o qué se vence." action={canEdit ? { label: "Agregar insumo", onPress: () => setEditing({ kind }) } : undefined} /> : null}
           {products.map((p, i) => {
             const st = status(p);
             const bad = isLow(p);
@@ -147,8 +147,8 @@ export default function InventarioScreen() {
 
       <Sheet open={!!editing} onClose={() => setEditing(undefined)} title={editing?.id ? "Editar producto" : "Nuevo producto"}>
         {editing ? (
-          <ProductForm product={editing} photo={editing.id ? photos.get(editing.id) : undefined} onSave={async (input, stock, price, photo) => {
-              const id = await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today);
+          <ProductForm product={editing} photo={editing.id ? photos.get(editing.id) : undefined} onSave={async (input, stock, price, photo, fixPast) => {
+              const id = await saveProduct(db, { ...input, id: editing.id, farmId }, stock, price, today, undefined, fixPast);
               if (photo !== (editing.id ? photos.get(editing.id) : undefined)) await setProductPhoto(db, farmId, id, photo);
               setEditing(undefined);
               setTab(input.kind);
@@ -179,7 +179,7 @@ export default function InventarioScreen() {
 
 type ProductFields = { name: string; kind: ProductKind; unit: string; withdrawalMilkDays: number; withdrawalMeatDays: number; expiresOn?: string; minStock?: number; mlPerDose?: number; packSize?: number; packName?: string };
 
-function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string) => void }) {
+function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partial<Product>; photo?: string; onSave: (p: ProductFields, stock: number, price: number, photo?: string, fixPast?: boolean) => void }) {
   const [photo, setPhoto] = useState(initialPhoto);
   const [name, setName] = useState(product.name ?? "");
   const [kind, setKind] = useState<ProductKind>(product.kind ?? "medicina");
@@ -196,6 +196,10 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
   const [packSize, setPackSize] = useState(product.packSize ? String(product.packSize).replace(".", ",") : "");
   const [error, setError] = useState<string>();
   const [unitTouched, setUnitTouched] = useState(!!product.id);
+  // Changing the withdrawal days of a product already used: only from now on, or also what was applied before. When it
+  // said 0 it was most likely missing, so the past is fixed too unless the person says otherwise.
+  const wasZero = !product.withdrawalMilkDays && !product.withdrawalMeatDays;
+  const [fixPast, setFixPast] = useState(wasZero);
   // A new product suggests the usual unit for its type until the person writes one.
   const pickKind = (k: ProductKind) => {
     setError(undefined);
@@ -206,6 +210,8 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
   // ml per dose only makes sense for a product counted in dosis or in ml.
   const askDose = withdrawal && /^(dosis|ml|cc)$/i.test(unit.trim());
 
+  const daysChanged = !!product.id && withdrawal && (Math.round(decimal(milk)) !== (product.withdrawalMilkDays ?? 0) || Math.round(decimal(meat)) !== (product.withdrawalMeatDays ?? 0));
+
   function save() {
     if (!name.trim() || !unit.trim()) return setError("Escribe el nombre y la unidad.");
     if (!product.id && wholeError(unit, decimal(stock))) return setError(wholeError(unit, decimal(stock))!);
@@ -215,7 +221,7 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
     if (packName && !(decimal(packSize) > 0)) return setError(`Escribe cuánto trae cada ${packName}, o quita el envase.`);
     onSave({ name: name.trim(), kind, unit: unit.trim(), withdrawalMilkDays: withdrawal ? Math.round(decimal(milk)) : 0, withdrawalMeatDays: withdrawal ? Math.round(decimal(meat)) : 0, expiresOn: exp, minStock: kind !== "herramienta" ? decimal(minStock) || undefined : undefined, mlPerDose: askDose ? decimal(mlPerDose) || undefined : undefined,
       packSize: packName ? decimal(packSize) || undefined : undefined, packName: packName || undefined },
-      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo);
+      product.id ? 0 : decimal(stock), product.id ? 0 : Number(price.replace(/\D/g, "")) || 0, photo, daysChanged && fixPast);
   }
 
   return (
@@ -245,6 +251,16 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
           <View style={{ flex: 1 }}><FField label="Retiro carne (días)" value={meat} onChangeText={setMeat} keyboardType="number-pad" /></View>
         </View>
       ) : null}
+      {daysChanged ? (
+        <View style={{ gap: 6 }}>
+          <Txt w="bold" size={14}>¿Desde cuándo valen estos días?</Txt>
+          <View style={s.chips}>
+            <Chip label="De ahora en adelante" active={!fixPast} onPress={() => setFixPast(false)} />
+            <Chip label="También lo ya aplicado" active={fixPast} onPress={() => setFixPast(true)} />
+          </View>
+          <Txt size={12} color={colors.textMuted}>{fixPast ? "Corrige el retiro de los animales a los que ya se les aplicó: úsalo si el dato estaba mal." : "Los tratamientos anteriores conservan los días que tenían: úsalo si cambió la etiqueta."}</Txt>
+        </View>
+      ) : null}
       {askDose ? (
         <View style={{ gap: 4 }}>
           <FField label="¿Cuántos ml es 1 dosis? (opcional)" value={mlPerDose} onChangeText={(t) => { setError(undefined); setMlPerDose(t); }} keyboardType="decimal-pad" placeholder="Ej: 2" />
@@ -265,7 +281,7 @@ function ProductForm({ product, photo: initialPhoto, onSave }: { product: Partia
           ) : null}
         </View>
       ) : null}
-      <Chip label={hasExpiry ? "Tiene fecha de vencimiento ✓" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
+      <Chip label={hasExpiry ? "Tiene fecha de vencimiento" : "Agregar fecha de vencimiento"} active={hasExpiry} onPress={() => setHasExpiry(!hasExpiry)} />
       {hasExpiry ? <DateField label="Vence el" value={expires} onChange={(v) => { setError(undefined); setExpires(v); }} /> : null}
       {kind !== "herramienta" ? (
         <View style={{ gap: 4 }}>
@@ -371,14 +387,14 @@ function DiscardForm({ product, onSave }: { product: Product; onSave: (qty: numb
 
 const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 10 },
-  expiring: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.warnSoft },
-  auto: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tint },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 14, gap: 10, ...shadow },
+  expiring: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft },
+  auto: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.tint },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 10, ...shadow },
   icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", gap: 8 },
-  thumb: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.sand },
+  thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.sand },
   photoRow: { flexDirection: "row", gap: 12, alignItems: "center" },
-  photoBig: { width: 84, height: 84, borderRadius: 18, backgroundColor: colors.sand },
+  photoBig: { width: 84, height: 84, borderRadius: radius.md, backgroundColor: colors.sand },
   photoEmpty: { alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.grip },
   act: { flex: 1, minHeight: 42, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

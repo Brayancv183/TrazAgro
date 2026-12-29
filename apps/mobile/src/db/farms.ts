@@ -1,8 +1,8 @@
 /** Farms and lots. Re-exported by ./repo. */
 import type { SQLiteDatabase } from "expo-sqlite";
 import { randomUUID } from "expo-crypto";
-import type { Animal, AnimalEvent, Farm, Lot } from "@trazagro/shared";
-import { type Row, getPref, outbox, toFarm } from "./core";
+import { newerStamp, type Animal, type AnimalEvent, type Farm, type Lot } from "@trazagro/shared";
+import { type Row, getPref, outbox, toAnimal, toFarm } from "./core";
 
 export interface FarmSummary extends Farm {
   animalCount: number;
@@ -24,7 +24,8 @@ export async function getFarm(db: SQLiteDatabase, id: string): Promise<Farm | nu
 
 export async function listLots(db: SQLiteDatabase, farmId: string): Promise<Lot[]> {
   const rows = await db.getAllAsync<Row>("SELECT * FROM lots WHERE farm_id = ? ORDER BY name", farmId);
-  return rows.map((r) => ({ id: r.id, farmId: r.farm_id, name: r.name, purpose: r.purpose ?? undefined, maxDays: r.max_days ?? undefined, restDays: r.rest_days ?? undefined }));
+  return rows.map((r) => ({ id: r.id, farmId: r.farm_id, name: r.name, purpose: r.purpose ?? undefined, maxDays: r.max_days ?? undefined, restDays: r.rest_days ?? undefined,
+    hectares: r.hectares ?? undefined, capacity: r.capacity ?? undefined }));
 }
 
 export interface NewFarmInput {
@@ -75,18 +76,49 @@ export async function updateFarm(db: SQLiteDatabase, id: string, input: NewFarmI
   });
 }
 
-export async function saveLot(db: SQLiteDatabase, input: { id?: string; farmId: string; name: string; purpose?: string; maxDays?: number; restDays?: number }): Promise<Lot> {
+/** Milk price per liter of the farm, and whether each milking adds its income by itself from now on. */
+export async function saveMilkPrice(db: SQLiteDatabase, id: string, price: number, auto: boolean): Promise<void> {
+  const old = await getFarm(db, id);
+  if (!old) return;
+  const now = newerStamp(old);
+  // Already on: the start stays, so milkings written since then are not left out.
+  const farm: Farm = { ...old, milkPrice: price, milkAutoFrom: auto ? old.milkAutoFrom ?? now : undefined, updatedAt: now };
+  await db.withTransactionAsync(async () => {
+    await db.runAsync("UPDATE farms SET milk_price = ?, milk_auto_from = ?, updated_at = ? WHERE id = ?", price, farm.milkAutoFrom ?? null, now, id);
+    await outbox(db, id, "farms", id, "update", farm);
+  });
+}
+
+export async function saveLot(db: SQLiteDatabase, input: { id?: string; farmId: string; name: string; purpose?: string; maxDays?: number; restDays?: number; hectares?: number; capacity?: number }): Promise<Lot> {
   const lot: Lot = {
     id: input.id ?? randomUUID(), farmId: input.farmId, name: input.name, purpose: input.purpose || undefined,
-    maxDays: input.maxDays || undefined, restDays: input.restDays || undefined,
+    maxDays: input.maxDays || undefined, restDays: input.restDays || undefined, hectares: input.hectares || undefined, capacity: input.capacity || undefined,
   };
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      "INSERT INTO lots (id,farm_id,name,purpose,max_days,rest_days) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, purpose=excluded.purpose, max_days=excluded.max_days, rest_days=excluded.rest_days",
-      lot.id, lot.farmId, lot.name, lot.purpose ?? null, lot.maxDays ?? null, lot.restDays ?? null);
+      "INSERT INTO lots (id,farm_id,name,purpose,max_days,rest_days,hectares,capacity) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, purpose=excluded.purpose, max_days=excluded.max_days, rest_days=excluded.rest_days, hectares=excluded.hectares, capacity=excluded.capacity",
+      lot.id, lot.farmId, lot.name, lot.purpose ?? null, lot.maxDays ?? null, lot.restDays ?? null, lot.hectares ?? null, lot.capacity ?? null);
     await outbox(db, lot.farmId, "lots", lot.id, input.id ? "update" : "insert", { ...lot, updatedAt: new Date().toISOString() });
   });
   return lot;
+}
+
+/**
+ * Deletes a lot on every phone of the farm (a tombstone with `deleted`, like milk). Its animals, sold or dead ones too,
+ * stay in the farm without a lot; their history is not touched.
+ */
+export async function deleteLot(db: SQLiteDatabase, lot: Lot): Promise<number> {
+  const now = new Date().toISOString();
+  const inLot = (await db.getAllAsync<Row>("SELECT * FROM animals WHERE lot_id = ?", lot.id)).map(toAnimal);
+  await db.withTransactionAsync(async () => {
+    for (const a of inLot) {
+      await db.runAsync("UPDATE animals SET lot_id = NULL, updated_at = ? WHERE id = ?", now, a.id);
+      await outbox(db, a.farmId, "animals", a.id, "update", { ...a, lotId: undefined, updatedAt: now });
+    }
+    await db.runAsync("DELETE FROM lots WHERE id = ?", lot.id);
+    await outbox(db, lot.farmId, "lots", lot.id, "update", { ...lot, deleted: true, updatedAt: now });
+  });
+  return inLot.filter((a) => a.status === "activo").length;
 }
 
 /** Moves animals to a lot: updates each animal and leaves a "traslado" event in its history. */

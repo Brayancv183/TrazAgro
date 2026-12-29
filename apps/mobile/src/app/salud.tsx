@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { addDays, aftosaCycle, animalLabel, brucelosisCoverage, colors, plural, shadow, shortDate, todayDay, type AnimalEvent } from "@trazagro/shared";
+import { addDays, aftosaCycle, animalLabel, appliedProduct, brucelosisCoverage, colors, plural, shadow, shortDate, todayDay, type AnimalEvent, type Product, radius } from "@trazagro/shared";
 import { waitingList } from "../db/campo";
 import { listAnimals, listFarmEvents, listProducts } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
@@ -45,15 +45,16 @@ export default function SaludScreen() {
   const since90 = addDays(today, -90);
   const noDays = [...new Set((data ? events : [])
     .filter((e) => e.productId && e.date >= since90 && ["tratamiento", "desparasitacion"].includes(e.type))
-    .map((e) => products.find((p) => p.id === e.productId))
-    .filter((p): p is NonNullable<typeof p> => !!p && p.kind === "medicina" && !p.withdrawalMilkDays && !p.withdrawalMeatDays)
+    .filter((e) => products.find((p) => p.id === e.productId)?.kind === "medicina")
+    .map((e) => appliedProduct(e, products))
+    .filter((p): p is NonNullable<typeof p> => !!p && !p.withdrawalMilkDays && !p.withdrawalMeatDays)
     .map((p) => p.name))];
   const aftosa = aftosaCycle(animals, events, products, today);
   const bruce = brucelosisCoverage(animals, events, products, today);
   const pct = aftosa.total ? Math.round((aftosa.vaccinated / aftosa.total) * 100) : 0;
   const health = events.filter((e) => (HEALTH as string[]).includes(e.type) && byId.has(e.animalId));
   const thisMonth = health.filter((e) => e.date.slice(0, 7) === today.slice(0, 7)).length;
-  const recent = groupHistory(health.filter((e) => e.date >= addDays(today, -90) && (filter === "todos" || e.type === filter)));
+  const recent = groupHistory(health.filter((e) => e.date >= addDays(today, -90) && (filter === "todos" || e.type === filter)), products);
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
@@ -136,7 +137,7 @@ export default function SaludScreen() {
                     <Txt size={13} color={colors.textMuted}>Faltan <Txt w="bold" size={13}>{w.daysLeft === 0 ? "menos de 1 día" : plural(w.daysLeft, "día", "días")}</Txt></Txt>
                     <Txt w="bold" size={13}>{`Libre el ${shortDate(addDays(w.until, 1), today)}`}</Txt>
                   </View>
-                  <Bar pct={w.pct} color={red ? colors.urgent : "#F9A825"} />
+                  <Bar pct={w.pct} color={red ? colors.urgent : colors.warn} />
                   {w.applied && (w.milkDays || w.meatDays) ? (
                     <Txt size={12} color={colors.textMuted}>
                       {`Aplicado el ${shortDate(w.applied, today)} + ${[w.milkDays && `${w.milkDays} días de leche`, w.meatDays && `${w.meatDays} días de carne`].filter(Boolean).join(" y ")}${w.product ? ` (${w.product})` : ""}`}
@@ -159,7 +160,7 @@ export default function SaludScreen() {
           {data && !recent.length ? <Empty title="Sin registros" text="Las vacunas y tratamientos que anotes aparecen aquí." /> : null}
           {recent.slice(0, 40).map((g) => {
             const m = META[g.type];
-            const p = products.find((x) => x.id === g.productId);
+            const p = g.product ? { name: g.product } : undefined;
             const one = g.animalIds.length === 1 ? byId.get(g.animalIds[0]!) : undefined;
             const who = one
               ? [one.name, one.tagVisual && `#${one.tagVisual}`].filter(Boolean).join(" · ")
@@ -195,14 +196,15 @@ function Stat({ value, label, color = colors.text }: { value: number; label: str
   );
 }
 
-interface HistoryGroup { key: string; type: HealthType; date: string; productId?: string; dose?: string; notes?: string; animalIds: string[] }
+interface HistoryGroup { key: string; type: HealthType; date: string; product?: string; dose?: string; notes?: string; animalIds: string[] }
 
 /** One row per application: the same product, dose and day given to several animals reads as one job. */
-function groupHistory(events: AnimalEvent[]): HistoryGroup[] {
+function groupHistory(events: AnimalEvent[], products: Product[]): HistoryGroup[] {
   const map = new Map<string, HistoryGroup>();
   for (const e of events) {
-    const key = [e.type, e.date, e.productId ?? "", e.dose ?? "", e.notes ?? "", e.createdAt.slice(0, 16)].join("|");
-    const g = map.get(key) ?? { key, type: e.type as HealthType, date: e.date, productId: e.productId, dose: e.dose, notes: e.notes, animalIds: [] };
+    const product = appliedProduct(e, products)?.name;
+    const key = [e.type, e.date, product ?? "", e.dose ?? "", e.notes ?? "", e.createdAt.slice(0, 16)].join("|");
+    const g = map.get(key) ?? { key, type: e.type as HealthType, date: e.date, product, dose: e.dose, notes: e.notes, animalIds: [] };
     g.animalIds.push(e.animalId);
     map.set(key, g);
   }
@@ -210,11 +212,11 @@ function groupHistory(events: AnimalEvent[]): HistoryGroup[] {
 }
 
 const s = StyleSheet.create({
-  how: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.greenSoft, alignItems: "flex-start" },
-  noDays: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 18, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
+  how: { flexDirection: "row", gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.greenSoft, alignItems: "flex-start" },
+  noDays: { flexDirection: "row", gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 18 },
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
-  tile: { flex: 1, borderRadius: 22, padding: 16, gap: 4 },
-  waitCard: { backgroundColor: colors.card, borderRadius: 22, padding: 16, gap: 12, ...shadow },
-  hist: { flexDirection: "row", gap: 12, padding: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
+  tile: { flex: 1, borderRadius: radius.lg, padding: 16, gap: 4 },
+  waitCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },
+  hist: { flexDirection: "row", gap: 12, padding: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
 });

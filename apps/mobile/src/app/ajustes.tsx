@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { canWrite, colors, fonts, plural, shortDate } from "@trazagro/shared";
+import { canWrite, categoryOf, colors, fonts, plural, shortDate, todayDay, radius } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 import { importAnimals, parseAnimalsCsv, type ImportProblem, type ImportRow } from "../db/cuenta";
 import { API_URL } from "../lib/api";
@@ -288,7 +288,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
           <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => animalsTemplateXlsx().then((base64) => saveFile({ kind: "xlsx", name: "Plantilla_animales_TrazAgro.xlsx", base64 }, "Plantilla de animales")).catch(() => undefined)} style={s.chipBtn}>
             <Txt w="extrabold" size={12} color={colors.selva}>Plantilla</Txt>
           </Tap>)}
-        {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza y nacimiento", false)}
+        {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza, nacimiento, origen y partos", false)}
         {step(3, `Pégala o súbela y revisa antes de guardar en ${farmName}`, false)}
       </View>
 
@@ -311,7 +311,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
 
       {pasting ? (
         <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={review} multiline accessibilityLabel="Texto del Excel"
-          placeholder={"arete;rfid;nombre;sexo;raza;nacimiento\n00201;;Paloma;hembra;Gyr;15/03/2022"} placeholderTextColor="#9AA39D"
+          placeholder={"arete;rfid;nombre;sexo;raza;nacimiento;origen;partos\n00201;;Paloma;hembra;Gyr;15/03/2020;comprado;2"} placeholderTextColor={colors.hint}
           style={[s.paste, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
       ) : null}
 
@@ -320,7 +320,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
           <View style={s.review}>
             <Txt w="extrabold" size={15}>{`${plural(parsed.rows.length, "animal listo", "animales listos")} para guardar`}</Txt>
             {parsed.rows.slice(0, 4).map((r) => (
-              <Txt key={r.line} size={13} color={colors.textMuted}>{`· ${[r.tagVisual, r.name].filter(Boolean).join(" ") || r.rfid} · ${r.sex}${r.breed ? ` · ${r.breed}` : ""} · ${shortDate(r.birthDate)}`}</Txt>
+              <Txt key={r.line} size={13} color={colors.textMuted}>{`· ${[r.tagVisual, r.name].filter(Boolean).join(" ") || r.rfid} · ${categoryOf(r.sex, r.birthDate, r.priorCalvings ?? 0, todayDay())}${r.breed ? ` · ${r.breed}` : ""} · ${shortDate(r.birthDate)}`}</Txt>
             ))}
             {parsed.rows.length > 4 ? <Txt size={13} color={colors.textMuted}>{`y ${parsed.rows.length - 4} más`}</Txt> : null}
           </View>
@@ -354,16 +354,16 @@ function Problems({ list, title }: { list: ImportProblem[]; title: string }) {
 const s = StyleSheet.create({
   helpBtn: { minHeight: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 16 },
   faq: { gap: 3, padding: 12, borderRadius: 16, backgroundColor: colors.crema },
-  syncCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: colors.card, borderRadius: 20,
+  syncCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: colors.card, borderRadius: radius.md,
     shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   num: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   chipBtn: { height: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center" },
-  drop: { height: 52, borderRadius: 26, borderWidth: 2, borderStyle: "dashed", borderColor: "#A5D6A7", backgroundColor: "#F6FBF6", flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  drop: { height: 52, borderRadius: 26, borderWidth: 2, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.tint, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   paste: { minHeight: 120, maxHeight: 240, borderRadius: 16, borderWidth: 1, borderColor: colors.grip, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: colors.text, textAlignVertical: "top" },
   review: { gap: 4, padding: 12, borderRadius: 16, backgroundColor: colors.tint },
   save: { height: 52, borderRadius: 26, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  big: { height: 64, borderRadius: 18, backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center",
+  big: { height: 64, borderRadius: radius.md, backgroundColor: colors.card, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center",
     shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   softBtn: { height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center", marginTop: 4 },
 });

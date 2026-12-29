@@ -3,13 +3,17 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "@trazagro/shared";
+import { colors, plural, type PlanId, radius } from "@trazagro/shared";
 import { createFarm, getFarm, updateFarm } from "../../db/repo";
 import { checkNewFarm } from "../../lib/plan";
 import { PlanSheet } from "../../ui/PlanSheet";
+import { ConfirmSheet } from "../../ui/ConfirmSheet";
+import { api, ApiError } from "../../lib/api";
+import { loadSession } from "../../lib/session";
+import { farmInCloud, forgetFarm } from "../../sync/engine";
 import { useFarm } from "../../lib/farm";
 import { Icon, type IconName } from "../../ui/Icon";
-import { HeaderButton, Kicker, Txt, Wave } from "../../ui/kit";
+import { Button, HeaderButton, Kicker, Txt, Wave } from "../../ui/kit";
 import { Rise } from "../../ui/motion";
 import { ActionBar, FField } from "../../ui/finca/parts";
 
@@ -19,14 +23,45 @@ export default function NuevaFincaScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { selectFarm, refresh } = useFarm();
+  const { selectFarm, refresh, roleOf, farms } = useFarm();
   const [name, setName] = useState("");
   const [municipality, setMunicipality] = useState("");
   const [department, setDepartment] = useState("");
   const [hectares, setHectares] = useState("");
   const [ica, setIca] = useState("");
   const [error, setError] = useState<string>();
-  const [limit, setLimit] = useState<{ title: string; text: string }>();
+  const [limit, setLimit] = useState<{ title: string; text: string; need?: PlanId }>();
+  const [removing, setRemoving] = useState<{ animals: number; cloud: boolean }>();
+  const [removeErr, setRemoveErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  // Only the owner deletes a farm, and never the test farm (that one is hidden from Ajustes).
+  const canDelete = !!id && roleOf(id) === "dueno" && !farms.find((f) => f.id === id)?.isDemo;
+
+  async function askRemove() {
+    if (!id) return;
+    const n = (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM animals WHERE farm_id = ? AND status = 'activo'", id))?.n ?? 0;
+    setRemoveErr(undefined);
+    setRemoving({ animals: n, cloud: await farmInCloud(db, id) });
+  }
+
+  /** In the cloud first (so the team loses it too), then on this phone. A farm never uploaded only leaves this phone. */
+  async function remove() {
+    if (!id || !removing) return;
+    setBusy(true);
+    try {
+      if (removing.cloud) {
+        const session = await loadSession();
+        if (!session) { setBusy(false); return setRemoveErr("Inicia sesión en Cuenta para eliminarla también de la nube."); }
+        await api.deleteFarm(session.token, id);
+      }
+      await forgetFarm(db, id);
+      await refresh();
+      router.dismissTo("/fincas");
+    } catch (e) {
+      setRemoveErr(e instanceof ApiError && e.status ? e.message : "Necesitas internet para eliminar la finca de la nube. Inténtalo cuando tengas señal.");
+    }
+    setBusy(false);
+  }
 
   useEffect(() => {
     if (!id) return;
@@ -54,7 +89,7 @@ export default function NuevaFincaScreen() {
         return router.canGoBack() ? router.back() : router.replace("/fincas");
       }
       const allowed = await checkNewFarm(db);
-      if (!allowed.ok) return setLimit({ title: allowed.title, text: allowed.text });
+      if (!allowed.ok) return setLimit({ title: allowed.title, text: allowed.text, need: allowed.need });
       const farm = await createFarm(db, input);
       await selectFarm(farm.id);
       router.dismissTo("/");
@@ -95,10 +130,18 @@ export default function NuevaFincaScreen() {
             <Note icon="sync" text="Se guarda en el teléfono y se sube cuando haya señal." />
             {error ? <Note icon="alert" tone="danger" text={error} /> : null}
           </Rise>
+          {canDelete ? (
+            <Rise index={3} style={{ marginTop: 18 }}>
+              <Button kind="ghost" icon="trash" label="Eliminar esta finca" onPress={askRemove} />
+            </Rise>
+          ) : null}
         </View>
       </ScrollView>
       <ActionBar backLabel="Cancelar" onBack={close} label={id ? "Guardar cambios" : "Guardar finca"} onPress={save} />
-      <PlanSheet open={!!limit} onClose={() => setLimit(undefined)} kind="limit" title={limit?.title ?? ""} text={limit?.text ?? ""} />
+      <ConfirmSheet open={!!removing} onClose={() => setRemoving(undefined)} onConfirm={remove} busy={busy} error={removeErr}
+        title={`¿Eliminar ${name || "esta finca"}?`} confirmLabel="Sí, eliminar la finca" typeToConfirm="ELIMINAR"
+        text={`Se borran ${removing?.animals ? `sus ${plural(removing.animals, "animal", "animales")}, ` : ""}sus lotes, eventos, costos, leche y fotos${removing?.cloud ? ", en la nube y en los celulares de tu equipo" : " de este celular"}. No se puede deshacer. Si quieres guardar algo, saca antes un reporte en Excel o PDF.`} />
+      <PlanSheet open={!!limit} onClose={() => setLimit(undefined)} kind="limit" title={limit?.title ?? ""} text={limit?.text ?? ""} need={limit?.need} />
     </KeyboardAvoidingView>
   );
 }
@@ -118,5 +161,5 @@ const s = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   main: { paddingHorizontal: 16, gap: 14 },
   two: { flexDirection: "row", gap: 10 },
-  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20 },
+  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md },
 });

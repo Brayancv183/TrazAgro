@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { PLAN_LIST, STAGE_NAMES, STAGES, type ClientRow } from "@trazagro/shared";
 import { api, type ClientQuery } from "../api";
-import { ago, date, Loading, num, Page, phone, PlanBadge, StageBadge, today, useAction, useLoad } from "../ui";
+import { ago, date, Loading, num, Page, Pager, phone, PlanBadge, StageBadge, today, useAction, useCan, useLoad } from "../ui";
 
 export function Clientes({ query }: { query: URLSearchParams }) {
   const [q, setQ] = useState<ClientQuery>({ q: query.get("q") ?? "", stage: query.get("stage") ?? "", plan: query.get("plan") ?? "", sort: query.get("sort") ?? "", page: 0 });
   const [typed, setTyped] = useState(q.q ?? "");
   const list = useLoad(() => api.clients(q), [q.q, q.stage, q.plan, q.sort, q.page]);
   const csv = useAction();
+  const can = useCan();
   const set = (patch: Partial<ClientQuery>) => setQ({ ...q, page: 0, ...patch });
   const total = list.data?.total ?? 0;
   const page = q.page ?? 0;
@@ -15,7 +16,7 @@ export function Clientes({ query }: { query: URLSearchParams }) {
 
   return (
     <Page title="Clientes" sub="Todas las cuentas de la app: su plan, en qué etapa van y cuándo volver a llamarlas."
-      actions={<button className="btn ghost" disabled={csv.busy} onClick={() => csv.run(() => api.clientsCsv(q), "Lista descargada")}>Descargar Excel (CSV)</button>}>
+      actions={can("descargas") ? <button className="btn ghost" disabled={csv.busy} onClick={() => csv.run(() => api.clientsCsv(q), "Lista descargada")}>Descargar Excel (CSV)</button> : undefined}>
       <div className="card stack">
         <form className="row" onSubmit={(e) => { e.preventDefault(); set({ q: typed }); }}>
           <input className="input search grow" type="search" placeholder="Buscar por nombre, celular o municipio" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Buscar clientes" />
@@ -61,14 +62,7 @@ export function Clientes({ query }: { query: URLSearchParams }) {
               </table>
             </div>
           ) : null}
-          {total > 50 ? (
-            <div className="row">
-              <span className="muted small">{num(page * 50 + 1)}–{num(Math.min(total, page * 50 + 50))} de {num(total)}</span>
-              <span className="grow" />
-              <button className="btn ghost small" disabled={page === 0} onClick={() => setQ({ ...q, page: page - 1 })}>Anteriores</button>
-              <button className="btn ghost small" disabled={(page + 1) * 50 >= total} onClick={() => setQ({ ...q, page: page + 1 })}>Siguientes</button>
-            </div>
-          ) : list.data ? <span className="muted small">{num(total)} cliente{total === 1 ? "" : "s"}</span> : null}
+          {list.data ? <Pager page={page} total={total} one="cliente" many="clientes" onPage={(p) => setQ({ ...q, page: p })} /> : null}
         </Loading>
       </div>
     </Page>

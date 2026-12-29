@@ -3,19 +3,19 @@ import { Animated, StyleSheet, TextInput, View, type StyleProp, type TextInputPr
 import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { colors, fonts, type Role } from "@trazagro/shared";
+import { colors, fonts, type Role, radius } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
 import { HeaderButton, Kicker, Txt, Wave } from "../kit";
 import { EASE, Tap } from "../motion";
 
 /** Section kicker inside white cards ("QUÉ PUEDE HACER CADA ROL"): 12 px, wide tracking, dark olive. */
 export function SectionKicker({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={style}><Txt w="semibold" size={12} color="#33691E" style={{ letterSpacing: 2.4 }}>{children}</Txt></View>;
+  return <View style={style}><Txt w="semibold" size={12} color={colors.hoja} style={{ letterSpacing: 2.4 }}>{children}</Txt></View>;
 }
 
 /** Hairline-separated row inside a white list card (min height 56, #EEF2E8 divider). */
 export function ListRow({ children, last, style }: { children: ReactNode; last?: boolean; style?: StyleProp<ViewStyle> }) {
-  return <View style={[{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 }, !last && { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" }, style]}>{children}</View>;
+  return <View style={[{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 }, !last && { borderBottomWidth: 1, borderBottomColor: colors.divider }, style]}>{children}</View>;
 }
 
 /** White card with the mockups' two-layer soft shadow; `list` = 4/16 padding for row lists. */
@@ -53,7 +53,7 @@ export function Segmented<T extends string>({ options, value, onChange, track = 
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   const v = useState(() => new Animated.Value(on ? 1 : 0))[0];
   useEffect(() => { Animated.timing(v, { toValue: on ? 1 : 0, duration: 280, easing: EASE, useNativeDriver: false }).start(); }, [on, v]);
-  const bg = v.interpolate({ inputRange: [0, 1], outputRange: ["#D5D0C4", colors.selva] });
+  const bg = v.interpolate({ inputRange: [0, 1], outputRange: [colors.stone, colors.selva] });
   return (
     <Tap accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled }} aria-checked={on}
       disabled={disabled || !onChange} onPress={() => onChange?.(!on)} hitSlop={8}>
@@ -70,7 +70,7 @@ export const ROLE_TONE: Record<Role, { bg: string; fg: string }> = {
   administrador: { bg: colors.limaSoft, fg: colors.selva },
   tecnico: { bg: colors.infoSoft, fg: colors.info },
   vaquero: { bg: colors.tierraSoft, fg: colors.tierraDeep },
-  solo_ver: { bg: colors.sand, fg: "#3E4640" },
+  solo_ver: { bg: colors.sand, fg: colors.textMuted },
 };
 export const ROLE_SHORT: Record<Role, string> = { dueno: "Dueño", administrador: "Administrador", tecnico: "Técnico", vaquero: "Vaquero", solo_ver: "Solo ver" };
 
@@ -100,7 +100,7 @@ export function Avatar({ name, size = 44, tone = "earth", pending }: { name: str
   const fg = pending ? colors.textMuted : tone === "lima" ? colors.selva : colors.tierraDeep;
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center", flexShrink: 0,
-      borderWidth: pending ? 2 : 0, borderStyle: "dashed", borderColor: "#C9C2B3" }}>
+      borderWidth: pending ? 2 : 0, borderStyle: "dashed", borderColor: colors.stone }}>
       <Txt w="extrabold" size={Math.round(size * 0.3)} color={fg}>{ini}</Txt>
     </View>
   );
@@ -122,7 +122,7 @@ export function PillInput({ prefix, style, height = 56, fill = colors.tint, big,
           <View style={{ width: 1, height: 24, backgroundColor: colors.ring }} />
         </>
       ) : null}
-      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor="#9AA39D" {...props}
+      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor={colors.hint} {...props}
         style={[{ flex: 1, minWidth: 0, height: "100%", fontFamily: big ? fonts.semibold : fonts.regular, fontSize: big ? 18 : 16, color: colors.text, outlineStyle: "none" } as never, style]} />
     </View>
   );
@@ -133,7 +133,7 @@ export function StatusCard({ icon, tone, title, detail, action, onAction, action
   icon: "check" | "cloudOff" | "cloudOk" | "sync" | IconName; tone: "ok" | "warn" | "danger" | "dark"; title: string; detail?: string;
   action?: string; onAction?: () => void; actionLabel?: string; dark?: boolean; bar?: boolean; children?: ReactNode;
 }) {
-  const pal = { ok: [colors.greenSoft, colors.selva], warn: [colors.warnSoft, colors.amberText], danger: [colors.dangerSoft, colors.danger], dark: ["#43A047", colors.onDark] }[tone];
+  const pal = { ok: [colors.greenSoft, colors.selva], warn: [colors.warnSoft, colors.amberText], danger: [colors.dangerSoft, colors.danger], dark: [colors.hoja, colors.onDark] }[tone];
   return (
     <View style={[s.toast, dark && { backgroundColor: colors.text, shadowOpacity: 0.3 }]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -224,15 +224,15 @@ export function DoneMark({ size = 72, tone = "ok" }: { size?: number; tone?: "ok
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: colors.card, borderRadius: 22, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   seg: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 999, position: "relative" },
   segPill: { position: "absolute", top: 4, bottom: 4, left: 4, borderRadius: 999, backgroundColor: colors.selva, shadowColor: colors.selva, shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   segTab: { height: 42, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   track: { width: 52, height: 32, borderRadius: 16 },
-  knob: { position: "absolute", top: 4, left: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF", shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  knob: { position: "absolute", top: 4, left: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF", shadowColor: colors.selvaDeep, shadowOpacity: 0.2, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
   radio: { height: 42, paddingHorizontal: 16, borderRadius: 21, borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
   pillInput: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20 },
-  toast: { gap: 10, padding: 14, backgroundColor: colors.card, borderRadius: 22, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 6 },
+  toast: { gap: 10, padding: 14, backgroundColor: colors.card, borderRadius: radius.lg, shadowColor: colors.selvaDeep, shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 6 },
   toastIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   toastBtn: { height: 40, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
 });

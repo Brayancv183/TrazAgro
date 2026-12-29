@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { colors } from "@trazagro/shared";
 import { loadSession, onSessionChange, type Session } from "../../lib/session";
 import { NO_SHELL, useDesktop } from "./desktop";
 import { Sidebar } from "./Sidebar";
+import { BrandLoader } from "../BrandLoader";
 
 /**
  * Computer layout for the web version: side menu on the left, the screen on the right.
@@ -44,7 +45,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
       {bare || !session ? null : <Sidebar session={session} />}
       <View style={[s.main, column && s.column]}>{children}</View>
       {checking ? (
-        <View style={[StyleSheet.absoluteFill, s.cover]}><ActivityIndicator color={colors.selva} /></View>
+        <View style={[StyleSheet.absoluteFill, s.cover]}><BrandLoader /></View>
       ) : null}
     </View>
   );

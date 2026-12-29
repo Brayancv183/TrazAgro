@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Text as SvgText } from "react-native-svg";
-import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage } from "@trazagro/shared";
+import { aftosaCycle, canSeeMoney, colors, farmAlerts, fonts, noveltiesFor, plural, shadow, todayDay, type Alert, type Animal, type Coverage, radius } from "@trazagro/shared";
 import { loadFarmBundle } from "../../db/repo";
 import { useFarm } from "../../lib/farm";
 import { useDbQuery } from "../../lib/useDb";
@@ -20,23 +20,27 @@ import { useOffers } from "../../lib/offers";
 import { refreshReminders } from "../../lib/notify";
 import { useBrandRefresh } from "../../ui/BrandRefresh";
 import { getAlertsOff, visibleAlerts } from "../../lib/alertPrefs";
+import { IncomingInvites } from "../../ui/IncomingInvites";
+import { useDesktop } from "../../ui/web/desktop";
+import { HomeBoard } from "../../ui/web/HomeBoard";
 import { IncomingTransfers } from "../../ui/IncomingTransfers";
+import { TrialCountdown } from "../../ui/TrialCountdown";
+import { TINT, type Tint } from "../../ui/finca/parts";
 
 type Backup = { kind: "none" } | { kind: "expired" } | { kind: "syncing" } | { kind: "ok"; pending: number } | { kind: "offline"; pending: number };
 
-/** "¿Qué quieres anotar?" grid (SheetCrear.dc): 3 columns, tinted round icons. */
-const TINT = { g: [colors.greenSoft, colors.selva], r: [colors.rosaSoft, colors.rosa], b: [colors.infoSoft, colors.info], y: [colors.warnSoft, colors.amberText], e: [colors.tierraSoft, colors.tierraDeep] } as const;
-const CREATE: { icon: IconName; label: string; href: Href; tint: keyof typeof TINT; money?: boolean }[] = [
+/** "¿Qué quieres anotar?" grid (SheetCrear.dc): 3 columns, round icons tinted by kind (see TINT). */
+const CREATE: { icon: IconName; label: string; href: Href; tint: Tint; money?: boolean }[] = [
   { icon: "syringe", label: "Vacuna o tratamiento", href: { pathname: "/evento/nuevo", params: { kind: "vacuna" } }, tint: "g" },
-  { icon: "scale", label: "Pesaje", href: { pathname: "/evento/nuevo", params: { kind: "pesaje" } }, tint: "b" },
-  { icon: "tag", label: "Nuevo animal", href: "/animal/nuevo", tint: "e" },
+  { icon: "scale", label: "Pesaje", href: { pathname: "/evento/nuevo", params: { kind: "pesaje" } }, tint: "g" },
+  { icon: "tag", label: "Nuevo animal", href: "/animal/nuevo", tint: "g" },
   { icon: "heart", label: "Parto o servicio", href: "/reproduccion", tint: "r" },
   { icon: "move", label: "Mover de lote", href: "/lotes", tint: "g" },
-  { icon: "money", label: "Gasto o ingreso", href: "/costos", tint: "y", money: true },
-  { icon: "milk", label: "Leche del día", href: "/leche", tint: "e" },
-  { icon: "calendar", label: "Tarea en agenda", href: "/agenda", tint: "y" },
-  { icon: "box", label: "Compra de insumo", href: "/inventario", tint: "b" },
-  { icon: "store", label: "Comprar en la Tienda", href: "/tienda", tint: "g" },
+  { icon: "money", label: "Gasto o ingreso", href: "/costos", tint: "e", money: true },
+  { icon: "milk", label: "Leche del día", href: "/leche", tint: "g" },
+  { icon: "calendar", label: "Tarea en agenda", href: "/agenda", tint: "g" },
+  { icon: "box", label: "Compra de insumo", href: "/inventario", tint: "e" },
+  { icon: "store", label: "Comprar en la Tienda", href: "/tienda", tint: "e" },
 ];
 
 function greeting() {
@@ -46,6 +50,7 @@ function greeting() {
 
 /** Where a route item leads: the animal, the ICA list, the inventory or the alert list. */
 function targetOf(a: Alert): Href {
+  if (a.id.startsWith("parto")) return "/reproduccion";
   if (a.animalId) return { pathname: "/animal/[id]", params: { id: a.animalId } };
   if (a.id === "ica") return "/ica";
   if (a.productId) return "/inventario";
@@ -58,6 +63,7 @@ export default function InicioScreen() {
   const db = useSQLiteContext();
   const { farm, farms, role, refresh, selectFarm, can } = useFarm();
   const money = canSeeMoney(role);
+  const desktop = useDesktop();
   const [backup, setBackup] = useState<Backup>();
   const [creating, setCreating] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -93,7 +99,7 @@ export default function InicioScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE }}>
         <GreenHeader kicker="TRAZAGRO" title="Bienvenido" />
         <Empty title="Todavía no tienes fincas" text="Registra tu finca para empezar a llevar tus animales." />
-        <View style={{ paddingHorizontal: 16 }}><Button icon="plus" label="Registrar mi finca" onPress={() => router.push("/finca/nueva")} /></View>
+        <View style={{ paddingHorizontal: 16, gap: 14 }}><IncomingInvites /><Button icon="plus" label="Registrar mi finca" onPress={() => router.push("/finca/nueva")} /></View>
       </ScrollView>
     );
   }
@@ -103,9 +109,10 @@ export default function InicioScreen() {
   // The ring shows the official aftosa cycle (what the ICA checks), not "any vaccine in the last year".
   const cycle = aftosaCycle(data?.animals ?? [], data?.events ?? [], data?.products ?? [], today);
   const alerts = data?.farm ? visibleAlerts(farmAlerts(data.animals, data.events, data.products, noveltiesFor(data.farm, data.animals, data.events, today), today, data.lots), alertsOff ?? new Set(), can) : [];
-  const route = alerts.slice(0, 3);
+  const shownAlerts = desktop ? 6 : 3;
+  const route = alerts.slice(0, shownAlerts);
   const urgent = alerts.filter((a) => a.level === "alta").length;
-  const more = alerts.slice(3);
+  const more = alerts.slice(shownAlerts);
 
   const signal = !backup ? null
     : backup.kind === "offline" ? { text: `Sin señal · ${backup.pending}`, warn: true }
@@ -123,8 +130,11 @@ export default function InicioScreen() {
           count={active.length} cycle={cycle} onRing={() => router.push("/salud")}
           demo={!!farm?.isDemo} signal={signal} onSignal={() => router.push("/cuenta")} />
 
-        <View style={s.main}>
+        <View style={desktop && s.board}>
+        <View style={[s.main, desktop && { flex: 1 }]}>
+          <IncomingInvites />
           <IncomingTransfers onAccepted={reload} />
+          {!farm?.isDemo ? <TrialCountdown /> : null}
           <Rise index={1} style={{ gap: 6 }}>
             <View style={s.sectionHead}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -185,6 +195,8 @@ export default function InicioScreen() {
               </Tap>
             </Rise>
           ) : null}
+        </View>
+        {desktop && data && farm ? <HomeBoard data={data} farmId={farm.id} showMoney={money} /> : null}
         </View>
       </ScrollView>
       {overlay}
@@ -341,25 +353,26 @@ const s = StyleSheet.create({
   heroBody: { paddingTop: 8, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", gap: 8 },
   glassChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.glass },
   signalChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.signal },
+  board: { flexDirection: "row", alignItems: "flex-start" },
   main: { paddingTop: 2, paddingHorizontal: 16, gap: 14 },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   urgentPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   legendDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.urgent },
-  offer: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 22, backgroundColor: colors.tierra },
+  offer: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: colors.tierra },
   offerPct: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  allGood: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.card, ...shadow },
+  allGood: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.md, backgroundColor: colors.card, ...shadow },
   allGoodIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   dash: { position: "absolute", left: 21, top: 26, bottom: 26, width: 0, borderLeftWidth: 2, borderStyle: "dashed", borderColor: colors.pasto },
   routeRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 5 },
   node: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", zIndex: 1 },
   nodeUrgent: { backgroundColor: colors.urgent, borderWidth: 5, borderColor: colors.dangerSoft },
   nodeIdle: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.ring },
-  routeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  routeCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   routeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
   more: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 44, alignSelf: "center", paddingHorizontal: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  gridItem: { width: "31%", flexGrow: 1, alignItems: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 20, backgroundColor: colors.crema },
+  gridItem: { width: "31%", flexGrow: 1, alignItems: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: radius.md, backgroundColor: colors.crema },
   gridIcon: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
-  farmRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 20, backgroundColor: colors.crema, borderWidth: 2, borderColor: "transparent" },
+  farmRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.crema, borderWidth: 2, borderColor: "transparent" },
   farmIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
 });

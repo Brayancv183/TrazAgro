@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { ageText, animalLabel, colors, daysBetween, num, todayDay } from "@trazagro/shared";
+import { ageText, animalLabel, colors, daysBetween, num, todayDay, radius } from "@trazagro/shared";
 import type { HerdRow } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
 import { Icon } from "../Icon";
@@ -84,7 +84,7 @@ export function AnimalSheet({ row, onClose, canEdit, onChanged }: { row?: HerdRo
 
           <View style={{ flexDirection: "row", gap: 10 }}>
             {canEdit ? (
-              <FlexTap accessibilityRole="button" accessibilityLabel={`Registrar para ${label}`} style={[s.btn, { backgroundColor: "#E8EFE0" }]}
+              <FlexTap accessibilityRole="button" accessibilityLabel={`Registrar para ${label}`} style={[s.btn, { backgroundColor: colors.tint }]}
                 onPress={() => go(() => router.push({ pathname: "/evento/nuevo", params: { farmId: r.a.farmId, animalId: r.a.id } }))}>
                 <Txt w="bold" size={15} color={colors.selva}>Registrar</Txt>
               </FlexTap>
@@ -111,10 +111,10 @@ function Mini({ k, v }: { k: string; v: string }) {
 
 const s = StyleSheet.create({
   status: { backgroundColor: colors.limaSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  photo: { width: "100%", aspectRatio: 16 / 10, maxHeight: 260, borderRadius: 22, overflow: "hidden", backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
+  photo: { width: "100%", aspectRatio: 16 / 10, maxHeight: 260, borderRadius: radius.lg, overflow: "hidden", backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   photoRing: { width: 56, height: 56, borderRadius: 28, backgroundColor: "rgba(174,213,129,0.18)", borderWidth: 2, borderStyle: "dashed", borderColor: colors.lima, alignItems: "center", justifyContent: "center" },
   photoBtn: { height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.92)", flexDirection: "row", alignItems: "center", gap: 6 },
   mini: { flex: 1, backgroundColor: colors.crema, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 8 },
-  warn: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.warnSoft },
+  warn: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.warnSoft },
   btn: { height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center" },
 });

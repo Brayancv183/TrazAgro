@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Image, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { animalLabel, colors, fonts, shadow, shortDate, todayDay, type AnimalEvent, type EventType } from "@trazagro/shared";
+import { animalLabel, appliedProduct, colors, fonts, shadow, shortDate, todayDay, TRASH_DAYS, type AnimalEvent, type EventType, radius } from "@trazagro/shared";
 import { deletePhoto, listPhotos, type Photo } from "../db/photos";
 import { getAnimal, listAnimals, listFarmEvents, listProducts } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
@@ -17,10 +17,10 @@ type Filter = "todas" | "salud" | "peso" | "repro" | "nota" | "animal";
 
 const LABEL: Partial<Record<EventType, string>> = {
   vacuna: "Vacuna", tratamiento: "Tratamiento", desparasitacion: "Desparasitación", pesaje: "Pesaje", parto: "Parto",
-  servicio: "Servicio", diagnostico: "Palpación", secado: "Secado", nota: "Nota", traslado: "Cambio de lote", baja: "Baja",
+  servicio: "Servicio", diagnostico: "Palpación", secado: "Secado", nota: "Nota", traslado: "Cambio de lote", baja: "Baja", aborto: "Aborto",
 };
 const GROUP: Partial<Record<EventType, Filter>> = {
-  vacuna: "salud", tratamiento: "salud", desparasitacion: "salud", pesaje: "peso", parto: "repro", servicio: "repro", diagnostico: "repro", secado: "repro", nota: "nota",
+  vacuna: "salud", tratamiento: "salud", desparasitacion: "salud", pesaje: "peso", parto: "repro", servicio: "repro", diagnostico: "repro", secado: "repro", aborto: "repro", nota: "nota",
 };
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "todas", label: "Todas" }, { id: "salud", label: "Salud" }, { id: "peso", label: "Pesajes" },
@@ -52,10 +52,11 @@ export default function FotosScreen() {
 
   const { data, reload } = useDbQuery(async (d) => {
     const [photos, animals, events, products, animal] = await Promise.all([
-      listPhotos(d, farmId, animalId), listAnimals(d, farmId), listFarmEvents(d, farmId), listProducts(d, farmId),
+      listPhotos(d, farmId, animalId).then((ps) => ps.filter((p) => !p.doc)), listAnimals(d, farmId), listFarmEvents(d, farmId), listProducts(d, farmId),
       animalId ? getAnimal(d, animalId) : Promise.resolve(null),
     ]);
-    return { photos, animals, events: new Map(events.map((e) => [e.id, e])), products, animal };
+    const [trash] = await d.getAllAsync<{ n: number }>("SELECT COUNT(*) AS n FROM photos WHERE farm_id = ? AND deleted_at IS NOT NULL", farmId);
+    return { photos, animals, events: new Map(events.map((e) => [e.id, e])), products, animal, trash: trash?.n ?? 0 };
   }, [farmId, animalId]);
 
   const eventOf = (p: Photo) => (p.eventId ? data?.events.get(p.eventId) : undefined);
@@ -64,7 +65,7 @@ export default function FotosScreen() {
   const titleOf = (p: Photo) => { const e = eventOf(p); return e ? LABEL[e.type] ?? "Registro" : p.note ?? "Foto del animal"; };
   const detailOf = (e?: AnimalEvent) => {
     if (!e) return undefined;
-    const product = data?.products.find((x) => x.id === e.productId);
+    const product = appliedProduct(e, data?.products ?? []);
     return [product?.name, e.dose, e.weightKg ? `${e.weightKg} kg` : undefined, e.type === "nota" ? e.notes : undefined].filter(Boolean).join(" · ") || undefined;
   };
   const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -94,10 +95,17 @@ export default function FotosScreen() {
 
         <View style={s.search}>
           <Icon name="search" color={colors.textMuted} size={20} />
-          <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Buscar: animal, producto, nota o fecha" placeholderTextColor="#9AA39D"
+          <TextInput maxFontSizeMultiplier={1.2} value={q} onChangeText={setQ} placeholder="Buscar: animal, producto, nota o fecha" placeholderTextColor={colors.hint}
             accessibilityLabel="Buscar fotos" style={[s.searchInput, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
           {q ? <Tap accessibilityRole="button" accessibilityLabel="Borrar búsqueda" onPress={() => setQ("")} hitSlop={8}><Icon name="x" color={colors.textMuted} size={18} width={2.4} /></Tap> : null}
         </View>
+        {data?.trash ? (
+          <Tap accessibilityRole="link" accessibilityLabel={`Abrir la papelera, ${data.trash} fotos`} onPress={() => router.push({ pathname: "/papelera", params: { farmId } })} style={s.trashLink}>
+            <Icon name="trash" color={colors.textMuted} size={18} />
+            <Txt w="semibold" size={14} color={colors.textMuted} style={{ flex: 1 }}>{`Papelera: ${data.trash} ${data.trash === 1 ? "foto" : "fotos"} (se pueden restaurar ${TRASH_DAYS} días)`}</Txt>
+            <Icon name="chevron" color={colors.textMuted} size={16} />
+          </Tap>
+        ) : null}
         <View style={s.dates}>
           <Tap accessibilityRole="button" accessibilityLabel={`Fechas: ${rangeLabel}. Abrir calendario`} onPress={() => setPicking(true)} style={s.datesOpen}>
             <Icon name="calendar" color={colors.selva} size={20} />
@@ -171,11 +179,11 @@ export default function FotosScreen() {
                 <Txt w="bold" size={15} color={colors.link}>Ver la ficha del animal ›</Txt>
               </Tap>
             ) : null}
-            <Txt size={12} color={colors.textMuted}>Guardada solo en este celular.</Txt>
+            <Txt size={12} color={colors.textMuted}>{`Al borrarla va a la Papelera de la finca: deja de verse en todos los celulares y se puede restaurar durante ${TRASH_DAYS} días.`}</Txt>
             {canEdit ? (
               <Tap accessibilityRole="button" accessibilityLabel="Borrar foto" onPress={async () => { await deletePhoto(db, open.id); setOpen(undefined); reload(); }} style={s.del}>
                 <Icon name="trash" color={colors.danger} size={18} />
-                <Txt w="bold" size={15} color={colors.danger}>Borrar foto</Txt>
+                <Txt w="bold" size={15} color={colors.danger}>Enviar a la papelera</Txt>
               </Tap>
             ) : null}
           </View>
@@ -195,17 +203,18 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 
 const s = StyleSheet.create({
+  trashLink: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 20, marginBottom: 8, minHeight: 40 },
   datesOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   dates: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 14, minHeight: 48, borderRadius: 16, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: colors.line },
   chips: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 8 },
   search: { flexDirection: "row", alignItems: "center", gap: 10, height: 50, marginHorizontal: 16, marginTop: 12, paddingHorizontal: 16, backgroundColor: colors.card, borderRadius: 25, ...shadow },
   searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.text, height: 48 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { backgroundColor: colors.card, borderRadius: 20, overflow: "hidden", ...shadow },
+  tile: { backgroundColor: colors.card, borderRadius: radius.md, overflow: "hidden", ...shadow },
   img: { width: "100%", aspectRatio: 4 / 3, backgroundColor: colors.sand },
   kind: { position: "absolute", top: 8, left: 8, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
-  big: { width: "100%", aspectRatio: 4 / 3, borderRadius: 20, backgroundColor: colors.sand },
-  info: { backgroundColor: colors.crema, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6 },
+  big: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.md, backgroundColor: colors.sand },
+  info: { backgroundColor: colors.crema, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 6 },
   link: { minHeight: 44, justifyContent: "center" },
   del: { height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: colors.dangerSoft, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

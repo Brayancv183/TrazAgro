@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
-import { colors, type Plan } from "@trazagro/shared";
+import { colors, type Plan, radius } from "@trazagro/shared";
 import { api, ApiError, type VetListing } from "../../lib/api";
 import { useFarm } from "../../lib/farm";
 import { loadSession } from "../../lib/session";
@@ -171,13 +171,13 @@ function VetForm({ mine, onDone }: { mine?: VetListing; onDone: () => void }) {
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: colors.card, borderRadius: 22, padding: 14, gap: 10, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 10, shadowColor: colors.selva, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   head: { flexDirection: "row", alignItems: "center", gap: 12 },
   icon: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
-  note: { flexDirection: "row", gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
+  note: { flexDirection: "row", gap: 8, padding: 10, borderRadius: radius.sm, backgroundColor: colors.warnSoft, alignItems: "flex-start" },
   verified: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.greenSoft },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   service: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.sand },
   btn: { flex: 1, minHeight: 46, borderRadius: 23, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-  register: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.tierraSoft },
+  register: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radius.md, backgroundColor: colors.tierraSoft },
 });

@@ -5,10 +5,13 @@ import { getPref, setPref } from "../db/repo";
 
 /** Kinds of alert the farmer can turn on or off (the part of Alert.id before ":"). */
 export const ALERT_KINDS: { id: string; label: string; detail: string; needs?: SyncTable }[] = [
+  { id: "brote", label: "Posible brote", detail: "Varios animales del mismo lote enfermos de lo mismo en una semana" },
   { id: "retiro", label: "Días de retiro", detail: "Animales que no pueden vender leche o carne" },
   { id: "duplicado", label: "Aretes repetidos", detail: "Dos animales con el mismo número" },
   { id: "arete", label: "Animales sin arete", detail: "Lo exige el ICA" },
   { id: "pesaje", label: "Pesajes atrasados", detail: "Más de 60 días sin pesar" },
+  { id: "parto", label: "Parto atrasado", detail: "Pasó la fecha esperada y no hay nada anotado" },
+  { id: "cupo", label: "Lote lleno", detail: "Hay más animales de los que caben en el potrero" },
   { id: "rotar", label: "Rotación de potreros", detail: "Toca sacar el ganado del lote" },
   { id: "listo", label: "Potrero descansado", detail: "Listo para volver a usarse" },
   { id: "vence", label: "Productos por vencer", detail: "Vencidos o en los próximos 30 días", needs: "products" },

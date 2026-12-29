@@ -13,20 +13,28 @@ export interface Db {
 /** Production: a Postgres connection pool (Neon). */
 export function postgresDb(url: string): Db {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // A connection that drops while it is idle (Neon sleeps, a network cut) arrives here. Without a listener Node ends the
+  // whole server; the pool already threw that connection away and opens another on the next query.
+  pool.on("error", (e) => console.error("Se perdió una conexión con la base:", e.message));
   const wrap = (c: pg.Pool | pg.PoolClient): Db => ({
     query: async (sql, params) => (await c.query(sql, params as unknown[])).rows,
     tx: async (fn) => {
       const client = await pool.connect();
+      let broken: Error | undefined;
+      const lost = (e: Error) => { broken = e; };
+      client.on("error", lost);
       try {
         await client.query("BEGIN");
         const out = await fn(wrap(client));
         await client.query("COMMIT");
         return out;
       } catch (e) {
-        await client.query("ROLLBACK");
+        // If the connection is gone, so is the transaction: report the first error and don't reuse the connection.
+        await client.query("ROLLBACK").catch(lost);
         throw e;
       } finally {
-        client.release();
+        client.off("error", lost);
+        client.release(broken);
       }
     },
     close: () => pool.end(),
@@ -109,6 +117,10 @@ export async function migrate(db: Db) {
   await db.query("CREATE INDEX IF NOT EXISTS photos_farm ON photos (farm_id)");
   // Receipts of Costos movements (Foto del recibo).
   await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS movement_id text");
+  // Papers of an animal (certificado de pureza…) and the shared Papelera: a deleted photo waits TRASH_DAYS days.
+  await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS doc text");
+  await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS deleted_at timestamptz");
+  await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS deleted_by uuid");
   // Animals passed to another user when sold (transfers.ts).
   await db.query(`CREATE TABLE IF NOT EXISTS transfers (
     id uuid PRIMARY KEY,
@@ -141,6 +153,8 @@ export async function migrate(db: Db) {
     trial_used boolean NOT NULL DEFAULT false,
     updated_at timestamptz NOT NULL DEFAULT now()
   )`);
+  // Free days won by inviting that wait because the plan had no end date to extend (referrals.ts).
+  await db.query("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS saved_days int NOT NULL DEFAULT 0");
   // VetConecta questions answered, for the monthly quota of each plan (vet.ts).
   await db.query(`CREATE TABLE IF NOT EXISTS vet_questions (
     user_id uuid NOT NULL REFERENCES users(id),
@@ -149,6 +163,23 @@ export async function migrate(db: Db) {
   await db.query("CREATE INDEX IF NOT EXISTS vet_questions_user ON vet_questions (user_id, asked_at)");
   // Raising it ends every session of the account ("Cerrar sesión en todos los celulares").
   await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 0");
+  // «Invita a un vecino» (referrals.ts): each account's code, and who invited whom.
+  await db.query(`CREATE TABLE IF NOT EXISTS referral_codes (
+    user_id uuid PRIMARY KEY REFERENCES users(id),
+    code text UNIQUE NOT NULL
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS referrals (
+    invitee uuid PRIMARY KEY REFERENCES users(id),
+    inviter uuid NOT NULL REFERENCES users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    rewarded_at timestamptz,
+    inviter_paid boolean NOT NULL DEFAULT false
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS referrals_inviter ON referrals (inviter)");
+  // Phones (as an HMAC tag, never the number) that already entered a code or already earned their free month. They
+  // outlive the account on purpose: deleting it and coming back must not give another code or another month.
+  await db.query(`CREATE TABLE IF NOT EXISTS referral_used_phones (phone_tag text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())`);
+  await db.query(`CREATE TABLE IF NOT EXISTS referral_earned (phone_tag text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())`);
   // Read-only links to an animal's ficha (share.ts).
   await db.query(`CREATE TABLE IF NOT EXISTS share_links (
     token text PRIMARY KEY,
@@ -158,7 +189,83 @@ export async function migrate(db: Db) {
     expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
   )`);
+  // Farms their owner deleted (members.ts): a phone that still has one must not upload it again.
+  await db.query(`CREATE TABLE IF NOT EXISTS deleted_farms (
+    farm_id text PRIMARY KEY,
+    owner uuid NOT NULL,
+    deleted_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await migrateTeam(db);
+  await migrateStorage(db);
   await migrateAdmin(db);
+}
+
+/** «Quién anotó», invitations, farms changing hands, store orders and alerts read (members.ts, orders.ts, sync.ts). */
+async function migrateTeam(db: Db) {
+  // Everyone who has written on a farm, so their name still shows when they are no longer in the team.
+  await db.query(`CREATE TABLE IF NOT EXISTS farm_people (
+    farm_id text NOT NULL,
+    user_id uuid NOT NULL,
+    PRIMARY KEY (farm_id, user_id)
+  )`);
+  // Invited and not answered yet. The person joins the farm only when they accept.
+  await db.query(`CREATE TABLE IF NOT EXISTS farm_invites (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id text NOT NULL,
+    phone text NOT NULL,
+    full_name text,
+    role text NOT NULL,
+    invited_by uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (farm_id, phone)
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS farm_invites_phone ON farm_invites (phone)");
+  // The owner is passing the farm to someone who hasn't accepted yet: one at a time per farm.
+  await db.query(`CREATE TABLE IF NOT EXISTS farm_handovers (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    farm_id text UNIQUE NOT NULL,
+    from_user uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_phone text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS farm_handovers_phone ON farm_handovers (to_phone)");
+  await db.query(`CREATE TABLE IF NOT EXISTS alert_reads (
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    farm_id text NOT NULL,
+    ids jsonb NOT NULL DEFAULT '[]',
+    PRIMARY KEY (user_id, farm_id)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS orders (
+    id text PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    farm_id text,
+    farm_name text,
+    place text,
+    lines jsonb NOT NULL DEFAULT '[]',
+    quoted jsonb NOT NULL DEFAULT '[]',
+    status text NOT NULL DEFAULT 'nuevo',
+    note text,
+    received_on text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.query("CREATE INDEX IF NOT EXISTS orders_status ON orders (status, created_at DESC)");
+  await db.query("CREATE INDEX IF NOT EXISTS orders_farm ON orders (farm_id)");
+}
+
+/** Photos kept in object storage (storage.ts): `stored` is the file's name there and `data` stays empty. */
+async function migrateStorage(db: Db) {
+  await db.query("ALTER TABLE photos ALTER COLUMN data DROP NOT NULL");
+  await db.query("ALTER TABLE photos ADD COLUMN IF NOT EXISTS stored text");
+  // Whatever deletes a photo (Papelera, a farm, an account) leaves its file here, to be erased from the storage too.
+  await db.query("CREATE TABLE IF NOT EXISTS storage_gone (stored text PRIMARY KEY)");
+  await db.query(`CREATE OR REPLACE FUNCTION photo_gone() RETURNS trigger AS $$
+    BEGIN
+      IF OLD.stored IS NOT NULL THEN INSERT INTO storage_gone (stored) VALUES (OLD.stored) ON CONFLICT DO NOTHING; END IF;
+      RETURN OLD;
+    END $$ LANGUAGE plpgsql`);
+  await db.query("DROP TRIGGER IF EXISTS photo_gone ON photos");
+  await db.query("CREATE TRIGGER photo_gone AFTER DELETE ON photos FOR EACH ROW EXECUTE FUNCTION photo_gone()");
 }
 
 /** Tables of the admin panel (admin.ts) and the published offers (offers.ts). */

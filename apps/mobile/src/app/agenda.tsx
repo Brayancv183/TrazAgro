@@ -1,25 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { agenda, colors, shadow, shortDate, todayDay, type AgendaItem } from "@trazagro/shared";
+import { agenda, canManageTeam, colors, shadow, shortDate, todayDay, type AgendaItem, radius } from "@trazagro/shared";
 import { loadFarmBundle } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
 import { Button, Chip, Empty, Field, GreenHeader, Sheet, Txt } from "../ui/kit";
 import { DateField, splitDay, toDay } from "../ui/DateField";
 import { addNote, listNotes, parseTime, removeNote, type AgendaNote } from "../lib/agendaNotes";
+import { doneTasks, setTasksDone, taskKey } from "../lib/agendaDone";
 import { refreshReminders } from "../lib/notify";
+import { loadAuthors } from "../lib/people";
+import { getPref } from "../db/core";
 import { Rise, Tap } from "../ui/motion";
 import { HeaderAction, SectionLabel } from "../ui/campo/parts";
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 /** Colour bar per kind (Agenda.dc): vaccines amber, weighing blue, reproduction pink, inventory brown, end of withdrawal green. */
-const BAR: Record<AgendaItem["kind"], string> = { salud: "#F9A825", pesaje: "#1976D2", reproduccion: "#C2185B", inventario: colors.tierra };
+const BAR: Record<AgendaItem["kind"], string> = { salud: colors.hoja, pesaje: colors.info, reproduccion: colors.rosa, inventario: colors.tierra };
 const barOf = (i: AgendaItem) => (i.id.startsWith("retiro") ? colors.link : BAR[i.kind]);
 const HORIZON = 400;
 /** Colour of the reminders the person writes, apart from the computed tasks. */
-const NOTE_BAR = "#6A4C93";
+const NOTE_BAR = colors.textMuted;
 const TIMES = [{ t: "06:00", label: "6 a. m." }, { t: "12:00", label: "12 m." }, { t: "18:00", label: "6 p. m." }];
 /** "18:30" → "6:30 p. m." */
 const timeLabel = (t: string) => {
@@ -42,18 +45,28 @@ export default function AgendaScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const farmId = useFarmId();
-  const canEdit = useFarm().can("events");
+  const { can, farms, farm, role, selectFarm } = useFarm();
+  const canEdit = can("events");
+  // The widget opens the agenda of the farm it is showing.
+  const { farmId: asked } = useLocalSearchParams<{ farmId?: string }>();
+  const change = asked && farms.some((f) => f.id === asked) ? asked : undefined;
+  useEffect(() => { if (change) { selectFarm(change); router.setParams({ farmId: undefined }); } }, [change, selectFarm, router]);
   const today = todayDay();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [sel, setSel] = useState(today);
   const { data } = useDbQuery((d) => loadFarmBundle(d, farmId), [farmId]);
   const { data: notes, reload: reloadNotes } = useDbQuery((d) => listNotes(d, farmId), [farmId]);
+  const { data: team } = useDbQuery(async (d) => ({ authors: await loadAuthors(d, farmId), me: await getPref(d, "me") }), [farmId]);
+  const { data: marks, reload: reloadMarks } = useDbQuery((d) => doneTasks(d), []);
+  const isDone = (i: { id: string; date: string }) => !!marks?.[taskKey(farmId, i)];
+  const untick = async (i: { id: string; date: string }) => { await setTasksDone(db, [taskKey(farmId, i)], false); reloadMarks(); };
   const [writing, setWriting] = useState(false);
   const noteDays = new Set((notes ?? []).map((n) => n.date));
   const items = data ? agenda(data.animals, data.events, data.products, today, HORIZON) : [];
   const byDay = new Map<string, AgendaItem[]>();
   for (const i of items) byDay.set(i.date, [...(byDay.get(i.date) ?? []), i]);
-  const overdue = items.filter((i) => i.date < today);
+  const overdue = items.filter((i) => i.date < today).sort((x, y) => Number(isDone(x)) - Number(isDone(y)));
+  const late = overdue.filter((i) => !isDone(i)).length;
   const dayItems = byDay.get(sel) ?? [];
   const dayNotes = (notes ?? []).filter((n) => n.date === sel);
   const next = items.filter((i) => i.date > today).slice(0, 1)[0];
@@ -78,7 +91,7 @@ export default function AgendaScreen() {
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
       <Sheet open={writing} onClose={() => setWriting(false)} title="Recordarme algo">
-        {writing ? <NoteForm day={sel} today={today} onSave={async (n) => {
+        {writing ? <NoteForm day={sel} today={today} canShare={canEdit && !farm?.isDemo} onSave={async (n) => {
           await addNote(db, { ...n, farmId });
           setWriting(false);
           setSel(n.date);
@@ -127,8 +140,8 @@ export default function AgendaScreen() {
               <Txt w="extrabold" size={13} color={colors.onDark}>+ Recordarme algo</Txt>
             </Tap>
           </View>
-          {dayNotes.map((n) => <NoteRow key={n.id} note={n} onRemove={async () => { await removeNote(db, n.id); reloadNotes(); await refreshReminders(db).catch(() => undefined); }} />)}
-          {dayItems.length ? dayItems.map((i) => <Task key={i.id} item={i} today={today} onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />) : dayNotes.length ? null : (
+          {dayNotes.map((n) => <NoteRow key={n.id} note={n} by={n.shared ? team?.authors.of(n.createdBy) : undefined} mine={!n.shared || canManageTeam(role) || !n.createdBy || n.createdBy === team?.me} done={isDone({ id: `nota:${n.id}`, date: n.date })} onUntick={() => untick({ id: `nota:${n.id}`, date: n.date })} onRemove={async () => { await removeNote(db, n.id); reloadNotes(); await refreshReminders(db).catch(() => undefined); }} />)}
+          {dayItems.length ? dayItems.map((i) => <Task key={i.id} item={i} today={today} done={isDone(i)} onUntick={() => untick(i)} onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />) : dayNotes.length ? null : (
             <View style={s.none}>
               <Txt size={14} color={colors.textMuted} style={{ textAlign: "center" }}>
                 {data ? (next && sel === today ? `Nada programado hoy. Lo próximo: ${next.title.charAt(0).toLowerCase()}${next.title.slice(1)}, el ${shortDate(next.date, today)}.` : "Nada programado este día.") : "Cargando…"}
@@ -139,8 +152,8 @@ export default function AgendaScreen() {
 
         {overdue.length ? (
           <Rise index={2} style={{ gap: 10 }}>
-            <SectionLabel color={colors.danger}>{`Atrasado · ${overdue.length}`}</SectionLabel>
-            {overdue.map((i) => <Task key={i.id} item={i} today={today} late onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />)}
+            <SectionLabel color={colors.danger}>{late ? `Atrasado · ${late}` : "Atrasado"}</SectionLabel>
+            {overdue.map((i) => <Task key={i.id} item={i} today={today} late done={isDone(i)} onUntick={() => untick(i)} onOpen={() => open(i)} onDo={canEdit ? () => router.push(actionOf(i)) : undefined} />)}
           </Rise>
         ) : null}
         {data && !items.length ? <Empty title="Nada pendiente" text="Cuando registres servicios, vacunas y pesajes, aquí verás lo que toca." /> : null}
@@ -150,25 +163,38 @@ export default function AgendaScreen() {
   );
 }
 
-function NoteRow({ note, onRemove }: { note: AgendaNote; onRemove: () => void }) {
+/** What was ticked in the widget: said apart, because the tick doesn't write the vaccine or the weighing. */
+function DoneLine({ text, onUntick }: { text: string; onUntick: () => void }) {
+  return (
+    <Tap accessibilityRole="button" accessibilityLabel={`${text}. Toca para desmarcar`} onPress={onUntick} hitSlop={6}>
+      <Txt w="semibold" size={12} color={colors.selva}>{text}</Txt>
+    </Tap>
+  );
+}
+
+function NoteRow({ note, by, mine, done, onUntick, onRemove }: { note: AgendaNote; by?: string; mine: boolean; done: boolean; onUntick: () => void; onRemove: () => void }) {
   return (
     <View style={s.task}>
       <View style={[s.taskMain, { flex: 1 }]}>
         <View style={[s.bar, { backgroundColor: NOTE_BAR }]} />
         <View style={{ flex: 1, gap: 2 }}>
           <Txt w="extrabold" size={15}>{note.title}</Txt>
-          <Txt size={13} color={colors.textMuted}>{`Te aviso a las ${timeLabel(note.time)}`}</Txt>
+          <Txt size={13} color={colors.textMuted}>{`${note.shared ? "Para todo el equipo" : "Te aviso"} a las ${timeLabel(note.time)}${by ? ` · ${by === "Tú" ? "lo anotaste tú" : `anotó ${by}`}` : ""}`}</Txt>
+          {done ? <DoneLine text="✓ Hecho · desmarcar" onUntick={onUntick} /> : null}
         </View>
       </View>
-      <Tap accessibilityRole="button" accessibilityLabel={`Quitar recordatorio: ${note.title}`} onPress={onRemove} hitSlop={6} style={s.doBtn}>
-        <Txt w="extrabold" size={12} color={colors.danger}>Quitar</Txt>
-      </Tap>
+      {mine ? (
+        <Tap accessibilityRole="button" accessibilityLabel={`Quitar recordatorio: ${note.title}`} onPress={onRemove} hitSlop={6} style={s.doBtn}>
+          <Txt w="extrabold" size={12} color={colors.danger}>Quitar</Txt>
+        </Tap>
+      ) : null}
     </View>
   );
 }
 
 /** What to remember, the day (the one chosen in the calendar) and the time of the notification. */
-function NoteForm({ day, today, onSave }: { day: string; today: string; onSave: (n: { title: string; date: string; time: string }) => Promise<void> }) {
+function NoteForm({ day, today, canShare, onSave }: { day: string; today: string; canShare: boolean; onSave: (n: { title: string; date: string; time: string; shared?: boolean }) => Promise<void> }) {
+  const [shared, setShared] = useState(false);
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(splitDay(day < today ? today : day));
   const [time, setTime] = useState("06:00");
@@ -183,7 +209,7 @@ function NoteForm({ day, today, onSave }: { day: string; today: string; onSave: 
     const now = new Date();
     const p = (n: number) => String(n).padStart(2, "0");
     if (`${d}T${t}` <= `${today}T${p(now.getHours())}:${p(now.getMinutes())}`) return setError("Esa hora ya pasó: elige una más adelante.");
-    await onSave({ title, date: d, time: t });
+    await onSave({ title, date: d, time: t, shared });
   }
   return (
     <View style={{ gap: 14 }}>
@@ -198,13 +224,23 @@ function NoteForm({ day, today, onSave }: { day: string; today: string; onSave: 
         <Field label="U otra hora (ej: 14:30)" value={typed} onChangeText={(v) => { setError(undefined); setTyped(v.replace(/[^\d:]/g, "").slice(0, 5)); }}
           keyboardType="numbers-and-punctuation" placeholder="Opcional" />
       </View>
+      {canShare ? (
+        <View style={{ gap: 6 }}>
+          <Txt w="semibold" size={14} color={colors.textMuted}>¿Para quién?</Txt>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Chip label="Solo para mí" active={!shared} onPress={() => setShared(false)} />
+            <Chip label="Para todo el equipo" active={shared} onPress={() => setShared(true)} />
+          </View>
+          <Txt size={12} color={colors.textMuted}>{shared ? "Le llega a todos los que trabajan en la finca cuando su celular se sincronice." : "Lo ves en todos tus celulares, nadie más."}</Txt>
+        </View>
+      ) : null}
       {error ? <Txt w="semibold" size={14} color={colors.danger}>{error}</Txt> : null}
       <Button label="Guardar recordatorio" onPress={save} />
     </View>
   );
 }
 
-function Task({ item, today, late, onOpen, onDo }: { item: AgendaItem; today: string; late?: boolean; onOpen: () => void; onDo?: () => void }) {
+function Task({ item, today, late, done, onUntick, onOpen, onDo }: { item: AgendaItem; today: string; late?: boolean; done: boolean; onUntick: () => void; onOpen: () => void; onDo?: () => void }) {
   return (
     <View style={s.task}>
       <View style={{ flex: 1 }}>
@@ -215,10 +251,11 @@ function Task({ item, today, late, onOpen, onDo }: { item: AgendaItem; today: st
             <Txt size={13} color={colors.textMuted}>{late ? `${item.detail} · desde el ${shortDate(item.date, today)}` : item.detail}</Txt>
           </View>
         </Tap>
+        {done ? <View style={{ paddingLeft: 18, paddingTop: 4 }}><DoneLine text="✓ Marcada como hecha · desmarcar" onUntick={onUntick} /></View> : null}
       </View>
       {onDo ? (
-        <Tap accessibilityRole="button" accessibilityLabel={`Hacer: ${item.title}`} onPress={onDo} hitSlop={6} style={s.doBtn}>
-          <Txt w="extrabold" size={12} color={colors.link}>Hacer</Txt>
+        <Tap accessibilityRole="button" accessibilityLabel={`${done ? "Registrar" : "Hacer"}: ${item.title}`} onPress={onDo} hitSlop={6} style={s.doBtn}>
+          <Txt w="extrabold" size={12} color={colors.link}>{done ? "Registrar" : "Hacer"}</Txt>
         </Tap>
       ) : null}
     </View>
@@ -227,7 +264,7 @@ function Task({ item, today, late, onOpen, onDo }: { item: AgendaItem; today: st
 
 const s = StyleSheet.create({
   main: { paddingTop: 12, paddingHorizontal: 16, gap: 14 },
-  calendar: { backgroundColor: colors.card, borderRadius: 24, padding: 14, gap: 8, ...shadow },
+  calendar: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 8, ...shadow },
   calHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   nav: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sand, alignItems: "center", justifyContent: "center" },
   week: { flexDirection: "row" },
@@ -236,8 +273,8 @@ const s = StyleSheet.create({
   cell: { width: `${100 / 7}%`, height: 42, alignItems: "center", justifyContent: "center" },
   day: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", gap: 2 },
   dot: { width: 5, height: 5, borderRadius: 3 },
-  none: { padding: 18, borderRadius: 20, backgroundColor: colors.card },
-  task: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, backgroundColor: colors.card, borderRadius: 20, ...shadow },
+  none: { padding: 18, borderRadius: radius.md, backgroundColor: colors.card },
+  task: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, backgroundColor: colors.card, borderRadius: radius.md, ...shadow },
   taskMain: { flexDirection: "row", alignItems: "center", gap: 12 },
   bar: { width: 6, alignSelf: "stretch", borderRadius: 3 },
   addNote: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },

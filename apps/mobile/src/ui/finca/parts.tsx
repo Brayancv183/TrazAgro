@@ -2,12 +2,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, fonts, shadow } from "@trazagro/shared";
+import { colors, fonts, shadow, radius } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
 import { Txt } from "../kit";
 import { EASE, Tap } from "../motion";
 
-/** The mockups' tint pairs [background, foreground]. */
+/**
+ * Tint pairs [background, foreground] for round icons. The color says what kind of thing it is, so it is never
+ * picked for variety: g = the herd and the field (the default), r = reproduction, b = location (map, GPS),
+ * e = money, purchases and the store, y = warnings only. The single definition for Inicio, Módulos and Bienvenida.
+ */
 export const TINT = {
   g: [colors.limaSoft, colors.selva], r: [colors.rosaSoft, colors.rosa], b: [colors.infoSoft, colors.info],
   y: [colors.warnSoft, colors.warn], e: [colors.tierraSoft, colors.tierra],
@@ -67,7 +71,7 @@ export function FField({ label, hint, ...props }: TextInputProps & { label: stri
   return (
     <View style={{ gap: 6 }}>
       <Txt w="semibold" size={13} color={colors.textMuted}>{label}</Txt>
-      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor="#9AA39D" accessibilityLabel={label} {...props}
+      <TextInput maxFontSizeMultiplier={1.2} placeholderTextColor={colors.hint} accessibilityLabel={label} {...props}
         onFocus={(e) => { setFocus(true); props.onFocus?.(e); }} onBlur={(e) => { setFocus(false); props.onBlur?.(e); }}
         style={[s.input, focus && { borderColor: colors.selva, borderWidth: 2, paddingHorizontal: 19 }, props.style]} />
       {hint ? <Txt size={12} color={colors.textMuted}>{hint}</Txt> : null}
@@ -113,7 +117,7 @@ export function ActionBar({ backLabel, onBack, label, onPress, disabled }: { bac
 
 /** Section heading in caps (12 px, wide tracking, dark green) — "GENERADOS HACE POCO". */
 export function CapsTitle({ children }: { children: ReactNode }) {
-  return <Txt w="semibold" size={12} color="#33691E" style={{ letterSpacing: 2.4 }}>{children}</Txt>;
+  return <Txt w="semibold" size={12} color={colors.hoja} style={{ letterSpacing: 2.4 }}>{children}</Txt>;
 }
 
 const s = StyleSheet.create({
@@ -123,7 +127,7 @@ const s = StyleSheet.create({
   segShadow: { shadowColor: colors.selva, shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
   headerAction: { height: 48, paddingHorizontal: 16, borderRadius: 16, flexDirection: "row", alignItems: "center", gap: 8 },
   input: { height: 56, borderRadius: 28, paddingHorizontal: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.outline, fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
-  stat: { flex: 1, borderRadius: 14, padding: 10 },
+  stat: { flex: 1, borderRadius: radius.sm, padding: 10 },
   bar: { position: "absolute", left: 14, right: 14, height: 68, paddingHorizontal: 8, backgroundColor: colors.selva, borderRadius: 34, flexDirection: "row", alignItems: "center", gap: 8,
     shadowColor: colors.selva, shadowOpacity: 0.4, shadowRadius: 34, shadowOffset: { width: 0, height: 14 }, elevation: 12 },
   barBack: { height: 52, paddingHorizontal: 20, borderRadius: 26, backgroundColor: colors.glass, alignItems: "center", justifyContent: "center" },

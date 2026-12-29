@@ -4,19 +4,20 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
-import { animalLabel, colors, fonts, noveltiesFor, plural, shadow, shortDate, todayDay, type Animal, type Novelty, type NoveltyKind } from "@trazagro/shared";
+import { animalLabel, colors, fonts, noveltiesFor, plural, shadow, shortDate, todayDay, type Animal, type Novelty, type NoveltyKind, radius } from "@trazagro/shared";
 import { exportReport, icaChecks, type CheckState } from "../db/finca";
 import { loadFarmBundle, markReported } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { shareText } from "../lib/share";
 import { useDbQuery } from "../lib/useDb";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Banner, EarTag, GreenHeader, HeaderButton, Kicker, Txt, Wave, tagTone } from "../ui/kit";
+import { Tag } from "../ui/campo/parts";
 import { Rise, Tap } from "../ui/motion";
 import { StateChip } from "../ui/finca/parts";
 
 const KIND_LABEL: Record<NoveltyKind, string> = { nacimiento: "Nacimiento", ingreso: "Ingreso (compra)", venta: "Venta", muerte: "Muerte o pérdida", sacrificio: "Sacrificio", traslado: "Traslado entre fincas" };
-const MARK: Record<CheckState, [string, string, string]> = { si: ["✓", colors.limaSoft, colors.selva], medio: ["!", colors.warnSoft, "#6B4A00"], no: ["✕", colors.dangerSoft, colors.danger] };
+const MARK: Record<CheckState, [IconName, string, string]> = { si: ["check", colors.limaSoft, colors.selva], medio: ["alert", colors.warnSoft, colors.amberText], no: ["x", colors.dangerSoft, colors.danger] };
 
 /** ReporteICA.dc: compliance ring, checklist from the farm's own records, pending novelties and the SINIGAN steps. */
 export default function IcaScreen() {
@@ -84,7 +85,7 @@ export default function IcaScreen() {
           <View style={[s.card, { paddingVertical: 4, paddingHorizontal: 14 }]} accessibilityLabel="Requisitos">
             {checks.map((c, i) => (
               <View key={c.title} style={[s.check, i < checks.length - 1 && s.line]}>
-                <View style={[s.badge, { backgroundColor: MARK[c.state][1] }]}><Txt w="extrabold" size={15} color={MARK[c.state][2]}>{MARK[c.state][0]}</Txt></View>
+                <View style={[s.badge, { backgroundColor: MARK[c.state][1] }]}><Icon name={MARK[c.state][0]} color={MARK[c.state][2]} size={16} width={2.8} /></View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Txt w="bold" size={15}>{c.title}</Txt>
                   <Txt size={13} color={colors.textMuted} style={{ lineHeight: 18 }}>{c.detail}</Txt>
@@ -97,8 +98,8 @@ export default function IcaScreen() {
         <Rise index={1}>
           <View style={s.note}>
             <Icon name="alert" color={colors.info} size={20} />
-            <Txt size={14} color="#0D3B66" style={{ flex: 1, lineHeight: 20 }}>
-              <Txt w="bold" size={14} color="#0D3B66">El ICA no recibe el inventario por correo. </Txt>
+            <Txt size={14} color={colors.info} style={{ flex: 1, lineHeight: 20 }}>
+              <Txt w="bold" size={14} color={colors.info}>El ICA no recibe el inventario por correo. </Txt>
               Las novedades (nacimientos, muertes, ventas) se registran en SINIGAN, en la web o en su app oficial. TrazAgro te deja todo listo y te dice qué cambiar.
             </Txt>
           </View>
@@ -147,10 +148,9 @@ export default function IcaScreen() {
 
         <Rise index={5}>
           <View style={s.soon}>
-            <Icon name="data" color={colors.tierra} size={20} />
-            <Txt size={13} color={colors.tierraDeep} style={{ flex: 1, lineHeight: 18 }}>
-              <Txt w="bold" size={13} color={colors.tierraDeep}>Próximamente: </Txt>enviar las novedades directo a SINIGAN, si se logra un convenio con el ICA.
-            </Txt>
+            <Icon name="data" color={colors.textMuted} size={20} />
+            <Txt size={13} color={colors.textMuted} style={{ flex: 1, lineHeight: 18 }}>Enviar las novedades directo a SINIGAN, si se logra un convenio con el ICA.</Txt>
+            <Tag label="Pronto" bg={colors.card} fg={colors.textMuted} />
           </View>
         </Rise>
         <Txt size={12} color={colors.textMuted} style={{ textAlign: "center", lineHeight: 18 }}>Confirma los requisitos vigentes con tu oficina del ICA.</Txt>
@@ -201,15 +201,15 @@ function NoveltyRow({ n, a, today, busy, onDone }: { n: Novelty; a?: Animal; tod
 const s = StyleSheet.create({
   header: { backgroundColor: colors.selva, paddingHorizontal: 16, paddingBottom: 6, gap: 12 },
   main: { paddingHorizontal: 16, gap: 12 },
-  card: { backgroundColor: colors.card, borderRadius: 24, padding: 16, ...shadow },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, ...shadow },
   check: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12 },
-  line: { borderBottomWidth: 1, borderBottomColor: "#EEF2E8" },
+  line: { borderBottomWidth: 1, borderBottomColor: colors.divider },
   badge: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
-  note: { flexDirection: "row", gap: 12, padding: 14, borderRadius: 22, backgroundColor: colors.infoSoft },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 20, padding: 12, ...shadow },
+  note: { flexDirection: "row", gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: colors.infoSoft },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   doneBtn: { minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
   open: { height: 54, borderRadius: 27, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  action: { minHeight: 64, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 22, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", gap: 10, ...shadow },
-  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tierraSoft },
+  action: { minHeight: 64, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.lg, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", gap: 10, ...shadow },
+  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.sand },
 });

@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { addDays, daysBetween, type Animal, type AnimalEvent, type Product } from "@trazagro/shared";
-import { getPref, setPref } from "./repo";
+import { addDays, appliedProduct, daysBetween, type Animal, type AnimalEvent, type Product } from "@trazagro/shared";
+import { api } from "../lib/api";
+import { getPref, setPref } from "./core";
 
 // ---------------------------------------------------------------- withdrawal periods (Días de espera)
 
@@ -37,8 +38,8 @@ export function waitingList(animals: Animal[], events: AnimalEvent[], products: 
     let milkUntil: string | undefined, meatUntil: string | undefined;
     let src: { until: string; applied: string; product: string; milkDays: number; meatDays: number } | undefined;
     for (const e of events) {
-      if (e.animalId !== a.id || !APPLIED.includes(e.type) || !e.productId) continue;
-      const p = byId.get(e.productId);
+      if (e.animalId !== a.id || !APPLIED.includes(e.type) ) continue;
+      const p = appliedProduct(e, byId);
       if (!p) continue;
       const m = p.withdrawalMilkDays > 0 ? addDays(e.date, p.withdrawalMilkDays) : undefined;
       const c = p.withdrawalMeatDays > 0 ? addDays(e.date, p.withdrawalMeatDays) : undefined;
@@ -62,11 +63,11 @@ export function waitingList(animals: Animal[], events: AnimalEvent[], products: 
   return out.sort((x, y) => x.until.localeCompare(y.until));
 }
 
-// ---------------------------------------------------------------- alerts read on this phone
+// ---------------------------------------------------------------- alerts read
 
 const readKey = (farmId: string) => `alertas_leidas:${farmId}`;
 
-/** Ids of the alerts the person already marked as read on this phone. */
+/** Ids of the alerts the person already marked as read, here or on their other phones. */
 export async function readAlertIds(db: SQLiteDatabase, farmId: string): Promise<Set<string>> {
   try {
     return new Set(JSON.parse((await getPref(db, readKey(farmId))) ?? "[]") as string[]);
@@ -80,4 +81,15 @@ export async function markAlertsRead(db: SQLiteDatabase, farmId: string, ids: st
   const cur = await readAlertIds(db, farmId);
   for (const id of ids) cur.add(id);
   await setPref(db, readKey(farmId), JSON.stringify([...cur].slice(-500)));
+}
+
+/** Joins what this phone has read with the person's other phones. Runs with every sync. */
+export async function syncReads(db: SQLiteDatabase, token: string): Promise<void> {
+  const farms = await db.getAllAsync<{ id: string }>("SELECT id FROM farms WHERE is_demo = 0");
+  if (!farms.length) return;
+  const mine: Record<string, string[]> = {};
+  for (const { id } of farms) mine[id] = [...(await readAlertIds(db, id))].slice(-500);
+  const all = await api.reads(token, mine);
+  // Read here while the answer was coming: kept too.
+  for (const [farmId, ids] of Object.entries(all.farms)) await markAlertsRead(db, farmId, ids);
 }

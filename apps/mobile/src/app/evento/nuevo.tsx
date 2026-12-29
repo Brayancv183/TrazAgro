@@ -4,9 +4,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import {
-  addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, todayDay, weightFromTape, weightSummary, withdrawalPreview,
-  type Animal, type Product, type ProductKind,
-} from "@trazagro/shared";
+  addDays, animalLabel, colors, doseToStock, doseUnits, fonts, monthsBetween, num, plural, REVACCINATE_DAYS, shadow, shortDate, SYMPTOMS, symptomLabel, todayDay, weightFromTape, weightSummary, withdrawalPreview,
+  type Animal, type Product, type ProductKind, type Symptom, radius } from "@trazagro/shared";
 import { findByTag, listAnimals, listFarmEvents, listLots, listProducts, recordEvents, type RecordableType } from "../../db/repo";
 import { useFarmId } from "../../lib/farm";
 import { RequireWrite } from "../../ui/NoPermission";
@@ -19,6 +18,7 @@ import { pickPhoto } from "../../ui/animales/photo";
 import { StepDots } from "../../ui/StepDots";
 import { SelectField } from "../../ui/animales/parts";
 import { FlowBar, FlowHeader, HAIR, noOutline, RoundButton, SavedMark, SectionLabel, Tag } from "../../ui/campo/parts";
+import { useDesktop } from "../../ui/web/desktop";
 import { ZoomImage } from "../../ui/ZoomImage";
 
 type Kind = RecordableType | "parto";
@@ -33,6 +33,9 @@ const TYPES: { id: Kind; label: string; icon: IconName; bg: string; fg: string }
   { id: "nota", label: "Nota", icon: "note", bg: colors.warnSoft, fg: colors.warn },
 ];
 
+/** «No lo tengo en inventario» in the product list. */
+const OTHER = "otro";
+
 const PRODUCT_KIND: Partial<Record<Kind, ProductKind>> = { vacuna: "vacuna", tratamiento: "medicina", desparasitacion: "medicina" };
 
 function RegistrarEventoScreen() {
@@ -41,6 +44,7 @@ function RegistrarEventoScreen() {
   const farmId = useFarmId(farmParam);
   const db = useSQLiteContext();
   const router = useRouter();
+  const desktop = useDesktop();
   const today = todayDay();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const fromCorral = !!animalIds;
@@ -51,6 +55,9 @@ function RegistrarEventoScreen() {
   const [productId, setProductId] = useState<string>();
   const [dose, setDose] = useState("");
   const [doseUnit, setDoseUnit] = useState<string>();
+  // Vaccinated by someone else, or with a product that was never in the inventory: name and withdrawal days by hand.
+  const [other, setOther] = useState({ name: "", milk: "", meat: "" });
+  const [expiredOk, setExpiredOk] = useState(false);
   const [date, setDate] = useState(splitDay(today));
   const [weights, setWeights] = useState<Record<string, string>>({});
   // "cinta": the person types the heart girth in cm and the app fills the estimated kilos.
@@ -63,6 +70,7 @@ function RegistrarEventoScreen() {
     setWeights((w) => ({ ...w, [id]: est ? String(est) : "" }));
   };
   const [notes, setNotes] = useState("");
+  const [symptom, setSymptom] = useState<Symptom>();
   const [photo, setPhoto] = useState<string>();
   const [error, setError] = useState<string>();
   // Stock left is captured at save time: after reload() the product list already reflects the use.
@@ -78,6 +86,7 @@ function RegistrarEventoScreen() {
   const chosen = animals.filter((a) => selected.includes(a.id));
   const products = (data?.products ?? []).filter((p) => p.kind === PRODUCT_KIND[kind]);
   const product = products.find((p) => p.id === productId);
+  const byHand = !!PRODUCT_KIND[kind] && (productId === OTHER || (!!data && !products.length));
   const day = toDay(date);
   // Only the number is typed: the unit is always the product's own (ml, dosis…), so the inventory takes exactly that.
   // With «ml por dosis» on the product it can also be written in the other unit (ml ↔ dosis) and is converted.
@@ -88,6 +97,7 @@ function RegistrarEventoScreen() {
   const doseText = product && perAnimal !== undefined ? `${num(doseValue)} ${written}` : undefined;
   const containerUnit = !!product && /^(frascos?|bultos?|cajas?|unidad(es)?|tarros?|botellas?|sobres?|bolsas?)$/i.test(product.unit.trim());
   const used = perAnimal !== undefined ? perAnimal * chosen.length : undefined;
+  const expired = !!product?.expiresOn && !!day && product.expiresOn < day;
   const lastWeights = useMemo(() => {
     const out = new Map<string, { kg: number; date: string }>();
     for (const a of chosen) {
@@ -113,8 +123,11 @@ function RegistrarEventoScreen() {
     }
     if (step === 2) {
       if (!day || day > today) return "Revisa la fecha.";
-      if (PRODUCT_KIND[kind] && !product) return "Elige el producto del inventario.";
-      if (PRODUCT_KIND[kind] && perAnimal === undefined) return `Escribe la dosis: solo el número, en ${written}.`;
+      if (byHand && !other.name.trim()) return "Escribe el nombre del producto.";
+      if (byHand && (!other.milk || !other.meat)) return "Escribe los días de retiro de leche y de carne. Si el producto no tiene, pon 0.";
+      if (PRODUCT_KIND[kind] && !byHand && !product) return "Elige el producto del inventario.";
+      if (product && expired && !expiredOk) return `${product.name} venció el ${shortDate(product.expiresOn!, today)}. Si de verdad lo aplicaste, confírmalo abajo.`;
+      if (product && perAnimal === undefined) return `Escribe la dosis: solo el número, en ${written}.`;
       if (PRODUCT_KIND[kind] && product && used !== undefined && used > product.stock) return `No alcanza: hay ${num(product.stock)} ${product.unit} y la dosis total es ${num(used)} ${product.unit}. Revisa la dosis o agrega más en Inventario.`;
       if (kind === "pesaje" && !chosen.some((a) => kg(weights[a.id]) > 0)) return "Escribe al menos un peso.";
       if (kind === "nota" && !notes.trim()) return "Escribe la nota.";
@@ -141,9 +154,11 @@ function RegistrarEventoScreen() {
     try {
       const n = await recordEvents(db, {
         farmId, type: kind as RecordableType, date: day!, animalIds: chosen.map((a) => a.id),
-        productId: product?.id, dose: doseText, quantityEach: perAnimal,
+        productId: product?.id, dose: byHand ? dose.trim() || undefined : doseText, quantityEach: perAnimal,
+        product: byHand ? { name: other.name.trim(), withdrawalMilkDays: Number(other.milk) || 0, withdrawalMeatDays: Number(other.meat) || 0 } : undefined,
         weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, kg(v)])),
-        weightMethod: weighBy, notes: notes.trim() || undefined,
+        weightMethod: weighBy, symptom: kind === "tratamiento" ? symptom : undefined,
+        notes: notes.trim() || (product && expired ? `Aplicado vencido (venció el ${product.expiresOn})` : undefined),
         photo: photo ? { uri: photo, note: kind === "nota" ? notes.trim() || undefined : TYPES.find((t) => t.id === kind)?.label } : undefined,
       });
       const single = chosen.length === 1 ? kg(weights[chosen[0]!.id]) : 0;
@@ -159,6 +174,7 @@ function RegistrarEventoScreen() {
 
   function again() {
     setSaved(undefined); setStep(0); setSelected(animalId ? [animalId] : []); setDose(""); setWeights({}); setGirths({}); setNotes(""); setPhoto(undefined);
+    setProductId(undefined); setOther({ name: "", milk: "", meat: "" }); setExpiredOk(false);
   }
 
   if (saved) {
@@ -171,7 +187,7 @@ function RegistrarEventoScreen() {
         <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 6, paddingBottom: 140, alignItems: "center", gap: 12 }}>
           <Rise index={0}><SavedMark /></Rise>
           <Rise index={1} style={{ alignItems: "center", gap: 8 }}>
-            <Txt w="extrabold" size={26}>{saved.kg ? `${num(saved.kg)} kg guardados` : "¡Guardado!"}</Txt>
+            <Txt w="extrabold" size={26}>{saved.kg ? `${num(saved.kg)} kg guardados` : "Guardado"}</Txt>
             <Txt w="bold" size={17} style={{ textAlign: "center" }}>
               {saved.n === 1 ? `${typeUi.label} de ${one?.name ?? "1 animal"}` : `${typeUi.label} de ${saved.n} animales`}
             </Txt>
@@ -213,9 +229,9 @@ function RegistrarEventoScreen() {
               {TYPES.map((t, i) => {
                 const on = kind === t.id;
                 return (
-                  <Rise key={t.id} index={i + 1} style={{ width: "48.5%" }}>
+                  <Rise key={t.id} index={i + 1} style={{ width: desktop ? "32.4%" : "48.5%" }}>
                     <Tap accessibilityRole="button" accessibilityLabel={t.label} accessibilityState={{ selected: on }} aria-pressed={on}
-                      onPress={() => reset(() => { setKind(t.id); setProductId(undefined); setDose(""); })}
+                      onPress={() => reset(() => { setKind(t.id); setProductId(undefined); setDose(""); setExpiredOk(false); })}
                       style={[s.tile, on && s.tileOn]}>
                       <View style={[s.tileIcon, { backgroundColor: t.bg }]}><Icon name={t.icon} color={t.fg} size={24} /></View>
                       <Txt w="bold" size={16}>{t.label}</Txt>
@@ -231,13 +247,13 @@ function RegistrarEventoScreen() {
               <Rise index={1}>
                 <ScanCard onFound={(a) => reset(() => setSelected((cur) => kind === "parto" ? [a.id] : cur.includes(a.id) ? cur : [...cur, a.id]))} farmId={farmId} pool={pool} />
               </Rise>
-              {kind !== "parto" ? (data?.lots ?? []).map((l, i) => {
+              {kind !== "parto" ? <View style={desktop ? s.cols : s.list}>{(data?.lots ?? []).map((l, i) => {
                 const ids = animals.filter((a) => a.lotId === l.id).map((a) => a.id);
                 if (!ids.length) return null;
                 const all = ids.every((id) => selected.includes(id)) && selected.length === ids.length;
                 const name = l.name.split(" · ")[0];
                 return (
-                  <Rise key={l.id} index={i + 2}>
+                  <Rise key={l.id} index={i + 2} style={desktop && s.col}>
                     <Tap accessibilityRole="button" accessibilityLabel={`Todo el ${name} (${ids.length})`} accessibilityState={{ selected: all }} aria-pressed={all}
                       onPress={() => reset(() => setSelected(all ? [] : ids))} style={[s.target, { borderColor: all ? colors.selva : colors.line }]}>
                       <View style={{ flex: 1 }}>
@@ -248,40 +264,68 @@ function RegistrarEventoScreen() {
                     </Tap>
                   </Rise>
                 );
-              }) : null}
+              })}</View> : null}
               <View style={s.listHead}>
                 <SectionLabel>{kind === "parto" ? "Elige la madre" : "O elige de la lista"}</SectionLabel>
                 {kind !== "parto" ? <Tag label={`${chosen.length} ${chosen.length === 1 ? "elegido" : "elegidos"}`} bg={colors.limaSoft} fg={colors.selva} /> : null}
               </View>
-              {pool.map((a, i) => (
-                <Rise key={a.id} index={Math.min(i + 4, 10)}>
+              <View style={desktop ? s.cols : s.list}>{pool.map((a, i) => (
+                <Rise key={a.id} index={Math.min(i + 4, 10)} style={desktop && s.col}>
                   <AnimalPick a={a} on={selected.includes(a.id)} sub={[a.tagVisual && `#${a.tagVisual}`, a.breed].filter(Boolean).join(" · ")}
                     onPress={() => reset(() => setSelected((cur) => kind === "parto" ? [a.id] : cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id]))} />
                 </Rise>
-              ))}
+              ))}</View>
               {kind === "parto" ? <Note icon="heart" tone="ok" title="Luego registras la cría" text="Le pones su arete y queda como hija de la madre, con el parto anotado." /> : null}
             </>
           ) : null}
 
           {step === 2 && PRODUCT_KIND[kind] ? (
             <>
+              {kind === "tratamiento" ? (
+                <Rise index={0} style={{ gap: 8 }}>
+                  <SectionLabel>¿Por qué lo tratas?</SectionLabel>
+                  <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Motivo del tratamiento">
+                    {SYMPTOMS.map((x) => (
+                      <Chip key={x.id} label={x.label} active={symptom === x.id} onPress={() => reset(() => setSymptom(symptom === x.id ? undefined : x.id))} />
+                    ))}
+                  </View>
+                  <Txt size={12} color={colors.textMuted}>Opcional. Si varios animales del mismo lote enferman de lo mismo en una semana, te avisamos.</Txt>
+                </Rise>
+              ) : null}
               <Rise index={1} style={{ gap: 8 }}>
                 {products.length ? (
                   <SelectField label={`${typeUi.label}: producto del inventario`} value={productId ?? ""} placeholder="Toca para elegir"
                     sheetTitle={kind === "vacuna" ? "¿Qué vacuna?" : kind === "desparasitacion" ? "¿Qué desparasitante?" : "¿Qué medicina?"}
-                    options={products.map((p) => ({
+                    options={[...products.map((p) => ({
                       id: p.id, label: p.name,
                       sub: [`Hay ${num(p.stock)} ${p.unit}`, p.withdrawalMilkDays || p.withdrawalMeatDays ? `retiro: leche ${p.withdrawalMilkDays} · carne ${p.withdrawalMeatDays} días` : "sin días de retiro", p.expiresOn ? `vence ${shortDate(p.expiresOn, today)}` : ""].filter(Boolean).join(" · "),
-                    }))}
-                    onChange={(id) => reset(() => { setProductId(id); setDose(""); setDoseUnit(undefined); })} />
+                    })), { id: OTHER, label: "No lo tengo en inventario", sub: "Escribes el nombre y los días de retiro" }]}
+                    onChange={(id) => reset(() => { setProductId(id); setDose(""); setDoseUnit(undefined); setExpiredOk(false); })} />
                 ) : null}
-                {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Agrégalo en Inventario para descontarlo solo." /> : null}
+                {!products.length ? <Note icon="box" tone="warn" title="No hay productos de este tipo en el inventario" text="Escríbelo aquí. Si lo agregas en Inventario, la próxima vez se descuenta solo." /> : null}
               </Rise>
+              {byHand ? (
+                <Rise index={2} style={{ gap: 12 }}>
+                  <Field label="Nombre del producto" value={other.name} onChangeText={(t) => reset(() => setOther({ ...other, name: t }))} maxLength={80} placeholder={kind === "vacuna" ? "Ej: Aftosa (brigada)" : "Ej: Oxitetraciclina"} />
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <Field label="Retiro leche (días)" value={other.milk} onChangeText={(t) => reset(() => setOther({ ...other, milk: t.replace(/\D/g, "").slice(0, 3) }))} keyboardType="number-pad" placeholder="0" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Field label="Retiro carne (días)" value={other.meat} onChangeText={(t) => reset(() => setOther({ ...other, meat: t.replace(/\D/g, "").slice(0, 3) }))} keyboardType="number-pad" placeholder="0" />
+                    </View>
+                  </View>
+                  <Txt size={12} color={colors.textMuted}>Los días de retiro vienen en la etiqueta del producto. No se descuenta nada del inventario.</Txt>
+                  <Field label="Dosis (opcional)" value={dose} onChangeText={(t) => reset(() => setDose(t))} maxLength={40} placeholder="Ej: 2 ml" />
+                  <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
+                  {day && (Number(other.milk) || Number(other.meat)) ? <WithdrawalNote day={day} today={today} milk={Number(other.milk) || 0} meat={Number(other.meat) || 0} /> : null}
+                </Rise>
+              ) : (
               <Rise index={2} style={{ gap: 12 }}>
                 <View style={{ gap: 6 }}>
                   <Txt w="semibold" size={14} color={colors.textMuted}>{chosen.length > 1 ? "Dosis por animal" : "Dosis"}</Txt>
                   <View style={[s.doseBox, !product && { opacity: 0.5 }]}>
-                    <TextInput maxFontSizeMultiplier={1.2} value={dose} editable={!!product} keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D"
+                    <TextInput maxFontSizeMultiplier={1.2} value={dose} editable={!!product} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.hint}
                       onChangeText={(t) => reset(() => setDose(t.replace(/[^\d,.]/g, "").replace(".", ",")))}
                       accessibilityLabel={`Dosis en ${product ? written : "la unidad del producto"}`}
                       style={[s.doseInput, { fontFamily: fonts.extrabold }, noOutline]} />
@@ -311,6 +355,13 @@ function RegistrarEventoScreen() {
                 {containerUnit ? <Note icon="alert" tone="warn" title={`Este producto se lleva en ${product!.unit}`} text={`Si lo aplicas en ml, en Inventario cámbialo a ml (por ejemplo, 4 frascos de 500 ml = 2000 ml) y la dosis se descuenta exacta.`} /> : null}
                 <DateField label="Fecha" value={date} onChange={(v) => reset(() => setDate(v))} />
               </Rise>
+              )}
+              {product && expired ? (
+                <Rise index={3} style={{ gap: 10 }}>
+                  <Note icon="alert" tone="danger" title={`Este producto venció el ${shortDate(product.expiresOn!, today)}`} text="Vencido puede no servir o hacerle daño al animal. Revisa la fecha del frasco y la del registro." />
+                  <View style={{ flexDirection: "row" }}><Chip label="Sí, lo apliqué vencido" active={expiredOk} onPress={() => reset(() => setExpiredOk(!expiredOk))} /></View>
+                </Rise>
+              ) : null}
               {product && day ? <Rise index={3} style={{ gap: 10 }}><ProductNotes product={product} day={day} today={today} used={used} vaccine={kind === "vacuna"} /></Rise> : null}
             </>
           ) : null}
@@ -335,7 +386,7 @@ function RegistrarEventoScreen() {
                       </View>
                       <View style={s.kgBox}>
                         <TextInput maxFontSizeMultiplier={1.2} value={girths[a.id] ?? ""} onChangeText={(t) => reset(() => setGirth(a.id, t))}
-                          keyboardType="number-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Perímetro del pecho de ${a.name ?? a.tagVisual} en centímetros`}
+                          keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Perímetro del pecho de ${a.name ?? a.tagVisual} en centímetros`}
                           style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
                         <Txt w="bold" size={14} color={colors.textMuted}>cm</Txt>
                       </View>
@@ -363,7 +414,7 @@ function RegistrarEventoScreen() {
                         </View>
                         <View style={s.kgBox}>
                           <TextInput maxFontSizeMultiplier={1.2} value={weights[a.id] ?? ""} onChangeText={(t) => reset(() => setWeights((w) => ({ ...w, [a.id]: t.replace(/[^\d.,]/g, "") })))}
-                            keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9AA39D" accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`}
+                            keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.hint} accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`}
                             style={[s.kgInput, { fontFamily: fonts.extrabold }, noOutline]} />
                           <Txt w="bold" size={14} color={colors.textMuted}>kg</Txt>
                         </View>
@@ -439,7 +490,10 @@ function RegistrarEventoScreen() {
   function summary(): [string, string][] {
     const who = chosen.length === 1 ? `${chosen[0]!.name ?? ""} #${chosen[0]!.tagVisual ?? ""}` : `${chosen.length} animales`;
     const rows: [string, string][] = [["Qué", typeUi.label], ["A quién", who]];
+    if (kind === "tratamiento" && symptom) rows.push(["Motivo", symptomLabel(symptom)!]);
     if (product) rows.push(["Producto", `${product.name} · ${doseText ?? ""}${chosen.length > 1 ? " c/u" : ""}`]);
+    if (byHand) rows.push(["Producto", [other.name.trim(), dose.trim()].filter(Boolean).join(" · ")], ["Retiro", `leche ${Number(other.milk) || 0} · carne ${Number(other.meat) || 0} días`]);
+    if (product && expired) rows.push(["Ojo", "Producto vencido"]);
     if (kind === "pesaje") {
       const n = chosen.filter((a) => kg(weights[a.id]) > 0).length;
       if (chosen.length === 1 && n) rows.push(["Peso", `${num(kg(weights[chosen[0]!.id]))} kg · ${weighBy === "cinta" ? "estimado con cinta" : "escrito a mano"}`]);
@@ -488,7 +542,7 @@ function ScanCard({ farmId, pool, onFound }: { farmId: string; pool: Animal[]; o
         <View style={{ gap: 8 }}>
           <View style={s.scanField}>
             <TextInput maxFontSizeMultiplier={1.2} ref={input} value={code} onChangeText={(t) => { setMsg(undefined); setCode(t); }} onSubmitEditing={read} blurOnSubmit={false}
-              placeholder="Arete o chip" placeholderTextColor="#9AA39D" autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número del arete o del chip"
+              placeholder="Arete o chip" placeholderTextColor={colors.hint} autoCapitalize="characters" returnKeyType="search" accessibilityLabel="Número del arete o del chip"
               style={[{ flex: 1, minWidth: 0, width: 10, minHeight: 52, fontFamily: fonts.extrabold, fontSize: 20, color: colors.text }, noOutline]} />
             <Tap accessibilityRole="button" accessibilityLabel="Elegir por arete" onPress={read} disabled={!code.trim()} style={s.scanGo}>
               <Icon name="check" color={colors.onDark} size={20} width={2.6} />
@@ -511,7 +565,7 @@ function Method({ icon, bg, fg, label, sub, soon, on, index, onPress }: { icon: 
           <Txt w="extrabold" size={17}>{label}</Txt>
           <Txt size={13} color={colors.textMuted}>{sub}</Txt>
         </View>
-        {soon ? <Tag label="PRONTO" bg={colors.sand} fg={colors.textMuted} /> : on ? <Icon name="check" color={colors.selva} size={22} width={2.6} /> : null}
+        {soon ? <Tag label="Pronto" bg={colors.sand} fg={colors.textMuted} /> : on ? <Icon name="check" color={colors.selva} size={22} width={2.6} /> : null}
       </Tap>
     </Rise>
   );
@@ -521,7 +575,7 @@ function Method({ icon, bg, fg, label, sub, soon, on, index, onPress }: { icon: 
 function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: string; last?: { kg: number; date: string }; today: string; onChange: (t: string) => void }) {
   const w = kg(value);
   const r = 66, len = 2 * Math.PI * r;
-  const ring = w > 0 ? colors.link : "#F9A825";
+  const ring = w > 0 ? colors.link : colors.warn;
   const gain = w > 0 && last ? w - last.kg : undefined;
   return (
     <Rise index={4} style={{ gap: 12 }}>
@@ -535,7 +589,7 @@ function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: s
         </Svg>
       </View>
       <View style={s.bigKg}>
-        <TextInput maxFontSizeMultiplier={1.2} value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor="#9AA39D"
+        <TextInput maxFontSizeMultiplier={1.2} value={value} onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ""))} keyboardType="decimal-pad" placeholder="Peso" placeholderTextColor={colors.hint}
           accessibilityLabel={`Peso de ${a.name ?? a.tagVisual} en kilos`} style={[{ flex: 1, minWidth: 0, fontFamily: fonts.extrabold, fontSize: 22, color: colors.text, minHeight: 54 }, noOutline]} />
         <Txt w="bold" size={15} color={colors.textMuted}>kg</Txt>
       </View>
@@ -557,7 +611,7 @@ function SingleWeight({ a, value, last, today, onChange }: { a: Animal; value: s
 
 /** Tinted note row (Evento.dc "notes"): yellow for waiting days, green for inventory, red for problems. */
 function Note({ icon, title, text, tone }: { icon: IconName; title: string; text?: string; tone: "ok" | "warn" | "danger" }) {
-  const pal = { ok: [colors.limaSoft, colors.selva, colors.selva], warn: [colors.warnSoft, "#6B4A00", colors.signalText], danger: [colors.dangerSoft, colors.danger, colors.urgentText] }[tone];
+  const pal = { ok: [colors.limaSoft, colors.selva, colors.selva], warn: [colors.warnSoft, colors.amberText, colors.signalText], danger: [colors.dangerSoft, colors.danger, colors.urgentText] }[tone];
   return (
     <View style={[s.note, { backgroundColor: pal[0] }]}>
       <Icon name={icon} color={pal[1]} size={20} />
@@ -569,6 +623,13 @@ function Note({ icon, title, text, tone }: { icon: IconName; title: string; text
   );
 }
 
+function WithdrawalNote({ day, today, milk, meat }: { day: string; today: string; milk: number; meat: number }) {
+  return (
+    <Note icon="retiro" tone="warn" title="Días de retiro calculados solos"
+      text={[milk && `Leche: hasta el ${shortDate(addDays(day, milk), today)}`, meat && `Carne: hasta el ${shortDate(addDays(day, meat), today)}`].filter(Boolean).join(" · ")} />
+  );
+}
+
 function ProductNotes({ product, day, today, used, vaccine }: { product: Product; day: string; today: string; used?: number; vaccine?: boolean }) {
   const w = withdrawalPreview(day, product);
   const left = used !== undefined ? product.stock - used : undefined;
@@ -576,7 +637,7 @@ function ProductNotes({ product, day, today, used, vaccine }: { product: Product
     <>
       {vaccine ? <Note icon="calendar" tone="ok" title={`Próxima dosis: ${shortDate(addDays(day, REVACCINATE_DAYS), today)}`} text="Aparece en la agenda para que no se pase." /> : null}
       {w.milkUntil || w.meatUntil ? (
-        <Note icon="drop" tone="warn" title="Días de retiro calculados solos"
+        <Note icon="retiro" tone="warn" title="Días de retiro calculados solos"
           text={[w.milkUntil && `Leche: hasta el ${shortDate(w.milkUntil, today)}`, w.meatUntil && `Carne: hasta el ${shortDate(w.meatUntil, today)}`].filter(Boolean).join(" · ")} />
       ) : <Note icon="check" tone="ok" title="Sin días de retiro" text="Este producto no restringe la leche ni la carne." />}
       {used !== undefined ? (
@@ -606,14 +667,18 @@ function AnimalPick({ a, on, sub, onPress }: { a: Animal; on: boolean; sub: stri
 const kg = (v?: string) => Number((v ?? "").replace(",", ".")) || 0;
 
 const s = StyleSheet.create({
-  doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 18, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
+  list: { gap: 14 },
+  // On the computer the animals go three to a row instead of one long list.
+  cols: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  col: { width: "32.4%" },
+  doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: radius.md, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
   doseInput: { flex: 1, fontSize: 24, color: colors.text, paddingVertical: 12, minWidth: 0 },
   doseSwitch: { flexDirection: "row", gap: 4, padding: 4, alignSelf: "stretch", alignItems: "center", backgroundColor: colors.limaSoft },
   doseOpt: { paddingHorizontal: 12, minHeight: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   doseOptOn: { backgroundColor: colors.selva },
   doseUnit: { alignSelf: "stretch", justifyContent: "center", paddingHorizontal: 18, backgroundColor: colors.limaSoft },
-  photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 20, backgroundColor: colors.card },
-  photo: { width: 88, height: 66, borderRadius: 14, backgroundColor: colors.sand },
+  photoBox: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: radius.md, backgroundColor: colors.card },
+  photo: { width: 88, height: 66, borderRadius: radius.sm, backgroundColor: colors.sand },
   photoLink: { minHeight: 36, justifyContent: "center", alignSelf: "flex-start" },
   photoBtn: { flex: 1, minHeight: 48, borderRadius: 24, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   steps: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 8, marginBottom: 4 },
@@ -624,31 +689,31 @@ const s = StyleSheet.create({
   nodeDone: { backgroundColor: colors.onDark },
   nodeIdle: { backgroundColor: colors.selva, borderWidth: 2, borderColor: "rgba(174,213,129,0.6)" },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
-  tile: { height: 112, borderRadius: 24, padding: 14, justifyContent: "space-between", backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
+  tile: { height: 112, borderRadius: radius.lg, padding: 14, justifyContent: "space-between", backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
   tileOn: { borderColor: colors.selva, shadowOpacity: 0.15, shadowRadius: 22 },
   tileIcon: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  scanCard: { padding: 18, borderRadius: 24, backgroundColor: colors.selva, gap: 14 },
+  scanCard: { padding: 18, borderRadius: radius.lg, backgroundColor: colors.selva, gap: 14 },
   scanIc: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
-  scanField: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.card, borderRadius: 28, paddingLeft: 18, paddingRight: 6 },
+  scanField: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.card, borderRadius: radius.xl, paddingLeft: 18, paddingRight: 6 },
   scanGo: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.selva, alignItems: "center", justifyContent: "center" },
-  target: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2 },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
+  target: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2 },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.selva },
   listHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
-  pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingVertical: 6, paddingLeft: 10, paddingRight: 14, borderRadius: 22, backgroundColor: colors.card, borderWidth: 2, ...shadow },
-  check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: "#B0B8AA", alignItems: "center", justifyContent: "center" },
-  method: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 24, backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
+  pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingVertical: 6, paddingLeft: 10, paddingRight: 14, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2, ...shadow },
+  check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
+  method: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 2, borderColor: "transparent", ...shadow },
   methodOn: { borderColor: colors.selva },
   methodIc: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
   bigKg: { flexDirection: "row", alignItems: "center", gap: 6, height: 58, paddingHorizontal: 20, borderRadius: 29, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.selva },
-  mini: { flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 12, ...shadow },
-  weighRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 22, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, ...shadow },
+  mini: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
+  weighRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, ...shadow },
   kgBox: { flexDirection: "row", alignItems: "center", gap: 4, width: 112, height: 50, borderRadius: 25, paddingHorizontal: 14, borderWidth: 2, borderColor: colors.selva, backgroundColor: colors.card },
   kgInput: { flex: 1, minWidth: 0, fontSize: 20, color: colors.text, textAlign: "right", minHeight: 44 },
-  summary: { backgroundColor: colors.card, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
+  summary: { backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 4, ...shadow },
   sum: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 14 },
-  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20 },
+  note: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md },
 });
 
 export default function Screen() {

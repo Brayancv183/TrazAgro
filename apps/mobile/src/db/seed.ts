@@ -4,8 +4,11 @@ import { addDays, todayDay } from "@trazagro/shared";
 /**
  * Demo farm used until real data exists. Dates are relative to the install day so withdrawal
  * periods, ages and weighings always look current. Demo rows never enter sync_outbox.
+ * The caller (a schema step) runs it inside its transaction.
  */
 export async function seedDemo(db: SQLiteDatabase) {
+  // Already there: an older app version stopped between creating it and saving its version number.
+  if (await db.getFirstAsync("SELECT 1 FROM farms LIMIT 1")) return;
   const today = todayDay();
   const ago = (days: number) => addDays(today, -days);
   const now = new Date().toISOString();
@@ -76,29 +79,27 @@ export async function seedDemo(db: SQLiteDatabase) {
     ["demo-m6", "demo-f1", "gasto", "Otros", 566_000, ago(12), "Arreglo de cercas"],
   ] as const;
 
-  await db.withTransactionAsync(async () => {
-    for (const f of farms) {
-      await db.runAsync("INSERT INTO farms VALUES (?,?,?,?,?,?,1,?,?)", ...f, since, now);
-    }
-    for (const l of lots) await db.runAsync("INSERT INTO lots VALUES (?,?,?,?)", ...l);
-    for (const a of animals) {
-      await db.runAsync(
-        "INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,mother_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'activo',?,?)",
-        ...a, since, now,
-      );
-    }
-    for (const p of products) await db.runAsync("INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?)", ...p);
-    for (const e of events) {
-      const farm = animals.find((a) => a[0] === e[1])![1];
-      await db.runAsync(
-        "INSERT INTO events (id,farm_id,animal_id,type,date,product_id,dose,weight_kg,weight_method,calf_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        e[0], farm, ...e.slice(1), now,
-      );
-    }
-    for (const m of movements) {
-      await db.runAsync("INSERT INTO movements (id,farm_id,kind,category,amount,date,description,created_at) VALUES (?,?,?,?,?,?,?,?)", ...m, now);
-    }
-  });
+  for (const f of farms) {
+    await db.runAsync("INSERT INTO farms VALUES (?,?,?,?,?,?,1,?,?)", ...f, since, now);
+  }
+  for (const l of lots) await db.runAsync("INSERT INTO lots VALUES (?,?,?,?)", ...l);
+  for (const a of animals) {
+    await db.runAsync(
+      "INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,mother_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'activo',?,?)",
+      ...a, since, now,
+    );
+  }
+  for (const p of products) await db.runAsync("INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?)", ...p);
+  for (const e of events) {
+    const farm = animals.find((a) => a[0] === e[1])![1];
+    await db.runAsync(
+      "INSERT INTO events (id,farm_id,animal_id,type,date,product_id,dose,weight_kg,weight_method,calf_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+      e[0], farm, ...e.slice(1), now,
+    );
+  }
+  for (const m of movements) {
+    await db.runAsync("INSERT INTO movements (id,farm_id,kind,category,amount,date,description,created_at) VALUES (?,?,?,?,?,?,?,?)", ...m, now);
+  }
 }
 
 /** Reproduction events and two weeks of milk for the demo farm (added with database version 5). */
@@ -115,16 +116,14 @@ export async function seedDemoV5(db: SQLiteDatabase) {
     ["demo-e-d3", "demo-a-negra", "diagnostico", ago(20), "vacia"],
   ] as const;
   const cows = [["demo-a-rosa", 18], ["demo-a-miel", 14], ["demo-a-canela", 16], ["demo-a-perla", 12], ["demo-a-negra", 10]] as const;
-  await db.withTransactionAsync(async () => {
-    for (const [id, animal, type, date, notes] of events) {
-      await db.runAsync("INSERT OR IGNORE INTO events (id,farm_id,animal_id,type,date,notes,created_at) VALUES (?,?,?,?,?,?,?)", id, "demo-f1", animal, type, date, notes, now);
+  for (const [id, animal, type, date, notes] of events) {
+    await db.runAsync("INSERT OR IGNORE INTO events (id,farm_id,animal_id,type,date,notes,created_at) VALUES (?,?,?,?,?,?,?)", id, "demo-f1", animal, type, date, notes, now);
+  }
+  for (let d = 13; d >= 0; d--) {
+    for (const [i, [animal, base]] of cows.entries()) {
+      const liters = base + Math.round(Math.sin(d * 1.7 + i) * 2 + Math.cos(d * 0.9) * 1.5);
+      await db.runAsync("INSERT OR IGNORE INTO milk (id,farm_id,date,session,animal_id,liters,created_at) VALUES (?,?,?,?,?,?,?)",
+        `demo-m-${d}-${i}`, "demo-f1", ago(d), "dia", animal, liters, now);
     }
-    for (let d = 13; d >= 0; d--) {
-      for (const [i, [animal, base]] of cows.entries()) {
-        const liters = base + Math.round(Math.sin(d * 1.7 + i) * 2 + Math.cos(d * 0.9) * 1.5);
-        await db.runAsync("INSERT OR IGNORE INTO milk (id,farm_id,date,session,animal_id,liters,created_at) VALUES (?,?,?,?,?,?,?)",
-          `demo-m-${d}-${i}`, "demo-f1", ago(d), "dia", animal, liters, now);
-      }
-    }
-  });
+  }
 }

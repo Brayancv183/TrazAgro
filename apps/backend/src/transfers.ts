@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { canManageTeam, normalizePhone, todayDay } from "@trazagro/shared";
+import { appliedProduct, canManageTeam, normalizePhone, todayDay, type AnimalEvent, type Product } from "@trazagro/shared";
 import type { Db } from "./db";
 import { roomForAnimal } from "./plans";
-import { farmRoles } from "./sync";
+import { farmRoles, lockRecords } from "./sync";
 
 /**
  * Passing an animal to another TrazAgro user when it is sold: the seller names the buyer's phone, the buyer sees the
@@ -24,6 +24,16 @@ async function put(t: Db, table: string, id: string, farmId: string, payload: Re
   );
 }
 
+/** An animal's records without the deleted ones, each with the product's name and withdrawal days written in it. */
+async function historyOf(db: Db, farmId: string, animalId: string): Promise<AnimalEvent[]> {
+  const events = await db.query<{ payload: AnimalEvent }>("SELECT payload FROM records WHERE table_name = 'events' AND farm_id = $1 AND payload->>'animalId' = $2", [farmId, animalId]);
+  const products = (await db.query<{ payload: Product }>("SELECT payload FROM records WHERE table_name = 'products' AND farm_id = $1", [farmId])).map((r) => r.payload);
+  return events.map((r) => r.payload).filter((e) => !e.deleted).map((e) => {
+    const p = appliedProduct(e, products);
+    return p ? { ...e, productName: p.name, withdrawalMilkDays: p.withdrawalMilkDays ?? 0, withdrawalMeatDays: p.withdrawalMeatDays ?? 0 } : e;
+  });
+}
+
 export function transferRoutes(app: FastifyInstance, db: Db) {
   app.post("/transfers", { onRequest: [app.authenticate] }, async (req, reply) => {
     const body = Offer.safeParse(req.body);
@@ -38,12 +48,12 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
     if ((animal.payload.status ?? "activo") !== "activo") return reply.code(409).send({ error: "Este animal ya no está activo en la finca (vendido, muerto o dado de baja)" });
     const [pending] = await db.query("SELECT 1 FROM transfers WHERE from_farm = $1 AND animal_id = $2 AND status = 'pendiente'", [farmId, animalId]);
     if (pending) return reply.code(409).send({ error: "Este animal ya tiene un pase pendiente: espera a que lo acepten o lo rechacen" });
-    const events = await db.query<{ payload: Record<string, unknown> }>("SELECT payload FROM records WHERE table_name = 'events' AND farm_id = $1 AND payload->>'animalId' = $2", [farmId, animalId]);
+    const events = await historyOf(db, farmId, animalId);
     const [farm] = await db.query<{ payload: { name?: string } }>("SELECT payload FROM records WHERE table_name = 'farms' AND id = $1", [farmId]);
     const id = randomUUID();
     await db.query(
       "INSERT INTO transfers (id, from_user, from_farm, from_farm_name, animal_id, to_phone, price, payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-      [id, req.user.sub, farmId, farm?.payload.name ?? "Una finca", animalId, phone, price ?? null, JSON.stringify({ animal: animal.payload, events: events.map((e) => e.payload) })],
+      [id, req.user.sub, farmId, farm?.payload.name ?? "Una finca", animalId, phone, price ?? null, JSON.stringify({ animal: animal.payload, events })],
     );
     return { id };
   });
@@ -84,11 +94,15 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
       // Claim the offer first: two taps on «Aceptar» (or two phones) can't bring the animal in twice.
       const claimed = await t.query("UPDATE transfers SET status = 'aceptado', accepted_farm = $2, accepted_at = now() WHERE id = $1 AND status = 'pendiente' RETURNING id", [req.params.id, body.data.farmId]);
       if (!claimed.length) return false;
+      await lockRecords(t);
+      // As they are now: a treatment given after the offer, and its withdrawal days, must reach the buyer too.
+      const animal = still.payload;
+      const events = await historyOf(t, tr.from_farm, tr.animal_id);
       // Buyer's farm: the animal with its history, new ids, no lot or mother (they belong to the other farm).
-      await put(t, "animals", newId, body.data.farmId, { ...tr.payload.animal, id: newId, farmId: body.data.farmId, lotId: undefined, motherId: undefined, fatherId: undefined, origin: "comprado", status: "activo", createdAt: now, updatedAt: now });
-      for (const e of tr.payload.events) {
+      await put(t, "animals", newId, body.data.farmId, { ...animal, id: newId, farmId: body.data.farmId, lotId: undefined, motherId: undefined, fatherId: undefined, origin: "comprado", status: "activo", createdAt: now, updatedAt: now });
+      for (const e of events) {
         const eid = randomUUID();
-        await put(t, "events", eid, body.data.farmId, { ...e, id: eid, farmId: body.data.farmId, animalId: newId, productId: undefined, calfId: undefined, notes: e.productId ? `${e.notes ?? ""} (producto de ${tr.from_farm_name})`.trim() : e.notes });
+        await put(t, "events", eid, body.data.farmId, { ...e, id: eid, farmId: body.data.farmId, animalId: newId, productId: undefined, quantity: undefined, calfId: undefined, sireId: undefined, createdBy: undefined });
       }
       const noteId = randomUUID();
       await put(t, "events", noteId, body.data.farmId, { id: noteId, farmId: body.data.farmId, animalId: newId, type: "nota", date: today, notes: `Llegó de ${tr.from_farm_name} con su historial (TrazAgro)`, createdAt: now });
@@ -99,7 +113,7 @@ export function transferRoutes(app: FastifyInstance, db: Db) {
       await put(t, "events", exitId, tr.from_farm, { id: exitId, farmId: tr.from_farm, animalId: tr.animal_id, type: "baja", date: today, notes: `Vendido para cría o leche · a otro usuario de TrazAgro (${tr.to_phone})`, createdAt: now });
       // The price goes to the books of both farms, as when an animal is bought or sold by hand in the app.
       if (tr.price && tr.price > 0) {
-        const label = String(tr.payload.animal.name ?? (tr.payload.animal.tagVisual ? `#${tr.payload.animal.tagVisual}` : "animal"));
+        const label = String(animal.name ?? (animal.tagVisual ? `#${animal.tagVisual}` : "animal"));
         const buy = randomUUID();
         await put(t, "movements", buy, body.data.farmId, { id: buy, farmId: body.data.farmId, kind: "gasto", category: "Compra de animales", amount: tr.price, date: today, description: `Compra de ${label} a ${tr.from_farm_name}`, animalId: newId, createdAt: now });
         const sell = randomUUID();

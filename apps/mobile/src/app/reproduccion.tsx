@@ -4,8 +4,7 @@ import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import {
   addDays, animalLabel, brucelosisCoverage, colors, daysBetween, GESTATION_DAYS, monthsBetween, plural, REPRO_LABEL, reproStatus, shadow, shortDate, todayDay,
-  type Animal, type ReproState, type ReproStatus,
-} from "@trazagro/shared";
+  type Animal, type ReproState, type ReproStatus, radius } from "@trazagro/shared";
 import { listAllAnimals, listAnimals, listFarmEvents, listProducts, recordSimple } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { useDbQuery } from "../lib/useDb";
@@ -13,7 +12,7 @@ import { DateField, splitDay, toDay } from "../ui/DateField";
 import { Icon, type IconName } from "../ui/Icon";
 import { Banner, Button, Chip, EarTag, Empty, Field, GreenHeader, Sheet, Txt, tagTone } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
-import { Badge, Bar, HeaderAction, Segmented, SectionLabel } from "../ui/campo/parts";
+import { Badge, Bar, HeaderAction, Segmented, SectionLabel, Tag } from "../ui/campo/parts";
 import { OfferNudge } from "../ui/OfferNudge";
 
 const STATE_TONE: Record<ReproState, { bg: string; fg: string }> = {
@@ -22,15 +21,15 @@ const STATE_TONE: Record<ReproState, { bg: string; fg: string }> = {
   parida: { bg: colors.rosaSoft, fg: colors.rosa },
   vacia: { bg: colors.warnSoft, fg: colors.warn },
 };
-const PINK = "#C2185B";
+const PINK = colors.rosa;
 
-type Action = "servicio" | "diagnostico" | "secado";
+type Action = "servicio" | "diagnostico" | "secado" | "aborto";
 type View4 = "calendario" | "prenez" | "crias" | "servicios";
 const VIEWS: { id: View4; label: string }[] = [{ id: "calendario", label: "Calendario" }, { id: "prenez", label: "Preñeces" }, { id: "crias", label: "Crías" }, { id: "servicios", label: "Servicios" }];
 type Cow = { cow: Animal; status: ReproStatus };
 interface Row { key: string; short: string; title: string; detail: string; big: string; small: string; pct?: number; cow?: Cow; calfId?: string }
 
-const inDays = (n: number) => (n <= 0 ? "Hoy" : n < 60 ? plural(n, "día", "días") : `${Math.round(n / 30)} meses`);
+const inDays = (n: number) => (n < 0 ? plural(-n, "día", "días") : n === 0 ? "Hoy" : n < 60 ? plural(n, "día", "días") : `${Math.round(n / 30)} meses`);
 
 /** Reproducción y crías (Reproduccion.dc): counters, the cycle by view, and every breeding female with her actions. */
 export default function ReproduccionScreen() {
@@ -50,13 +49,14 @@ export default function ReproduccionScreen() {
     const cows = animals
       .filter((a) => a.sex === "hembra" && monthsBetween(a.birthDate, today) >= 15)
       .map((cow) => ({ cow, status: reproStatus(events.filter((e) => e.animalId === cow.id), today) }));
+    const bulls = animals.filter((a) => a.sex === "macho" && monthsBetween(a.birthDate, today) >= 15);
     const byId = new Map(everyone.map((a) => [a.id, a]));
     const calves = everyone.filter((a) => a.origin === "nacido" && a.motherId && a.birthDate >= addDays(today, -365)).sort((x, y) => y.birthDate.localeCompare(x.birthDate));
-    const birthsThisMonth = events.filter((e) => e.type === "parto" && e.date.slice(0, 7) === today.slice(0, 7)).length;
+    const birthsThisMonth = new Set(events.filter((e) => e.type === "parto" && e.date.slice(0, 7) === today.slice(0, 7)).map((e) => `${e.animalId}:${e.date}`)).size;
     const services = new Map(events.filter((e) => e.type === "servicio").map((e) => [`${e.animalId}:${e.date}`, e.notes ?? ""]));
     // Heifers 3-8 months old without brucelosis: what the Tienda suggestion is about.
     const bruce = brucelosisCoverage(animals, events, products, today);
-    return { cows, calves, byId, birthsThisMonth, services, bruceMissing: bruce.total - bruce.vaccinated };
+    return { cows, bulls, calves, byId, birthsThisMonth, services, bruceMissing: bruce.total - bruce.vaccinated };
   }, [farmId]);
 
   const cows = data?.cows ?? [];
@@ -72,9 +72,11 @@ export default function ReproduccionScreen() {
   const name = (a: Animal) => [a.name, a.tagVisual && `#${a.tagVisual}`].filter(Boolean).join(" · ");
 
   function next(st: ReproStatus) {
+    if (st.lateDays) return `Parto esperado ${shortDate(st.expectedCalving!, today)}: lleva ${plural(st.lateDays, "día", "días")} de atraso`;
     if (st.state === "prenada") return st.dried ? `Parto esperado ${shortDate(st.expectedCalving!, today)}` : `Secar ${shortDate(st.dryOffOn!, today)} · parto ${shortDate(st.expectedCalving!, today)}`;
     if (st.state === "servida") return `${st.checkOn! <= today ? "Ya se puede palpar" : `Palpar desde ${shortDate(st.checkOn!, today)}`} · servida ${shortDate(st.lastService!, today)}`;
     if (st.state === "vacia" && st.lastService) return `Vacía en la palpación · servida ${shortDate(st.lastService, today)}`;
+    if (st.state === "vacia" && st.lastAbortion) return `Abortó ${shortDate(st.lastAbortion, today)}`;
     if (st.openDays !== undefined) return `${st.openDays} días abierta · parió ${shortDate(st.lastCalving!, today)}`;
     return "Sin servicios registrados";
   }
@@ -85,7 +87,7 @@ export default function ReproduccionScreen() {
       return [
         ...cows.filter((c) => c.status.state === "prenada").sort((x, y) => x.status.expectedCalving!.localeCompare(y.status.expectedCalving!)).map((c) => {
           const left = daysBetween(today, c.status.expectedCalving!);
-          return { key: c.cow.id, cow: c, short: short(c.cow), title: name(c.cow), detail: how(c) ?? `Servida ${shortDate(c.status.lastService!, today)}`, big: inDays(left), small: left >= 60 ? "para parto" : "para parto", pct: gest(c) };
+          return { key: c.cow.id, cow: c, short: short(c.cow), title: name(c.cow), detail: how(c) ?? `Servida ${shortDate(c.status.lastService!, today)}`, big: inDays(left), small: left < 0 ? "de atraso" : "para parto", pct: gest(c) };
         }),
         ...cows.filter((c) => c.status.state === "servida").map((c) => ({
           key: c.cow.id, cow: c, short: short(c.cow), title: name(c.cow), detail: `Confirmar preñez ${c.status.checkOn! <= today ? "ya" : `el ${shortDate(c.status.checkOn!, today)}`}`, big: "Revisar", small: "palpación", pct: 10,
@@ -118,7 +120,7 @@ export default function ReproduccionScreen() {
           out.push({ key: `s${c.cow.id}`, date: st.dryOffOn!, cow: c, short: short(c.cow), title: `${c.cow.name ?? `#${c.cow.tagVisual}`} · secado`, detail: `${shortDate(st.dryOffOn!, today)} · 60 días antes del parto`, big: d <= 0 ? "Ya" : inDays(d), small: "para secar" });
         }
         const d = daysBetween(today, st.expectedCalving!);
-        out.push({ key: `c${c.cow.id}`, date: st.expectedCalving!, cow: c, short: short(c.cow), title: `${c.cow.name ?? `#${c.cow.tagVisual}`} · parto probable`, detail: `${shortDate(st.expectedCalving!, today)} · ${GESTATION_DAYS} días desde el servicio`, big: inDays(d), small: "para parto", pct: gest(c) });
+        out.push({ key: `c${c.cow.id}`, date: st.expectedCalving!, cow: c, short: short(c.cow), title: `${c.cow.name ?? `#${c.cow.tagVisual}`} · parto probable`, detail: `${shortDate(st.expectedCalving!, today)} · ${GESTATION_DAYS} días desde el servicio`, big: inDays(d), small: d < 0 ? "de atraso" : "para parto", pct: gest(c) });
       }
     }
     return out.sort((x, y) => x.date.localeCompare(y.date));
@@ -147,8 +149,8 @@ export default function ReproduccionScreen() {
               <Txt w="bold" size={12} color={colors.textMuted}>Vacías</Txt>
             </View>
             <View style={[s.stat, { backgroundColor: colors.rosaSoft }]}>
-              <Txt w="extrabold" size={24} color="#7A1530">{data?.birthsThisMonth ?? 0}</Txt>
-              <Txt w="bold" size={12} color="#7A1530">Partos este mes</Txt>
+              <Txt w="extrabold" size={24} color={colors.rosa}>{data?.birthsThisMonth ?? 0}</Txt>
+              <Txt w="bold" size={12} color={colors.rosa}>Partos este mes</Txt>
             </View>
           </Rise>
           <Txt size={13} color={colors.textMuted} style={{ marginTop: -4 }}>
@@ -199,8 +201,9 @@ export default function ReproduccionScreen() {
           </Rise>
 
           <View style={s.soon}>
-            <Icon name="gps" color={colors.tierraDeep} size={20} />
-            <Txt size={13} color={colors.tierraDeep} style={{ flex: 1, lineHeight: 18 }}>Detección de celo con el collar: llega en una fase siguiente. Por ahora anota el servicio cuando lo veas.</Txt>
+            <Icon name="gps" color={colors.textMuted} size={20} />
+            <Txt size={13} color={colors.textMuted} style={{ flex: 1, lineHeight: 18 }}>Detección de celo con el collar. Por ahora anota el servicio cuando lo veas.</Txt>
+            <Tag label="Pronto" bg={colors.card} fg={colors.textMuted} />
           </View>
         </View>
       </ScrollView>
@@ -210,7 +213,7 @@ export default function ReproduccionScreen() {
         another froze the screen on phones (an invisible layer kept the touches), so the steps share one Modal.
       */}
       <Sheet open={picking || !!target} onClose={() => { setPicking(false); setTarget(undefined); setAction(undefined); }}
-        title={!target ? "¿De cuál hembra?" : action ? { servicio: "Servicio", diagnostico: "Palpación", secado: "Secado" }[action] : `${animalLabel(target.cow)}: ¿qué pasó?`}>
+        title={!target ? "¿De cuál hembra?" : action ? { servicio: "Servicio", diagnostico: "Palpación", secado: "Secado", aborto: "Aborto" }[action] : `${animalLabel(target.cow)}: ¿qué pasó?`}>
         {!target ? (
           <View style={{ gap: 8 }}>
             {cows.map((c) => (
@@ -228,14 +231,15 @@ export default function ReproduccionScreen() {
                 <Option icon="heart" label="Servicio: monta o inseminación" onPress={() => setAction("servicio")} />
                 {target.status.lastService ? <Option icon="vet" label="Palpación: preñada o vacía" onPress={() => setAction("diagnostico")} /> : null}
                 {target.status.state === "prenada" && !target.status.dried ? <Option icon="milk" label="Secado" onPress={() => setAction("secado")} /> : null}
+                {target.status.state === "prenada" || target.status.state === "servida" ? <Option icon="alert" label="Aborto: perdió la cría" onPress={() => setAction("aborto")} /> : null}
                 <Option icon="tag" label="Parto: registrar la cría" onPress={() => { const id = target.cow.id; setTarget(undefined); router.push({ pathname: "/animal/nuevo", params: { motherId: id } }); }} />
               </>
             ) : null}
             <Option icon="cow" label="Ver ficha" onPress={() => { const id = target.cow.id; setTarget(undefined); router.push({ pathname: "/animal/[id]", params: { id } }); }} />
           </View>
         ) : (
-          <ReproForm action={action} after={action === "diagnostico" ? target.status.lastService : undefined} onSave={async (date, notes) => {
-            await recordSimple(db, farmId, [target.cow.id], action, date, notes);
+          <ReproForm action={action} after={action === "diagnostico" || action === "aborto" ? target.status.lastService : undefined} bulls={data?.bulls ?? []} onSave={async (date, notes, sireId) => {
+            await recordSimple(db, farmId, [target.cow.id], action, date, notes, sireId);
             setSaved(`Guardado para ${animalLabel(target.cow)}`);
             setAction(undefined);
             setTarget(undefined);
@@ -257,10 +261,13 @@ function Option({ icon, label, onPress }: { icon: IconName; label: string; onPre
   );
 }
 
-function ReproForm({ action, after, onSave }: { action: Action; after?: string; onSave: (date: string, notes?: string) => void }) {
+function ReproForm({ action, after, bulls, onSave }: { action: Action; after?: string; bulls: Animal[]; onSave: (date: string, notes?: string, sireId?: string) => void }) {
   const [date, setDate] = useState(splitDay(todayDay()));
   const [how, setHow] = useState<"monta" | "ia">("monta");
   const [who, setWho] = useState("");
+  // A bull of the herd: the calf's record will link to him.
+  const [sireId, setSireId] = useState<string>();
+  const [reason, setReason] = useState("");
   const [result, setResult] = useState<"preñada" | "vacia">("preñada");
   const day = toDay(date);
   const valid = !!day && day <= todayDay() && (!after || day >= after) && (action !== "servicio" || !!who.trim());
@@ -270,9 +277,20 @@ function ReproForm({ action, after, onSave }: { action: Action; after?: string; 
         <>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Chip label="Monta" active={how === "monta"} onPress={() => setHow("monta")} />
-            <Chip label="Inseminación" active={how === "ia"} onPress={() => setHow("ia")} />
+            <Chip label="Inseminación" active={how === "ia"} onPress={() => { setHow("ia"); if (sireId) { setSireId(undefined); setWho(""); } }} />
           </View>
-          <Field label={how === "monta" ? "Toro" : "Pajilla (código o raza)"} value={who} onChangeText={setWho} placeholder={how === "monta" ? "Ej: Capitán" : "Ej: Holstein 7HO1234"} />
+          {how === "monta" && bulls.length ? (
+            <View style={{ gap: 6 }}>
+              <Txt w="semibold" size={14} color={colors.textMuted}>Toros de tu finca</Txt>
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                {bulls.map((b) => (
+                  <Chip key={b.id} label={animalLabel(b)} active={sireId === b.id}
+                    onPress={() => { if (sireId === b.id) { setSireId(undefined); setWho(""); } else { setSireId(b.id); setWho([b.name, b.tagVisual && `#${b.tagVisual}`].filter(Boolean).join(" ") || "Toro de la finca"); } }} />
+                ))}
+              </View>
+            </View>
+          ) : null}
+          <Field label={how === "monta" ? (bulls.length ? "O escribe el toro" : "Toro") : "Pajilla (código o raza)"} value={who} onChangeText={(t) => { setWho(t); setSireId(undefined); }} placeholder={how === "monta" ? "Ej: Capitán" : "Ej: Holstein 7HO1234"} />
         </>
       ) : null}
       {action === "diagnostico" ? (
@@ -281,21 +299,27 @@ function ReproForm({ action, after, onSave }: { action: Action; after?: string; 
           <Chip label="Vacía" active={result === "vacia"} onPress={() => setResult("vacia")} />
         </View>
       ) : null}
+      {action === "aborto" ? (
+        <>
+          <Field label="¿Qué viste? (opcional)" value={reason} onChangeText={setReason} maxLength={300} placeholder="Ej: a los 5 meses, después de una fiebre" />
+          <Txt size={13} color={colors.textMuted}>La vaca vuelve a quedar vacía. Un aborto puede ser señal de brucelosis u otra enfermedad: avísale al veterinario y no toques los restos sin guantes.</Txt>
+        </>
+      ) : null}
       <DateField label="Fecha" value={date} onChange={setDate} />
-      {day && after && day < after ? <Txt size={13} color={colors.danger}>{`La palpación va después del servicio (${shortDate(after)}).`}</Txt> : null}
+      {day && after && day < after ? <Txt size={13} color={colors.danger}>{`${action === "aborto" ? "El aborto" : "La palpación"} va después del servicio (${shortDate(after)}).`}</Txt> : null}
       {day && day > todayDay() ? <Txt size={13} color={colors.danger}>La fecha no puede ser futura.</Txt> : null}
-      <Button label="Guardar" disabled={!valid} onPress={() => onSave(day!, action === "servicio" ? `${how}: ${who.trim()}` : action === "diagnostico" ? result : undefined)} />
+      <Button label="Guardar" disabled={!valid} onPress={() => onSave(day!, action === "servicio" ? `${how}: ${who.trim()}` : action === "diagnostico" ? result : action === "aborto" ? reason.trim() || undefined : undefined, action === "servicio" ? sireId : undefined)} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
   main: { paddingTop: 14, paddingHorizontal: 16, gap: 14 },
-  stat: { flex: 1, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: 20, padding: 12, ...shadow },
+  stat: { flex: 1, borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 12, gap: 2 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.tierraSoft },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 18, backgroundColor: colors.crema },
-  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.crema },
+  soon: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.sand },
+  pickRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: radius.md, backgroundColor: colors.crema },
+  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.crema },
   optionIc: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.rosaSoft, alignItems: "center", justifyContent: "center" },
 });

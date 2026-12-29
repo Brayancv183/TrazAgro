@@ -53,7 +53,7 @@ function TagOrbit({ pull, spin, swing, phase }: { pull: Animated.Value; spin: An
 }
 
 const LABEL: Record<Phase, string> = {
-  idle: "", pulling: "Desliza para actualizar", armed: "Suelta para actualizar", refreshing: "Actualizando tu finca…", done: "¡Tu finca está al día!",
+  idle: "", pulling: "Desliza para actualizar", armed: "Suelta para actualizar", refreshing: "Actualizando tu finca…", done: "Tu finca está al día",
 };
 
 /**
@@ -155,6 +155,6 @@ const s = StyleSheet.create({
   layer: { position: "absolute", top: 0, left: 0, right: 0, alignItems: "center", zIndex: 20 },
   back: { position: "absolute", top: -BACK, left: 0, right: 0, height: BACK, backgroundColor: colors.selva },
   pill: { position: "absolute", top: 0, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 6, paddingRight: 16, paddingVertical: 4, borderRadius: 999 },
-  pillSolid: { backgroundColor: colors.selvaDeep, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
+  pillSolid: { backgroundColor: colors.selvaDeep, shadowColor: colors.selvaDeep, shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
   dot: { position: "absolute", width: 8, height: 8, borderRadius: 4 },
 });

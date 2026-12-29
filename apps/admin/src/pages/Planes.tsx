@@ -40,7 +40,7 @@ export function Planes() {
           <div className="card kpi"><span className="label">Pago anual</span><span className="value">{YEAR_MONTHS} meses</span><span className="hint">Se paga {YEAR_MONTHS} y se usan 12</span></div>
           <div className="card kpi"><span className="label">Servicio GPS</span><span className="value">{money(GPS_MONTHLY)}</span><span className="hint">Por collar al mes, aparte de cualquier plan</span></div>
         </div>
-        {s ? <p className="muted small">El ingreso al mes de esta tabla cuenta también las cuentas en prueba; el del Resumen ({money(s.mrr)}) solo las que pagan.</p> : null}
+        {s ? <p className="muted small">El ingreso al mes de esta tabla cuenta también las cuentas en prueba; el del Resumen ({money(s.mrr ?? 0)}) solo las que pagan.</p> : null}
       </Loading>
     </Page>
   );

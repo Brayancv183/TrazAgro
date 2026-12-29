@@ -1,12 +1,13 @@
 import { PLAN_LIST, STAGE_NAMES, type Stage } from "@trazagro/shared";
 import { api } from "../api";
-import { date, Kpi, Loading, money, num, Page, phone, today, useLoad, whatsapp } from "../ui";
+import { date, Kpi, Loading, money, num, Page, phone, today, useCan, useLoad, whatsapp } from "../ui";
 
 const SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 export function Resumen() {
   const stats = useLoad(() => api.stats(), []);
   const follow = useLoad(() => api.followups(), []);
+  const can = useCan();
   const s = stats.data;
   const t = today();
   const due = (follow.data ?? []).filter((f) => f.nextContact <= t);
@@ -22,14 +23,17 @@ export function Resumen() {
             <div className="grid cols-4">
               <Kpi label="Cuentas" value={num(s.users)} hint={`${num(s.new7)} nuevas esta semana · ${num(s.new30)} en 30 días`} href="#/clientes" />
               <Kpi label="Usaron la app (7 días)" value={num(s.active7)} hint={`${num(s.active30)} en los últimos 30 días`} href="#/clientes?sort=actividad" />
-              <Kpi label="Ingreso mensual" value={money(s.mrr)} hint={`${num(Math.max(0, paid - s.trials))} con plan de pago · ${num(s.trials)} en prueba`} href="#/planes" />
+              {s.mrr !== undefined
+                ? <Kpi label="Ingreso mensual" value={money(s.mrr)} hint={`${num(Math.max(0, paid - s.trials))} con plan de pago · ${num(s.trials)} en prueba`} href="#/planes" />
+                : <Kpi label="Con plan de pago" value={num(Math.max(0, paid - s.trials))} hint={`${num(s.trials)} en prueba`} href="#/clientes" />}
               <Kpi label="Fincas y animales" value={num(s.farms)} hint={`${num(s.animals)} animales activos en la nube`} />
             </div>
             <div className="grid cols-4">
               <Kpi label="Por contactar hoy" value={num(s.followUps)} hint="Clientes y prospectos con fecha vencida" alert={s.followUps > 0} href="#/seguimiento" />
-              <Kpi label="Casos de soporte abiertos" value={num(s.openCases)} alert={s.openCases > 0} href="#/soporte" />
-              <Kpi label="Veterinarios por revisar" value={num(s.vetsPending)} alert={s.vetsPending > 0} href="#/veterinarios" />
-              <Kpi label="Prospectos sin cuenta" value={num(s.leads)} hint="De ferias, referidos y comités" href="#/prospectos" />
+              {can("soporte") ? <Kpi label="Casos de soporte abiertos" value={num(s.openCases)} alert={s.openCases > 0} href="#/soporte" /> : null}
+              {can("pedidos") ? <Kpi label="Pedidos nuevos" value={num(s.newOrders)} hint="De la Tienda, sin cotizar" alert={s.newOrders > 0} href="#/pedidos" /> : null}
+              {can("veterinarios") ? <Kpi label="Veterinarios por revisar" value={num(s.vetsPending)} alert={s.vetsPending > 0} href="#/veterinarios" /> : null}
+              {can("prospectos") ? <Kpi label="Prospectos sin cuenta" value={num(s.leads)} hint="De ferias, referidos y comités" href="#/prospectos" /> : null}
             </div>
 
             <div className="split">
@@ -46,7 +50,7 @@ export function Resumen() {
                 </div>
               </div>
               <div className="card">
-                <div className="card-head"><h2>Planes hoy</h2><a href="#/planes" className="small">Ver planes</a></div>
+                <div className="card-head"><h2>Planes hoy</h2>{can("planes") ? <a href="#/planes" className="small">Ver planes</a> : null}</div>
                 <div className="stack" style={{ gap: 10 }}>
                   {PLAN_LIST.map((p) => (
                     <div key={p.id} className="stack" style={{ gap: 4 }}>

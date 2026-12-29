@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { animalLabel, colors, todayDay, type Animal, type AnimalOrigin, type AnimalSex, type Lot } from "@trazagro/shared";
+import { animalLabel, canHaveCalved, colors, todayDay, type Animal, type AnimalOrigin, type AnimalSex, type Lot } from "@trazagro/shared";
 import { DuplicateTagError, getAnimal, listAnimals, listLots, updateAnimal } from "../../db/repo";
 import { RequireWrite } from "../../ui/NoPermission";
 import { DateField, splitDay, toDay, type DayParts } from "../../ui/DateField";
 import { Chip, Txt } from "../../ui/kit";
 import { Icon } from "../../ui/Icon";
 import { Rise, Tap } from "../../ui/motion";
-import { BarGhost, BarMain, BottomBar, ChoiceCard, Note, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
+import { BarGhost, BarMain, BottomBar, CalvingsPicker, ChoiceCard, Note, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
 
 /** Labels offered with one tap; the farmer can also write their own. */
 const SUGGESTED_TAGS = ["Para venta", "Buena lechera", "Reproductora", "Engorde", "Descarte", "Cuidado especial"];
@@ -32,6 +32,7 @@ function EditarAnimalScreen() {
   const [origin, setOrigin] = useState<AnimalOrigin>("nacido");
   const [motherId, setMotherId] = useState<string>();
   const [mothers, setMothers] = useState<Animal[]>([]);
+  const [prior, setPrior] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState("");
   const [error, setError] = useState<string>();
@@ -53,12 +54,14 @@ function EditarAnimalScreen() {
       setSire(a.sireNote ?? "");
       setOrigin(a.origin);
       setMotherId(a.motherId);
+      setPrior(a.priorCalvings ?? 0);
       setTags(a.tags ?? []);
     });
   }, [db, id]);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/animal/[id]", params: { id } }));
   const day = toDay(birth);
+  const asksCalvings = !!day && canHaveCalved(sex, day, todayDay());
   const addTag = (t: string) => {
     const clean = t.trim().replace(/\s+/g, " ").slice(0, 24);
     if (!clean || tags.some((x) => x.toLowerCase() === clean.toLowerCase())) return setNewTag("");
@@ -71,7 +74,7 @@ function EditarAnimalScreen() {
     if (tag.trim() && !/^\d{3,10}$/.test(tag.trim())) return setError("El arete lleva solo números (de 3 a 10).");
     if (!day || day > todayDay()) return setError("Revisa la fecha de nacimiento.");
     try {
-      await updateAnimal(db, animal, { tagVisual: tag.trim(), rfid: rfid.trim(), name: name.trim(), sex, breed: breed.trim(), birthDate: day, lotId, sireNote: sire.trim(), origin, motherId, tags });
+      await updateAnimal(db, animal, { tagVisual: tag.trim(), rfid: rfid.trim(), name: name.trim(), sex, breed: breed.trim(), birthDate: day, lotId, sireNote: sire.trim(), origin, motherId, priorCalvings: asksCalvings ? prior : undefined, tags });
       close();
     } catch (e) {
       setError(e instanceof DuplicateTagError ? `Ese arete o chip del arete ya lo tiene ${animalLabel(e.existing)}.` : "No se pudo guardar. Intenta de nuevo.");
@@ -96,6 +99,9 @@ function EditarAnimalScreen() {
           </View>
           <WizField label="Raza" value={breed} onChangeText={setBreed} placeholder="Ej: Normando" autoCapitalize="words" />
           <DateField label="Fecha de nacimiento" value={birth} onChange={(v) => { setError(undefined); setBirth(v); }} />
+          {asksCalvings ? (
+            <CalvingsPicker value={prior} onChange={setPrior} label="¿Cuántas veces había parido antes de registrarla?" hint="Con 1 o más queda como vaca. Los partos que ya anotaste en la app se suman aparte." />
+          ) : null}
           {lots.length ? (
             <SelectField label="Lote" value={lotId ?? ""} sheetTitle="¿En qué lote está?"
               options={[...(lotId ? [] : [{ id: "", label: "Sin lote" }]), ...lots.map((l) => ({ id: l.id, label: l.name }))]}

@@ -1,12 +1,13 @@
 /** Row mappers, the sync outbox and device prefs shared by the other repo modules. Re-exported by ./repo. */
 import type { SQLiteDatabase } from "expo-sqlite";
-import type { Animal, AnimalEvent, Farm, MilkRecord, Movement, Product } from "@trazagro/shared";
+import { SIGNED_TABLES, type Animal, type AnimalEvent, type Farm, type MilkRecord, type Movement, type Product, type SyncTable } from "@trazagro/shared";
 
 export type Row = Record<string, any>;
 
 export const toFarm = (r: Row): Farm => ({
   id: r.id, name: r.name, municipality: r.municipality, department: r.department,
   hectares: r.hectares ?? undefined, icaRegistration: r.ica_registration ?? undefined,
+  milkPrice: r.milk_price ?? undefined, milkAutoFrom: r.milk_auto_from ?? undefined,
   createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
@@ -14,7 +15,7 @@ export const toAnimal = (r: Row): Animal => ({
   id: r.id, farmId: r.farm_id, lotId: r.lot_id ?? undefined, tagVisual: r.tag_visual ?? undefined,
   rfid: r.rfid ?? undefined, name: r.name ?? undefined, sex: r.sex, breed: r.breed ?? undefined,
   birthDate: r.birth_date, origin: r.origin, motherId: r.mother_id ?? undefined, fatherId: r.father_id ?? undefined,
-  sireNote: r.sire_note ?? undefined, tags: parseTags(r.tags), status: r.status, createdAt: r.created_at, updatedAt: r.updated_at,
+  sireNote: r.sire_note ?? undefined, priorCalvings: r.prior_calvings || undefined, tags: parseTags(r.tags), status: r.status, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 function parseTags(raw: unknown): string[] | undefined {
@@ -30,8 +31,9 @@ function parseTags(raw: unknown): string[] | undefined {
 export const toEvent = (r: Row): AnimalEvent => ({
   id: r.id, farmId: r.farm_id, animalId: r.animal_id, type: r.type, date: r.date,
   productId: r.product_id ?? undefined, dose: r.dose ?? undefined, quantity: r.quantity ?? undefined, weightKg: r.weight_kg ?? undefined,
-  weightMethod: r.weight_method ?? undefined, calfId: r.calf_id ?? undefined, notes: r.notes ?? undefined,
-  createdBy: r.created_by ?? undefined, createdAt: r.created_at,
+  weightMethod: r.weight_method ?? undefined, calfId: r.calf_id ?? undefined, symptom: r.symptom ?? undefined, sireId: r.sire_id ?? undefined, notes: r.notes ?? undefined,
+  productName: r.product_name ?? undefined, withdrawalMilkDays: r.withdrawal_milk_days ?? undefined, withdrawalMeatDays: r.withdrawal_meat_days ?? undefined,
+  createdBy: r.created_by ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at ?? undefined, deleted: r.deleted ? true : undefined,
 });
 
 export const toProduct = (r: Row): Product => ({
@@ -52,6 +54,14 @@ export function setOutboxListener(fn: (() => void) | undefined) { outboxListener
 
 export async function outbox(db: SQLiteDatabase, farmId: string, table: string, id: string, op: "insert" | "update", payload: object) {
   if (await isDemoFarm(db, farmId)) return;
+  // Who wrote it, for «quién anotó». The server checks it; without a session yet, the first sync fills it in.
+  if (op === "insert" && SIGNED_TABLES.includes(table as SyncTable) && !(payload as { createdBy?: string }).createdBy) {
+    const me = await getPref(db, "me");
+    if (me) {
+      payload = { ...payload, createdBy: me };
+      await db.runAsync(`UPDATE ${table} SET created_by = ? WHERE id = ? AND created_by IS NULL`, me, id);
+    }
+  }
   await db.runAsync(
     "INSERT INTO sync_outbox (table_name, record_id, op, payload, created_at) VALUES (?,?,?,?,?)",
     table, id, op, JSON.stringify(payload), new Date().toISOString(),
@@ -62,6 +72,8 @@ export async function outbox(db: SQLiteDatabase, farmId: string, table: string, 
 export const toMovement = (r: Row): Movement => ({
   id: r.id, farmId: r.farm_id, kind: r.kind, category: r.category, amount: r.amount, date: r.date,
   description: r.description, animalId: r.animal_id ?? undefined, receiptUri: r.receipt_uri ?? undefined, createdAt: r.created_at,
+  liters: r.liters ?? undefined, unitPrice: r.unit_price ?? undefined, milkFrom: r.milk_from ?? undefined, createdBy: r.created_by ?? undefined,
+  updatedAt: r.updated_at ?? undefined, deleted: r.deleted ? true : undefined,
 });
 
 /** Device-only settings (current farm, theme…). Never synced. */
@@ -74,6 +86,6 @@ export async function setPref(db: SQLiteDatabase, key: string, value: string) {
 }
 
 export const toMilk = (r: Row): MilkRecord => ({
-  id: r.id, farmId: r.farm_id, date: r.date, session: r.session, animalId: r.animal_id ?? undefined, liters: r.liters, createdAt: r.created_at,
-  updatedAt: r.updated_at ?? undefined,
+  id: r.id, farmId: r.farm_id, date: r.date, session: r.session, animalId: r.animal_id ?? undefined, liters: r.liters, use: r.use ?? undefined,
+  createdBy: r.created_by ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at ?? undefined,
 });
