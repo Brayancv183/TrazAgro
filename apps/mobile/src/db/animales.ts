@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { calvingDates,
+import { calvingCount,
   addDays, agenda, categoryOf, farmAlerts, inWithdrawal, reproStatus, todayDay, weightSummary, withdrawalFor,
   type Animal, type AnimalEvent, type Category, type Farm, type Lot, type ReproStatus, type Withdrawal,
 } from "@trazagro/shared";
@@ -54,7 +54,7 @@ export async function loadHerd(db: SQLiteDatabase, farmId: string): Promise<{ fa
 
   const rows = active.map((a): HerdRow => {
     const ev = byAnimal.get(a.id) ?? [];
-    const births = calvingDates(ev).length;
+    const births = calvingCount(a, ev);
     const w = withdrawalFor(ev, products);
     const retiro = inWithdrawal(w, today);
     const repro = a.sex === "hembra" && births + ev.filter((e) => e.type === "servicio").length > 0 ? reproStatus(ev, today) : undefined;

@@ -9,6 +9,7 @@ import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
 import { useDbQuery } from "../lib/useDb";
 import { Icon } from "../ui/Icon";
+import { SIDEBAR_WIDTH, useDesktop } from "../ui/web/desktop";
 import { Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { StatusCard } from "../ui/cuenta/parts";
@@ -38,10 +39,16 @@ export default function MapaScreen() {
   const lots = data?.lots ?? [];
   const count = (id: string) => data?.animals.filter((a) => a.lotId === id).length ?? 0;
   const loose = data?.animals.filter((a) => !a.lotId).length ?? 0;
-  const { width } = useWindowDimensions();
-  const k = width / 390;
-  const top = insets.top / k + 150;
-  const rows = Math.max(1, Math.ceil(lots.length / 2));
+  const window = useWindowDimensions().width;
+  const desktop = useDesktop();
+  // On the computer the side menu takes part of the window: more lots per row, at a normal size, in the middle.
+  const width = desktop ? window - SIDEBAR_WIDTH : window;
+  const cols = desktop ? Math.max(2, Math.min(lots.length, Math.floor(width / 300))) : 2;
+  const k = desktop ? Math.min(width / (cols * 180 + 30), 1.7) : width / 390;
+  const vw = width / k;
+  const x0 = (vw - (cols * 180 + 30)) / 2 + 22;
+  const top = insets.top / k + 150 / (desktop ? k : 1);
+  const rows = Math.max(1, Math.ceil(lots.length / cols));
   const mapH = top + rows * 158 + 60;
   const farmLine = farm ? `${farm.name}${farm.hectares ? ` · ${num(farm.hectares)} ha` : ""}` : "";
 
@@ -58,12 +65,12 @@ export default function MapaScreen() {
     <View style={{ flex: 1, backgroundColor: "#DCE8D2" }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}>
         <View style={{ height: mapH * k }}>
-          <Svg width={390 * k} height={mapH * k} viewBox={`0 0 390 ${mapH}`} style={StyleSheet.absoluteFill}
+          <Svg width={width} height={mapH * k} viewBox={`0 0 ${vw} ${mapH}`} style={StyleSheet.absoluteFill}
             accessibilityLabel={`Esquema de ${plural(lots.length, "lote", "lotes")} de la finca`}>
-            <Path d={`M0 ${mapH - 40} C80 ${mapH - 60} 140 ${mapH - 10} 220 ${mapH - 30} S350 ${mapH - 70} 390 ${mapH - 50}`} fill="none" stroke={colors.agua} strokeWidth={14} strokeLinecap="round" />
+            <Path d={`M0 ${mapH - 40} C${vw * 0.2} ${mapH - 60} ${vw * 0.36} ${mapH - 10} ${vw * 0.56} ${mapH - 30} S${vw * 0.9} ${mapH - 70} ${vw} ${mapH - 50}`} fill="none" stroke={colors.agua} strokeWidth={14} strokeLinecap="round" />
             {lots.map((l, i) => {
-              const col = i % 2, row = Math.floor(i / 2);
-              const x = 22 + col * 180, y = top + row * 158, w = 166, h = 136;
+              const col = i % cols, row = Math.floor(i / cols);
+              const x = x0 + col * 180, y = top + row * 158, w = 166, h = 136;
               const j = JITTER[i % JITTER.length]!;
               const t = TONES[i % TONES.length]!;
               const on = sel === l.id;
@@ -73,8 +80,8 @@ export default function MapaScreen() {
               );
             })}
             {lots.map((l, i) => {
-              const col = i % 2, row = Math.floor(i / 2);
-              const x = 22 + col * 180, y = top + row * 158;
+              const col = i % cols, row = Math.floor(i / cols);
+              const x = x0 + col * 180, y = top + row * 158;
               const t = TONES[i % TONES.length]!;
               return [
                 <SvgText key={`${l.id}-n`} x={x + 83} y={y + 66} fontSize={15} fontWeight="800" fill={t.text} textAnchor="middle" fontFamily={fonts.extrabold}>{l.name.length > 18 ? `${l.name.slice(0, 17)}…` : l.name}</SvgText>,
@@ -84,7 +91,7 @@ export default function MapaScreen() {
           </Svg>
           {lots.map((l, i) => (
             <Tap key={l.id} accessibilityRole="button" accessibilityLabel={`Ver ${l.name}`} onPress={() => { setSel(l.id); setMode("lotes"); }}
-              style={{ position: "absolute", left: (22 + (i % 2) * 180) * k, top: (top + Math.floor(i / 2) * 158) * k, width: 166 * k, height: 136 * k }}>
+              style={{ position: "absolute", left: (x0 + (i % cols) * 180) * k, top: (top + Math.floor(i / cols) * 158) * k, width: 166 * k, height: 136 * k }}>
               <View />
             </Tap>
           ))}

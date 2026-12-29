@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { canWrite, colors, fonts, plural, shortDate, radius } from "@trazagro/shared";
+import { canWrite, categoryOf, colors, fonts, plural, shortDate, todayDay, radius } from "@trazagro/shared";
 import { getPref, setPref } from "../db/repo";
 import { importAnimals, parseAnimalsCsv, type ImportProblem, type ImportRow } from "../db/cuenta";
 import { API_URL } from "../lib/api";
@@ -288,7 +288,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
           <Tap accessibilityRole="button" accessibilityLabel="Descargar plantilla" onPress={() => animalsTemplateXlsx().then((base64) => saveFile({ kind: "xlsx", name: "Plantilla_animales_TrazAgro.xlsx", base64 }, "Plantilla de animales")).catch(() => undefined)} style={s.chipBtn}>
             <Txt w="extrabold" size={12} color={colors.selva}>Plantilla</Txt>
           </Tap>)}
-        {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza y nacimiento", false)}
+        {step(2, "Llénala con arete, chip del arete, nombre, sexo, raza, nacimiento, origen y partos", false)}
         {step(3, `Pégala o súbela y revisa antes de guardar en ${farmName}`, false)}
       </View>
 
@@ -311,7 +311,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
 
       {pasting ? (
         <TextInput maxFontSizeMultiplier={1.2} value={text} onChangeText={review} multiline accessibilityLabel="Texto del Excel"
-          placeholder={"arete;rfid;nombre;sexo;raza;nacimiento\n00201;;Paloma;hembra;Gyr;15/03/2022"} placeholderTextColor={colors.hint}
+          placeholder={"arete;rfid;nombre;sexo;raza;nacimiento;origen;partos\n00201;;Paloma;hembra;Gyr;15/03/2020;comprado;2"} placeholderTextColor={colors.hint}
           style={[s.paste, { fontFamily: fonts.regular }, { outlineStyle: "none" } as never]} />
       ) : null}
 
@@ -320,7 +320,7 @@ function ImportCard({ farmId, farmName, onDone }: { farmId: string; farmName: st
           <View style={s.review}>
             <Txt w="extrabold" size={15}>{`${plural(parsed.rows.length, "animal listo", "animales listos")} para guardar`}</Txt>
             {parsed.rows.slice(0, 4).map((r) => (
-              <Txt key={r.line} size={13} color={colors.textMuted}>{`· ${[r.tagVisual, r.name].filter(Boolean).join(" ") || r.rfid} · ${r.sex}${r.breed ? ` · ${r.breed}` : ""} · ${shortDate(r.birthDate)}`}</Txt>
+              <Txt key={r.line} size={13} color={colors.textMuted}>{`· ${[r.tagVisual, r.name].filter(Boolean).join(" ") || r.rfid} · ${categoryOf(r.sex, r.birthDate, r.priorCalvings ?? 0, todayDay())}${r.breed ? ` · ${r.breed}` : ""} · ${shortDate(r.birthDate)}`}</Txt>
             ))}
             {parsed.rows.length > 4 ? <Txt size={13} color={colors.textMuted}>{`y ${parsed.rows.length - 4} más`}</Txt> : null}
           </View>

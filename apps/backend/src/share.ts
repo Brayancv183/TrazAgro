@@ -41,11 +41,11 @@ const downloadCard = (svg: string) => `<style>
  * The animal's profile photo for its link, as the app shows it: the newest photo of the animal itself (not one of an
  * event, a product or a receipt). Only image types go in the page; none means the page shows the ear tag instead.
  */
-/** The papers of an animal (certificado de pureza…), by name and date: the link names them, the files stay private. */
-export async function animalPapers(db: Db, farmId: string, animalId: string): Promise<{ label: string; date: string }[]> {
-  const rows = await db.query<{ doc: string; created_at: string }>(
-    "SELECT doc, created_at FROM photos WHERE farm_id = $1 AND animal_id = $2 AND doc IS NOT NULL AND deleted_at IS NULL ORDER BY created_at", [farmId, animalId]);
-  return rows.map((r) => ({ label: animalDocLabel(r.doc), date: String(r.created_at).slice(0, 10) }));
+/** The papers of an animal (certificado de pureza…), by name: the link names them, the files stay private. */
+export async function animalPapers(db: Db, farmId: string, animalId: string): Promise<{ label: string }[]> {
+  const rows = await db.query<{ doc: string }>(
+    "SELECT doc FROM photos WHERE farm_id = $1 AND animal_id = $2 AND doc IS NOT NULL AND deleted_at IS NULL ORDER BY created_at", [farmId, animalId]);
+  return rows.map((r) => ({ label: animalDocLabel(r.doc) }));
 }
 
 export async function profilePhoto(db: Db, farmId: string, animalId: string, store?: PhotoStore): Promise<string | undefined> {

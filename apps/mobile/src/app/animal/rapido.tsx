@@ -2,17 +2,17 @@ import { useRef, useState, type ComponentRef } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { addDays, colors, fonts, plural, todayDay, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
+import { addDays, canHaveCalved, colors, fonts, plural, todayDay, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
 import { createAnimal, DuplicateTagError, listLots } from "../../db/repo";
 import { useFarmId } from "../../lib/farm";
-import { checkNewAnimal } from "../../lib/plan";
+import { checkNewAnimal, type AskOwner } from "../../lib/plan";
 import { useDbQuery } from "../../lib/useDb";
 import { Icon } from "../../ui/Icon";
 import { Banner, Chip, Txt } from "../../ui/kit";
 import { Tap } from "../../ui/motion";
 import { RequireWrite } from "../../ui/NoPermission";
 import { PlanSheet } from "../../ui/PlanSheet";
-import { BarGhost, BarMain, BottomBar, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
+import { BarGhost, BarMain, BottomBar, CalvingsPicker, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
 
 /** Approximate age → birth date, for farmers who do not know the exact day. */
 const AGES: { id: string; label: string; days: number }[] = [
@@ -20,9 +20,11 @@ const AGES: { id: string; label: string; days: number }[] = [
   { id: "2", label: "2-3 años", days: 910 }, { id: "3", label: "3+ años", days: 1460 },
 ];
 
-interface Row { key: number; tag: string; name: string; sex: AnimalSex; age: string }
+interface Row { key: number; tag: string; name: string; sex: AnimalSex; age: string; prior: number }
 let next = 1;
-const blank = (tag = ""): Row => ({ key: next++, tag, name: "", sex: "hembra", age: "2" });
+const blank = (tag = ""): Row => ({ key: next++, tag, name: "", sex: "hembra", age: "2", prior: 0 });
+
+const birthOf = (r: Row, today: string) => addDays(today, -(AGES.find((a) => a.id === r.age)?.days ?? 900));
 
 /**
  * Registro rápido: many animals in one screen, without the 4-step wizard. Common data (raza, lote, origen) once at the
@@ -41,7 +43,7 @@ function RapidoScreen() {
   const [scan, setScan] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ created: number; problems: string[] }>();
-  const [plan, setPlan] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId }>();
+  const [plan, setPlan] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId; askOwner?: AskOwner }>();
   const { data: lots } = useDbQuery((d) => listLots(d, farmId), [farmId]);
 
   const set = (key: number, patch: Partial<Row>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)));
@@ -67,12 +69,12 @@ function RapidoScreen() {
       const tag = r.tag.replace(/\D/g, "");
       if (r.tag.trim() && !/^\d{3,10}$/.test(tag)) { problems.push(`${r.tag}: el arete lleva solo números (3 a 10).`); continue; }
       const allowed = await checkNewAnimal(db, farmId);
-      if (!allowed.ok) { setPlan({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need }); problems.push(`${r.tag || r.name}: no se guardó por el límite del plan.`); break; }
+      if (!allowed.ok) { setPlan({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need, askOwner: allowed.askOwner }); problems.push(`${r.tag || r.name}: no se guardó por el límite del plan.`); break; }
       if (allowed.notice) setPlan({ kind: "gift", ...allowed.notice });
       try {
         await createAnimal(db, {
           farmId, lotId, tagVisual: tag || undefined, name: r.name.trim() || undefined, sex: r.sex, breed: breed.trim() || undefined,
-          birthDate: addDays(today, -(AGES.find((a) => a.id === r.age)?.days ?? 900)), origin,
+          birthDate: birthOf(r, today), origin, priorCalvings: canHaveCalved(r.sex, birthOf(r, today), today) ? r.prior : undefined,
         });
         created++;
       } catch (e) {
@@ -135,6 +137,7 @@ function RapidoScreen() {
                 <Chip label="Macho" active={r.sex === "macho"} onPress={() => set(r.key, { sex: "macho" })} />
                 {AGES.map((a) => <Chip key={a.id} label={a.label} active={r.age === a.id} onPress={() => set(r.key, { age: a.id })} />)}
               </View>
+              {canHaveCalved(r.sex, birthOf(r, today), today) ? <CalvingsPicker value={r.prior} onChange={(prior) => set(r.key, { prior })} /> : null}
             </View>
           ))}
           <Tap accessibilityRole="button" accessibilityLabel="Agregar otra fila" onPress={() => setRows((r) => [...r, blank()])} style={s.add}>
@@ -150,7 +153,7 @@ function RapidoScreen() {
         <BarGhost label="Cancelar" onPress={() => (router.canGoBack() ? router.back() : router.replace("/animales"))} />
         <BarMain label={busy ? "Guardando…" : filled.length ? `Guardar ${plural(filled.length, "animal", "animales")}` : "Escribe al menos uno"} onPress={save} />
       </BottomBar>
-      {plan ? <PlanSheet open onClose={() => setPlan(undefined)} kind={plan.kind} title={plan.title} text={plan.text} need={plan.need} /> : null}
+      {plan ? <PlanSheet open onClose={() => setPlan(undefined)} kind={plan.kind} title={plan.title} text={plan.text} need={plan.need} askOwner={plan.askOwner} /> : null}
     </KeyboardAvoidingView>
   );
 }

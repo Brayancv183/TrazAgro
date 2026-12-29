@@ -1,6 +1,6 @@
 // End-to-end suite for the TrazAgro web build. Needs the app (pnpm --filter @trazagro/mobile web) and, for the
 // account section, the API (pnpm --filter @trazagro/backend dev). Each section runs on a fresh "phone".
-// Usage: node e2e/suite.mjs [section…]   sections: pantallas animales campo correcciones mejoras finca cuenta (default: all)
+// Usage: node e2e/suite.mjs [section…]   sections: pantallas animales campo correcciones mejoras finca cuenta planes (default: all)
 import { mkdirSync } from "node:fs";
 import { API, closeBrowser, openApp, recorder } from "./harness.mjs";
 
@@ -254,6 +254,82 @@ if (run("finca")) {
   noErrors(app, "finca");
 }
 
+if (run("partos")) {
+  await r.step("vaca comprada: queda como vaca y sale en Leche", async () => {
+    const a = await openApp();
+    await a.go("/animal/nuevo");
+    await a.fill("Ej: 00127", "77001"); await a.tap("Siguiente");
+    await a.fill("Ej: Luna", "Comprada QA");
+    r.check("a una recién nacida no se le pregunta", !(await a.has("¿Cuántas veces ha parido?")));
+    await a.page.getByLabel("Nació el: Año").filter({ visible: true }).first().fill("2019"); await a.wait(400);
+    r.check("sin partos queda novilla", await a.has(/Queda como novilla/));
+    await a.page.getByText("2", { exact: true }).filter({ visible: true }).last().click(); await a.wait(400);
+    r.check("con 2 partos queda vaca", await a.has(/Queda como vaca/));
+    await a.shot("partos-nuevo");
+    await a.tap("Siguiente"); await a.tap("La compré"); await a.fill("Ej: Finca Los Naranjos", "Vecino QA"); await a.tap("Siguiente");
+    r.check("el resumen lo dice", (await a.has("Ya parió")) && (await a.has("2 veces")));
+    await a.tap("Guardar animal", 2000);
+    await a.tap("Ver ficha de", 2000);
+    r.check("la ficha muestra 2 partos", await a.has("2 · antes de registrarla"));
+    await a.go("/leche"); await a.wait(800);
+    r.check("sale para ordeñar", await a.has("Comprada QA"));
+    noErrors(a, "vaca comprada");
+  });
+  await r.step("varios a la vez y Excel", async () => {
+    const a = await openApp();
+    await a.go("/animal/rapido");
+    await a.page.getByLabel("Arete del animal 1").fill("77010"); await a.page.getByLabel("Nombre del animal 1").fill("Rapida QA");
+    await a.page.getByText("3", { exact: true }).filter({ visible: true }).first().scrollIntoViewIfNeeded();
+    await a.page.getByRole("radiogroup", { name: "¿Cuántas veces ha parido?" }).first().getByText("3", { exact: true }).click(); await a.wait(300);
+    await a.shot("partos-varios");
+    await a.tap("Guardar 1 animal", 2000);
+    await a.go("/ajustes"); await a.tap("Pegar el texto del Excel", 500);
+    await a.page.getByRole("textbox", { name: "Texto del Excel" }).fill([
+      "arete;nombre;sexo;partos;raza;nacimiento;origen", "77021;Excel QA;hembra;2;Gyr;15/03/2019;comprado", "77022;Dice vaca QA;vaca;;Gyr;15/03/2019;comprado",
+      "77023;Novilla QA;hembra;;Gyr;15/03/2019;comprado", "77024;Mal QA;macho;2;Gyr;15/03/2019;comprado", "77025;Bebe QA;hembra;1;Gyr;15/11/2026;nacido"].join("\n"));
+    await a.wait(600);
+    r.check("3 buenas, 2 con problemas", !!(await a.btn("Guardar 3 animales")) && (await a.has("Tiene partos pero es macho")) && (await a.has("Tiene partos pero es muy joven")));
+    r.check("revisa la categoría antes de guardar", (await a.has(/Excel QA · vaca/)) && (await a.has(/Dice vaca QA · vaca/)) && (await a.has(/Novilla QA · novilla/)));
+    await a.tap("Guardar 3 animales", 2500);
+    await a.go("/leche"); await a.wait(800);
+    r.check("las vacas salen en Leche y la novilla no", (await a.has("Rapida QA")) && (await a.has("Excel QA")) && (await a.has("Dice vaca QA")) && !(await a.has("Novilla QA")));
+    noErrors(a, "varios y Excel");
+  });
+}
+
+if (run("documentos")) {
+  await r.step("los documentos van dentro del PDF de la ficha, sin fecha", async () => {
+    const a = await openApp();
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    for (const n of [1, 2]) doc.addPage([595, 842]).drawText(`CERTIFICADO DE PRUEBA, HOJA ${n}`, { x: 60, y: 700, size: 24 });
+    const photo = await a.page.screenshot({ type: "jpeg" });
+    const files = [
+      ["Elegir de la galería", { name: "papel.jpg", mimeType: "image/jpeg", buffer: photo }],
+      ["Subir un PDF", { name: "cert.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) }],
+      ["Subir un PDF", { name: "malo.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 roto") }],
+    ];
+    await a.go("/animal/demo-a-rosa"); await a.wait(800);
+    for (const [button, file] of files) {
+      await a.tap("Agregar certificado o documento", 700);
+      const [chooser] = await Promise.all([a.page.waitForEvent("filechooser"), a.tap(button, 100)]);
+      await chooser.setFiles(file); await a.wait(1200);
+    }
+    r.check("quedan 3 documentos", await a.has("3 documentos"));
+    r.check("sin fecha en la lista", !/(PDF|Foto) · \d/.test(await a.text()));
+    await a.shot("documentos-lista");
+    await a.tap("Compartir", 900);
+    r.check("se ofrecen al compartir", await a.has("Documentos adjuntos (3)"));
+    const [popup] = await Promise.all([a.page.waitForEvent("popup"), a.tap("Descargar PDF", 100)]);
+    await popup.waitForSelector(".paper img"); await a.wait(1000);
+    r.check("una hoja de la foto y dos del PDF", (await popup.locator(".paper").count()) === 3);
+    r.check("avisa cuál no se pudo adjuntar", await a.has("No se pudo adjuntar"));
+    r.check("ningún botón dentro de otro", (await a.page.locator("button button").count()) === 0);
+    noErrors(a, "documentos");
+    await popup.pdf({ path: new URL("./shots/ficha-documentos.pdf", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1"), preferCSSPageSize: true, printBackground: true });
+  });
+}
+
 if (run("cuenta")) {
   await r.step("bienvenida y autorización", async () => {
     const a = await openApp({ onboard: false });
@@ -302,6 +378,88 @@ if (run("cuenta")) {
       noErrors(a, "cuenta");
     });
   }
+}
+
+// The plan belongs to the farm's owner: an administrator can't buy it by mistake, nor hit limits of their own plan.
+if (run("planes")) {
+  const call = async (method, path, token, body) => {
+    const res = await fetch(API + path, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) });
+    return res.json();
+  };
+  const tail = String(Date.now()).slice(-7), ownerPhone = "310" + tail, adminPhone = "311" + tail;
+  const farmId = `qa-plan-${tail}`, farmName = "Hacienda del Patrón", at = new Date().toISOString();
+  await r.step("plan de la finca ajena", async () => {
+    // The owner, by the API: 26 animals pass the Gratis limit and start the trial, which allows a team.
+    const { devCode } = await call("POST", "/auth/otp/request", undefined, { phone: ownerPhone });
+    const { token } = await call("POST", "/auth/otp/verify", undefined, { phone: ownerPhone, code: devCode });
+    await call("PATCH", "/me", token, { fullName: "José Pérez" });
+    const animals = Array.from({ length: 26 }, (_, i) => ({ table: "animals", id: `${farmId}-${i}`, payload: { id: `${farmId}-${i}`, farmId, name: `Vaca ${i}`, sex: "hembra", birthDate: "2022-01-01", origin: "nacido", status: "activo", createdAt: at, updatedAt: at } }));
+    await call("POST", "/sync/push", token, { changes: [{ table: "farms", id: farmId, payload: { id: farmId, name: farmName, municipality: "Neiva", department: "Huila", createdAt: at, updatedAt: at } }, ...animals] });
+    const inv = await call("POST", `/farms/${farmId}/members`, token, { phone: adminPhone, role: "administrador", fullName: "Ana Ruiz" });
+    r.check("el dueño en prueba invita", inv.ok === true, JSON.stringify(inv));
+
+    // The administrator, on their phone.
+    const a = await openApp();
+    const sent = () => a.page.evaluate(() => decodeURIComponent(window.__opened ?? ""));
+    await a.page.evaluate(() => { window.open = (u) => { window.__opened = String(u); return null; }; });
+    await a.go("/cuenta");
+    await a.fill("Ej: 315 444 0099", adminPhone);
+    await a.tap("Enviarme el código por SMS", 2000);
+    await a.fill("••••••", (await a.text()).match(/tu código es (\d{6})/)?.[1] ?? ""); await a.tap("Entrar", 5000);
+    await a.go("/"); await a.wait(1500);
+    await a.tap("Aceptar", 6000);
+    const pick = async () => {
+      await a.go("/fincas");
+      await a.page.locator("[role=button],[role=radio]").filter({ hasText: farmName, visible: true }).first().click(); await a.wait(1200);
+    };
+    await pick();
+
+    await a.go("/suscripcion"); await a.wait(800);
+    r.check("dice quién maneja el plan", await a.has(`El plan de ${farmName} lo maneja José Pérez`), (await a.text()).slice(0, 300));
+    r.check("muestra el plan del dueño", await a.has("Hoy está en el plan Esencial"));
+    r.check("no ofrece comprar para esa finca", !(await a.btn("Lo quiero")));
+    await a.shot("plan-finca-ajena");
+    await a.tap("Avisarle al dueño", 600);
+    r.check("el aviso va por WhatsApp al dueño", /wa\.me.*Hola José Pérez.*Hacienda del Patrón/.test(await sent()), await sent());
+    await a.tap("Planes para mis fincas", 800);
+    r.check("avisa que es solo para sus fincas", (await a.has(`No cuentan para ${farmName}`)) && !!(await a.btn("Lo quiero para mis fincas: Pro")));
+    await a.shot("plan-mis-fincas");
+    const download = a.page.waitForEvent("download", { timeout: 8000 });
+    await a.tap("Lo quiero para mis fincas: Pro", 600);
+    const { readFileSync } = await import("node:fs");
+    const order = readFileSync(await (await download).path(), "utf8");
+    r.check("la solicitud dice para quién es", order.includes("para mis propias fincas. No es para Hacienda del Patrón"), order);
+
+    const addAnimal = async (tag) => {
+      await a.go("/"); await a.go("/animal/rapido"); await a.wait(600);
+      await a.page.getByPlaceholder("Arete", { exact: true }).filter({ visible: true }).first().fill(tag); await a.wait(300);
+      await a.tap("Guardar", 1800);
+    };
+    await addAnimal("70001");
+    r.check("registra con el plan del dueño, sin regalo ni bloqueo", (await a.has(/1 animal/)) && !(await a.has("Te regalamos")) && !(await a.has("tope")), (await a.text()).slice(-300));
+
+    // The owner's trial is over and there is no room left.
+    const ended = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+    await a.page.route("**/me/farm-plans", (route) => route.fulfill({ json: [{ farmId, owner: "José Pérez", plan: "gratis", trial: { plan: "esencial", until: ended }, room: 0 }], headers: { "access-control-allow-origin": "*" } }));
+    await a.go("/cuenta"); await a.tap("Guardar en la nube ahora", 5000);
+    await a.go("/"); await a.wait(1000);
+    r.check("Inicio avisa que la prueba terminó", await a.has(`La prueba gratis de ${farmName} terminó`));
+    await a.shot("plan-prueba-terminada");
+    await addAnimal("70002");
+    r.check("sin cupo: avisarle al dueño, no comprar", (await a.has(`${farmName} llegó al tope de su plan`)) && !!(await a.btn("Avisarle al dueño")) && !(await a.has("Quiero el plan")), (await a.text()).slice(-300));
+    await a.shot("plan-sin-cupo");
+    await a.tap("Ahora no", 500);
+    await a.go("/equipo"); await a.wait(1200);
+    r.check("Usuarios: el plan lo cambia el dueño", (await a.has("El plan lo maneja José Pérez")) && !(await a.btn("Ver planes")));
+
+    // The boss's farm doesn't use up the one of the administrator's own Gratis plan.
+    await a.go("/finca/nueva");
+    await a.fill("Ej: Finca La Esperanza", "Finca de Ana"); await a.fill("Ej: Montería", "Garzón"); await a.fill("Ej: Córdoba", "Huila");
+    await a.tap("Guardar finca", 2500);
+    await a.go("/suscripcion"); await a.wait(800);
+    r.check("crea su propia finca y ahí sí ve su plan", (await a.has("Tu plan actual")) && (await a.has(`No cuentan para ${farmName}`)), (await a.text()).slice(0, 300));
+    noErrors(a, "planes");
+  });
 }
 
 r.print();

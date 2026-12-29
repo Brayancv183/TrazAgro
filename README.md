@@ -97,14 +97,14 @@ La primera vez, la app muestra la bienvenida y la autorización de datos (Ley 15
 pnpm --filter @trazagro/backend dev
 ```
 
-4. En otra terminal, arranca la app con la IP del PC (búscala con `ipconfig`, "Dirección IPv4" de la red Wi-Fi):
+4. En otra terminal, arranca la app. En desarrollo encuentra sola el servidor de este PC, aunque la IP del Wi-Fi cambie:
 
 ```bash
 cd apps/mobile
 ```
 
 ```powershell
-$env:EXPO_PUBLIC_API_URL="http://20.20.3.154:4000"; npx expo start
+npx expo start
 ```
 
 
@@ -137,7 +137,7 @@ La primera vez pregunta si crea el proyecto en Expo y la llave de Android: respo
 
 | Variable | Dónde | Para qué | Por defecto |
 |---|---|---|---|
-| `EXPO_PUBLIC_API_URL` | app | Dirección del servidor | `http://localhost:4000` |
+| `EXPO_PUBLIC_API_URL` | app | Dirección del servidor. En desarrollo, una IP con `http://` se cambia sola por la del PC que sirve la app; un nombre o una `https://` se respeta | El PC que sirve la app, puerto 4000 |
 | `PORT` | servidor | Puerto | `4000` |
 | `JWT_SECRET` | servidor | Firma de las sesiones | `solo-para-desarrollo` (obligatoria en producción) |
 | `DATABASE_URL` | servidor | Postgres de producción (Neon) | Si falta, usa PGlite |
@@ -233,6 +233,6 @@ El diseño sigue los mockups de TrazAgro (encabezado verde con la onda de pasto,
 
 - **"No se pudo abrir tus datos" en el navegador:** otra pestaña de TrazAgro tiene la base abierta. Ciérrala y recarga.
 - **El puerto 8081 está ocupado:** Expo ofrece otro (8082); úsalo o cierra el proceso anterior.
-- **El celular no se conecta al servidor:** revisa `EXPO_PUBLIC_API_URL` y que el PC y el celular estén en la misma red.
+- **El celular no se conecta al servidor:** revisa que el servidor esté corriendo y que el PC y el celular estén en la misma red.
 - **El servidor falla al arrancar con `RuntimeError: unreachable` (PGlite):** la base de desarrollo quedó dañada por un cierre brusco. Detén el servidor y vacía `apps/backend/.data` (solo tiene datos de prueba).
 - **Metro: `EINVAL: invalid argument, readlink` en `node_modules`:** es la caché de Metro con OneDrive. Borra la carpeta `metro-file-map-*` de `%LOCALAPPDATA%\Temp` y vuelve a arrancar.

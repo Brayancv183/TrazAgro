@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { colors, money, PLANS, type PlanId } from "@trazagro/shared";
+import { askOwnerForPlan } from "../lib/askOwner";
+import type { AskOwner } from "../lib/plan";
 import { PlanScene } from "./PlanScene";
 import { Button, Txt } from "./kit";
 
@@ -16,9 +18,10 @@ const DOTS = [
 /**
  * Floating window when a plan limit is reached ("limit") or a free trial starts ("gift"). Growing is good news, so the
  * tone is a celebration, not a wall: what happened, the next plan with its price, and a way out ("Ahora no").
+ * With `askOwner` the farm is someone else's: no plan is offered, only telling the owner.
  */
-export function PlanSheet({ open, onClose, kind, title, text, need }: {
-  open: boolean; onClose: () => void; kind: "limit" | "gift"; title: string; text: string; need?: PlanId;
+export function PlanSheet({ open, onClose, kind, title, text, need, askOwner }: {
+  open: boolean; onClose: () => void; kind: "limit" | "gift"; title: string; text: string; need?: PlanId; askOwner?: AskOwner;
 }) {
   const router = useRouter();
   const [mounted, setMounted] = useState(open);
@@ -38,7 +41,7 @@ export function PlanSheet({ open, onClose, kind, title, text, need }: {
   }, [open]);
   if (!mounted) return null;
 
-  const plan = need ? PLANS[need] : undefined;
+  const plan = need && !askOwner ? PLANS[need] : undefined;
   const go = () => { onClose(); router.push("/suscripcion"); };
   const gift = kind === "gift";
 
@@ -83,7 +86,8 @@ export function PlanSheet({ open, onClose, kind, title, text, need }: {
                 </>
               ) : (
                 <>
-                  <Button label={plan ? `Quiero el plan ${plan.name}` : "Ver planes"} icon="star" onPress={go} />
+                  {askOwner ? <Button label="Avisarle al dueño" icon="chat" onPress={() => { onClose(); askOwnerForPlan(askOwner); }} />
+                    : <Button label={plan ? `Quiero el plan ${plan.name}` : "Ver planes"} icon="star" onPress={go} />}
                   <Button kind="ghost" label="Ahora no" onPress={onClose} />
                 </>
               )}

@@ -19,11 +19,12 @@ VERSION = sys.argv[1] if len(sys.argv) > 1 else "7.0"
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 SELVA, PASTO, LINE, TINT, MUTED = "1B5E20", "2E7D32", "C9D3C2", "F1F6EE", "5F6B62"
 WIDTHS = [2700, 4660, 1300, 700]
-FECHA = "23 de diciembre de 2026"
+FECHA = "29 de diciembre de 2026"
 # Cambia este texto en cada ronda.
-INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. Empieza por la sección 1: «Arreglos del 23 dic» y «Mejoras del 23 dic»; "
-         "«Widget de Android» necesita el APK nuevo. En la sección 2 está lo que falta de tu parte y los errores 22 a 26 que quedan. "
-         "Las mejoras de lo que ya existe quedaron hechas (sección 7.4). "
+INTRO = ("Todo lo que falta, sacado de docs/PENDIENTES.md. Lo que marcaste con «ya» en la 9.2 pasó a la sección 6.2. "
+         "En la sección 1 quedan sobre todo el widget de Android (necesita el APK nuevo), VetConecta, fotos sin señal y los roles del panel. "
+         "En la sección 2 está lo que falta de tu parte y los errores 22 a 26 que quedan. "
+         "Que el plan de la finca sea solo del dueño ya quedó hecho y probado (sección 7.5). "
          "Nómina, entrada por voz y resumen semanal siguen descartadas.")
 WHO = {"1": "Tú: probar", "2": "Tú", "3": "Tú + Claude", "4": "Después", "5": "Idea"}
 

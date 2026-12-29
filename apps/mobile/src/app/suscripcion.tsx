@@ -2,22 +2,33 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { colors, GPS_MONTHLY, money, PLAN_LIST, shortDate, todayDay, trialStatus, trialText, YEAR_MONTHS, radius } from "@trazagro/shared";
-import { effectivePlan, getPlanState } from "../lib/plan";
+import { effectivePlan, farmPlanToday, getFarmPlan, getPlanState } from "../lib/plan";
+import { askOwnerForPlan } from "../lib/askOwner";
 import { useDbQuery } from "../lib/useDb";
 import { useFarm } from "../lib/farm";
 import { shareText } from "../lib/share";
 import { Icon } from "../ui/Icon";
-import { Txt } from "../ui/kit";
+import { Button, Txt } from "../ui/kit";
 import { Rise, Tap } from "../ui/motion";
 import { CuentaHeader, StatusCard } from "../ui/cuenta/parts";
 import { CATALOG } from "../ui/cuenta/catalog";
 
 const PLANS = PLAN_LIST.filter((p) => p.month > 0);
 
-/** Plans (Suscripcion.dc). During the pilot everything is free; payments (PSE, Nequi) are connected in phase 2. */
+/**
+ * Plans (Suscripcion.dc). During the pilot everything is free; payments (PSE, Nequi) are connected in phase 2.
+ * A plan belongs to a farm's owner. Whoever works on someone else's farm sees that plan and can tell the owner; to buy
+ * one they open «Planes para mis fincas», which says it doesn't count for the farm where they work.
+ */
 export default function SuscripcionScreen() {
   const router = useRouter();
-  const { farm } = useFarm();
+  const { farm, farms, role, roleOf } = useFarm();
+  const works = !!farm && !farm.isDemo && role !== "dueno";
+  const { data: theirs } = useDbQuery(async (d) => (farm && works ? (await getFarmPlan(d, farm.id)) ?? null : null), [farm?.id, works]);
+  /** Farms of others: a plan bought here never counts for them. */
+  const others = farms.filter((f) => !f.isDemo && roleOf(f.id) !== "dueno").map((f) => f.name).join(", ");
+  const [own, setOwn] = useState(false);
+  const buying = !works || own;
   const today = todayDay();
   const { data: state } = useDbQuery((d) => getPlanState(d), []);
   const current = state ? effectivePlan(state, today) : undefined;
@@ -29,7 +40,7 @@ export default function SuscripcionScreen() {
   const per = yearly ? "/ año" : "/ mes";
 
   async function want(plan: (typeof PLANS)[number]) {
-    const text = `Hola, quiero el plan ${plan.name} (${plan.from ? "desde " : ""}${price(plan.month)}${plan.per ? ` ${plan.per}` : ""} ${per}) de TrazAgro para ${farm?.name ?? "mi finca"}.`;
+    const text = `Hola, quiero el plan ${plan.name} (${plan.from ? "desde " : ""}${price(plan.month)}${plan.per ? ` ${plan.per}` : ""} ${per}) de TrazAgro para ${works ? "mis propias fincas" : farm?.name ?? "mi finca"}${others ? `. No es para ${others}, donde trabajo pero no soy el dueño` : ""}.`;
     const r = await shareText("Plan TrazAgro", text);
     if (r !== "cancelled") setAsked(plan.name);
   }
@@ -41,19 +52,33 @@ export default function SuscripcionScreen() {
     <ScrollView style={{ backgroundColor: colors.crema }} contentContainerStyle={{ paddingBottom: 40 }}>
       <CuentaHeader>
         <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
-          <Txt w="extrabold" size={31} color={colors.onDark} style={{ letterSpacing: -0.6, lineHeight: 33 }}>Tu plan</Txt>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Forma de pago" style={s.seg}>
+          <Txt w="extrabold" size={31} color={colors.onDark} style={{ letterSpacing: -0.6, lineHeight: 33 }}>{buying ? "Tu plan" : "Plan de la finca"}</Txt>
+          {buying ? <View accessibilityRole="radiogroup" accessibilityLabel="Forma de pago" style={s.seg}>
             {[["Mensual", false], ["Anual −2 meses", true]].map(([label, y]) => (
               <Tap key={String(label)} accessibilityRole="radio" accessibilityLabel={String(label)} accessibilityState={{ checked: yearly === y }} aria-checked={yearly === y}
                 onPress={() => setYearly(y as boolean)} style={[s.segBtn, yearly === y && { backgroundColor: colors.selva }]}>
                 <Txt w="bold" size={12} color={yearly === y ? colors.onDark : colors.textMuted}>{String(label)}</Txt>
               </Tap>
             ))}
-          </View>
+          </View> : null}
         </View>
       </CuentaHeader>
 
       <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 10 }}>
+        {works ? (
+          <Rise index={0}>
+            <View style={s.card}>
+              <Txt w="extrabold" size={18}>{`El plan de ${farm.name} lo maneja ${theirs?.owner ?? "el dueño"}`}</Txt>
+              <Txt size={14} color={colors.textMuted} style={{ lineHeight: 20 }}>
+                {`${theirs ? `Hoy está en el plan ${farmPlanToday(theirs, today).name}. ` : ""}Solo el dueño puede cambiarlo. Si tú compras un plan, no le sirve a esta finca.`}
+              </Txt>
+              <Button label="Avisarle al dueño" icon="chat" onPress={() => askOwnerForPlan({ farm: farm.name, owner: theirs?.owner })} style={{ marginTop: 6 }} />
+              {!own ? <Button kind="ghost" label="Planes para mis fincas" onPress={() => setOwn(true)} /> : null}
+            </View>
+          </Rise>
+        ) : null}
+        {buying ? <>
+        {others ? <StatusCard icon="alert" tone="warn" title="Estos planes son para tus fincas" detail={`No cuentan para ${others}: ahí el plan es el del dueño.`} /> : null}
         <Rise index={0}>
           <View style={[s.card, s.current]}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -83,8 +108,8 @@ export default function SuscripcionScreen() {
                 {`${p.from ? "Desde " : ""}${price(p.month)} `}<Txt w="bold" size={14} color={colors.textMuted}>{`${p.per ? `${p.per} ` : ""}${per}`}</Txt>
               </Txt>
               <Txt size={13} color={colors.textMuted} style={{ lineHeight: 19 }}>{p.desc}</Txt>
-              <Tap accessibilityRole="button" accessibilityLabel={`Lo quiero: ${p.name}`} onPress={() => want(p)} style={[s.want, p.id === "pro" && { backgroundColor: colors.selva }]}>
-                <Txt w="bold" size={14} color={p.id === "pro" ? colors.onDark : colors.selva}>Lo quiero</Txt>
+              <Tap accessibilityRole="button" accessibilityLabel={`Lo quiero${others ? " para mis fincas" : ""}: ${p.name}`} onPress={() => want(p)} style={[s.want, p.id === "pro" && { backgroundColor: colors.selva }]}>
+                <Txt w="bold" size={14} color={p.id === "pro" ? colors.onDark : colors.selva}>{others ? "Lo quiero para mis fincas" : "Lo quiero"}</Txt>
               </Tap>
             </View>
           </Rise>
@@ -118,6 +143,7 @@ export default function SuscripcionScreen() {
           </Tap>
         </Rise>
         <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>Durante el piloto no se cobra nada · Pago con PSE y Nequi llega en la fase 2 · La prueba gratis se da una vez</Txt>
+        </> : null}
       </View>
     </ScrollView>
   );

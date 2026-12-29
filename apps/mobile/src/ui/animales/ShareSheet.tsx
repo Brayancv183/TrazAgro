@@ -8,8 +8,8 @@ import { Button, Field, Sheet, Txt } from "../kit";
 import { Tap } from "../motion";
 import { FlexTap, SegTabs } from "./parts";
 
-export type SharePart = "id" | "salud" | "peso" | "repro";
-const PARTS: [SharePart, string][] = [["id", "Identificación, raza y edad"], ["salud", "Vacunas y tratamientos"], ["peso", "Pesajes"], ["repro", "Partos y familia"]];
+export type SharePart = "id" | "salud" | "peso" | "repro" | "docs";
+const PARTS: [SharePart, string][] = [["id", "Identificación, raza y edad"], ["salud", "Vacunas y tratamientos"], ["peso", "Pesajes"], ["repro", "Partos y familia"], ["docs", "Documentos adjuntos"]];
 
 type Mode = "ficha" | "app";
 
@@ -18,9 +18,12 @@ type Mode = "ficha" | "app";
  * Enlace: a read-only page on the server with the same ficha, valid 30 days (needs an account and the farm synced).
  * A un usuario TrazAgro: the buyer's phone (and price); the buyer accepts it with its whole history and here it stays as sold.
  */
-export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMoveFarm, onTransfer }: {
+export function ShareSheet({ open, onClose, title, docs = 0, onPdf, onLink, onRevoke, onMoveFarm, onTransfer }: {
   open: boolean; onClose: () => void; title: string;
-  onPdf: (parts: Set<SharePart>) => Promise<"shared" | "downloaded" | "cancelled">;
+  /** How many documents (certificado de pureza…) the animal has: they go inside the PDF unless unticked. */
+  docs?: number;
+  /** `warning`: something that stayed out of the PDF, shown to the person. */
+  onPdf: (parts: Set<SharePart>) => Promise<{ result: "shared" | "downloaded" | "cancelled"; warning?: string }>;
   /** Returns the link, or throws an Error whose message is shown to the person. */
   /** Only the owner or an admin get links (undefined: the button is not shown). */
   onLink?: () => Promise<{ url: string; expiresAt: string }>;
@@ -35,7 +38,8 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [mode, setMode] = useState<Mode>("ficha");
-  const [inc, setInc] = useState<Set<SharePart>>(new Set(["id", "salud", "peso", "repro"]));
+  const [inc, setInc] = useState<Set<SharePart>>(new Set(["id", "salud", "peso", "repro", "docs"]));
+  const shown = PARTS.filter(([k]) => k !== "docs" || docs > 0);
   const [busy, setBusy] = useState<"pdf" | "link">();
   const [link, setLink] = useState<{ url: string; expiresAt: string; copied: boolean }>();
   const [error, setError] = useState<string>();
@@ -53,8 +57,9 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
     setError(undefined);
     setBusy("pdf");
     try {
-      const r = await onPdf(inc);
-      if (r !== "cancelled") setPdfDone(r);
+      const { result, warning } = await onPdf(inc);
+      if (result !== "cancelled") setPdfDone(result);
+      setError(warning);
     } catch {
       setError("No se pudo crear el PDF. Intenta de nuevo.");
     } finally {
@@ -153,11 +158,12 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
         ) : (
           <View style={{ gap: 10 }}>
             <View accessibilityLabel="Qué incluir en el PDF" style={s.parts}>
-              {PARTS.map(([k, label], i) => {
+              {shown.map(([k, name], i) => {
+                const label = k === "docs" ? `${name} (${docs})` : name;
                 const on = inc.has(k);
                 return (
                   <Tap key={k} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => toggle(k)}
-                    style={[s.part, i < PARTS.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
+                    style={[s.part, i < shown.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
                     <Txt w="semibold" size={14} style={{ flex: 1 }}>{label}</Txt>
                     <View style={[s.box, on && { backgroundColor: colors.selva, borderWidth: 0 }]}>{on ? <Icon name="check" color={colors.onDark} size={14} width={3} /> : null}</View>
                   </Tap>
@@ -165,7 +171,7 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
               })}
             </View>
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <FlexTap accessibilityRole="button" accessibilityLabel="Descargar PDF" disabled={!inc.size || !!busy} onPress={pdf} style={[s.btn, { backgroundColor: colors.selva }]}>
+              <FlexTap accessibilityRole="button" accessibilityLabel="Descargar PDF" disabled={!shown.some(([k]) => inc.has(k)) || !!busy} onPress={pdf} style={[s.btn, { backgroundColor: colors.selva }]}>
                 <Icon name="report" color={colors.lima} size={18} />
                 <Txt w="bold" size={15} color={colors.onDark}>{busy === "pdf" ? "Creando…" : "Descargar PDF"}</Txt>
               </FlexTap>
@@ -200,7 +206,7 @@ export function ShareSheet({ open, onClose, title, onPdf, onLink, onRevoke, onMo
             {error ? <View style={s.err}><Icon name="alert" color={colors.danger} size={18} /><Txt size={13} color={colors.danger} style={{ flex: 1 }}>{error}</Txt></View> : null}
             <Txt size={12} color={colors.textMuted}>
               {onLink
-                ? "El PDF lleva la ficha completa con lo que marques. El enlace abre la misma ficha en cualquier celular o computador, sin instalar nada."
+                ? "El PDF lleva la ficha completa con lo que marques. El enlace abre la misma ficha en cualquier celular o computador, sin instalar nada; nombra los documentos, pero no los adjunta."
                 : "El PDF lleva la ficha completa con lo que marques. Los enlaces los crea el dueño o un administrador de la finca."}
             </Txt>
             {onRevoke ? (

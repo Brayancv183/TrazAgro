@@ -69,6 +69,8 @@ export interface Animal {
   fatherId?: string;
   /** Free text when the sire is not in the herd (e.g. semen straw code). */
   sireNote?: string;
+  /** Times she calved before being registered here (bought cows, or the app started later). Recorded births are events and add to these. */
+  priorCalvings?: number;
   /** Free labels the farmer chooses ("Para venta", "Buena lechera"…). */
   tags?: string[];
   status: AnimalStatus;

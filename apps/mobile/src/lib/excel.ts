@@ -103,12 +103,12 @@ export async function animalsTemplateXlsx(): Promise<string> {
   const head = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: GREEN } }, border: box };
   const ex = { font: { italic: true, color: { rgb: GREY } }, border: box };
   const rows: Styled[][] = [
-    ["arete", "rfid", "nombre", "sexo", "raza", "nacimiento"].map((h) => cell(h, head)),
-    ["00201", "982000123456789", "Paloma", "hembra", "Gyr", "2022-03-15"].map((v) => cell(v, ex)),
-    ["00202", "", "Tornado", "macho", "Brahman", "10/08/2023"].map((v) => cell(v, ex)),
+    ["arete", "rfid", "nombre", "sexo", "raza", "nacimiento", "origen", "partos"].map((h) => cell(h, head)),
+    ["00201", "982000123456789", "Paloma", "hembra", "Gyr", "2020-03-15", "comprado", "2"].map((v) => cell(v, ex)),
+    ["00202", "", "Tornado", "macho", "Brahman", "10/08/2023", "nacido", ""].map((v) => cell(v, ex)),
   ];
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }];
+  ws["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 9 }];
   const notes = XLSX.utils.aoa_to_sheet([
     [cell("TRAZAGRO · Trazabilidad ganadera", BRAND)],
     [],
@@ -116,6 +116,8 @@ export async function animalsTemplateXlsx(): Promise<string> {
     [cell("• Una fila por animal. Borra las dos filas de ejemplo.")],
     [cell("• arete: el número visible (solo números). rfid: el número del chip del arete, si tiene.")],
     [cell("• sexo: hembra o macho. nacimiento: 2022-03-15 o 15/03/2022.")],
+    [cell("• origen: nacido (en tu finca) o comprado. Si lo dejas vacío queda como nacido.")],
+    [cell("• partos: cuántas veces ha parido la hembra. Con 1 o más queda como vaca; vacío o 0 queda como novilla.")],
     [cell("• Guárdala y súbela en TrazAgro → Ajustes y datos → Traer animales desde Excel.")],
   ]);
   notes["!cols"] = [{ wch: 90 }];

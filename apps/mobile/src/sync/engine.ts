@@ -4,6 +4,8 @@ import { randomUUID } from "expo-crypto";
 import { api } from "../lib/api";
 import { syncPhotos } from "./photos";
 import { getPref, setPref } from "../db/core";
+import { countActive } from "../db/animales";
+import type { LocalFarmPlan } from "../lib/plan";
 import { syncMilkIncome } from "../db/milk";
 import { refreshReferral } from "../lib/referral";
 import { refreshPeople } from "../lib/people";
@@ -14,7 +16,7 @@ import { syncReads } from "../db/campo";
 const COLUMNS: Record<SyncTable, string[]> = {
   farms: ["id", "name", "municipality", "department", "hectares", "ica_registration", "milk_price", "milk_auto_from", "created_at", "updated_at"],
   lots: ["id", "farm_id", "name", "purpose", "max_days", "rest_days", "hectares", "capacity"],
-  animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "tags", "status", "created_at", "updated_at"],
+  animals: ["id", "farm_id", "lot_id", "tag_visual", "rfid", "name", "sex", "breed", "birth_date", "origin", "mother_id", "father_id", "sire_note", "prior_calvings", "tags", "status", "created_at", "updated_at"],
   products: ["id", "farm_id", "name", "kind", "unit", "stock", "withdrawal_milk_days", "withdrawal_meat_days", "expires_on", "min_stock", "ml_per_dose", "pack_size", "pack_name"],
   stock: ["id", "farm_id", "product_id", "quantity", "date", "note", "created_by", "created_at", "updated_at", "deleted"],
   events: ["id", "farm_id", "animal_id", "type", "date", "product_id", "product_name", "withdrawal_milk_days", "withdrawal_meat_days", "dose", "quantity", "weight_kg", "weight_method", "calf_id", "sire_id", "symptom", "notes", "created_by", "created_at", "updated_at", "deleted"],
@@ -279,6 +281,14 @@ async function doSync(db: SQLiteDatabase, token: string, again = false): Promise
   } catch {
     // Keeps the last known plan.
   }
+  // The plan behind the farms of others is their owner's. `base` = active animals here now, to count the ones added offline.
+  try {
+    const plans: LocalFarmPlan[] = [];
+    for (const p of await api.farmPlans(token)) plans.push({ ...p, base: await countActive(db, p.farmId) });
+    await setPref(db, "farm_plans", JSON.stringify(plans));
+  } catch {
+    // Keeps the last known ones.
+  }
   // 6. The account's invitation code, so PDFs made without signal still carry it.
   await refreshReferral(db, token).catch(() => undefined);
   // 7. Names for «quién anotó», alerts read on the person's other phones and orders of the Tienda. Each on its own:
@@ -383,7 +393,7 @@ export async function clearAccountData(db: SQLiteDatabase) {
     for (const { key } of await db.getAllAsync<{ key: string }>("SELECT key FROM prefs WHERE key LIKE 'alertas_leidas:%' OR key LIKE 'orders:%'")) {
       if (!demo.includes(key.slice(key.indexOf(":") + 1))) await db.runAsync("DELETE FROM prefs WHERE key = ?", key);
     }
-    await db.runAsync("DELETE FROM prefs WHERE key LIKE 'people:%' OR key LIKE 'role:%' OR key LIKE 'ia:%' OR key IN ('current_farm', 'referral', 'vet_chat', 'agenda_done', 'widget_farm', 'me')");
+    await db.runAsync("DELETE FROM prefs WHERE key LIKE 'people:%' OR key LIKE 'role:%' OR key LIKE 'ia:%' OR key IN ('current_farm', 'farm_plans', 'referral', 'vet_chat', 'agenda_done', 'widget_farm', 'me')");
     await db.runAsync("DELETE FROM sync_outbox");
     await db.runAsync("DELETE FROM sync_state");
   });

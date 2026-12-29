@@ -53,7 +53,13 @@ export function ageText(birthDate: string, today: string): string {
 
 export type Category = "ternera" | "novilla" | "vaca" | "ternero" | "novillo" | "toro";
 
-/** Herd category from sex, age and births. Changes on its own as the animal grows. */
+/** Youngest age, in months, at which a female can have calved. */
+export const CALVING_MIN_MONTHS = 15;
+
+/** Whether it makes sense to ask if this animal has calved. */
+export const canHaveCalved = (sex: AnimalSex, birthDate: string, today: string) => sex === "hembra" && monthsBetween(birthDate, today) >= CALVING_MIN_MONTHS;
+
+/** Herd category from sex, age and births (recorded or from before: see calvingCount). Changes on its own as the animal grows. */
 export function categoryOf(sex: AnimalSex, birthDate: string, births: number, today: string): Category {
   const months = monthsBetween(birthDate, today);
   if (sex === "hembra") {

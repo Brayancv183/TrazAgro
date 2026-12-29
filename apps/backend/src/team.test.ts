@@ -57,6 +57,31 @@ async function farmWithTeam() {
   return { owner, cowhand };
 }
 
+describe("el plan de una finca ajena", () => {
+  const plans = async (u: User) => (await u.call("GET", "/me/farm-plans")).json() as { farmId: string; owner?: string; plan: string; trial?: { until: string }; room: number | null }[];
+  it("is the owner's: what the worker buys doesn't change the farm", async () => {
+    const { owner, cowhand } = await farmWithTeam();
+    await owner.call("PATCH", "/me", { fullName: "José Pérez" });
+    expect(await plans(owner)).toEqual([]);
+    expect(await plans(cowhand)).toEqual([{ farmId: "f1", owner: "José Pérez", plan: "esencial", room: 99 }]);
+
+    await plan(owner, "gratis");
+    await plan(cowhand, "pro");
+    expect(await plans(cowhand)).toEqual([{ farmId: "f1", owner: "José Pérez", plan: "gratis", room: 24 }]);
+    expect((await owner.call("POST", "/farms/f1/members", { phone: "3105550009", role: "vaquero" })).statusCode).toBe(402);
+  });
+
+  it("only administrators see the owner's trial, also once it ended; the room counts the trial still to come", async () => {
+    const { owner, cowhand } = await farmWithTeam();
+    await db.query("UPDATE subscriptions SET plan = 'gratis', trial_plan = 'esencial', trial_until = '2026-01-31' WHERE user_id = $1", [owner.id]);
+    expect((await plans(cowhand))[0]!.trial).toBeUndefined();
+    await owner.call("PATCH", `/farms/f1/members/${cowhand.id}`, { role: "administrador" });
+    expect((await plans(cowhand))[0]).toMatchObject({ plan: "gratis", trial: { until: "2026-01-31" }, room: 24 });
+    await db.query("DELETE FROM subscriptions WHERE user_id = $1", [owner.id]);
+    expect((await plans(cowhand))[0]).toMatchObject({ plan: "gratis", room: 99 });
+  });
+});
+
 describe("quién anotó", () => {
   it("the server signs each record with whoever sent it first, and a correction doesn't change the author", async () => {
     const { owner, cowhand } = await farmWithTeam();

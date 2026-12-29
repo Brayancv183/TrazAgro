@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { animalLabel,
-  addDays, colors, fonts, heldMilk, milkByDay, milkHeldOn, money, num, reproStatus, shadow, shortDate, todayDay, isSold, MILK_USES, overlappingMilk, type MilkRecord, type MilkUse, radius } from "@trazagro/shared";
+  addDays, calvingCount, colors, fonts, heldMilk, milkByDay, milkHeldOn, money, num, reproStatus, shadow, shortDate, todayDay, isSold, MILK_USES, overlappingMilk, type MilkRecord, type MilkUse, radius } from "@trazagro/shared";
 import { createMovement, deleteMilk, getFarm, listAnimals, listFarmEvents, listMilk, listMovements, listProducts, recordMilk, saveMilkPrice, syncMilkIncome, updateMilk } from "../db/repo";
 import { useFarm, useFarmId } from "../lib/farm";
 import { loadAuthors } from "../lib/people";
@@ -67,7 +67,7 @@ export default function LecheScreen() {
     const cows = animals.filter((a) => {
       if (a.sex !== "hembra") return false;
       const ev = events.filter((e) => e.animalId === a.id);
-      if (!ev.some((e) => e.type === "parto")) return false;
+      if (!calvingCount(a, ev)) return false;
       const r = reproStatus(ev, today);
       return !(r.state === "prenada" && r.dried);
     });
@@ -253,7 +253,7 @@ export default function LecheScreen() {
 
           <Rise index={2} style={{ gap: 10 }}>
             <SectionLabel>Por vaca · promedio 7 días</SectionLabel>
-            {data && !cows.length ? <Empty title="Sin vacas en ordeño" text="Las vacas aparecen aquí después de su primer parto." /> : null}
+            {data && !cows.length ? <Empty title="Sin vacas en ordeño" text="Aquí salen las que ya parieron. Si compraste una vaca, abre su ficha, toca Editar y marca cuántas veces ha parido." /> : null}
             {cows.length ? (
               <View style={[s.card, { paddingVertical: 4, gap: 0 }]}>
                 {cows.map(({ c, avg }, i) => (

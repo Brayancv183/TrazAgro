@@ -6,7 +6,8 @@ import { canManageTeam, colors, normalizePhone, plural, ROLE_DETAIL, ROLE_LABEL,
 import { api, ApiError } from "../lib/api";
 import { useFarm } from "../lib/farm";
 import { loadSession, type Session } from "../lib/session";
-import { effectivePlan, getPlanState } from "../lib/plan";
+import { effectivePlan, farmPlanToday, getFarmPlan, getPlanState, type AskOwner } from "../lib/plan";
+import { askOwnerForPlan } from "../lib/askOwner";
 import { forgetFarm, runSync, syncStatus } from "../sync/engine";
 import { Icon } from "../ui/Icon";
 import { Button, Sheet, Txt } from "../ui/kit";
@@ -17,6 +18,7 @@ import { Avatar, CuentaHeader, DoneMark, GlassTag, HeaderPill, ListRow, PillInpu
 const fmt = (p: string) => { const d = p.replace(/^\+57/, ""); return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : p; };
 
 /** Opens the guest's WhatsApp with the invitation written: TrazAgro doesn't send an SMS for it. */
+const NEED_TEAM = "necesitamos el plan Esencial o uno mayor para agregar personas";
 const tellGuest = (phone: string, farm: string, role: Role) => Linking.openURL(`https://wa.me/${(normalizePhone(phone) ?? phone).replace("+", "")}?text=${encodeURIComponent(
   `Hola. Te invité a trabajar en la finca ${farm} en TrazAgro, como ${ROLE_SHORT[role]}. Descarga la app, entra con este mismo número y acepta la invitación en Inicio.`)}`).catch(() => undefined);
 
@@ -28,6 +30,8 @@ export default function EquipoScreen() {
   /** Gratis is for working alone (the server refuses invitations); the owner sees why before trying. */
   const [solo, setSolo] = useState(false);
   const [upsell, setUpsell] = useState(false);
+  /** On someone else's farm the plan is the owner's: an administrator can only tell them. */
+  const [askOwner, setAskOwner] = useState<AskOwner>();
   const [session, setSession] = useState<Session | null>();
   const [members, setMembers] = useState<Member[]>();
   const [invites, setInvites] = useState<FarmInvite[]>([]);
@@ -46,7 +50,14 @@ export default function EquipoScreen() {
   const load = useCallback(async () => {
     const s = await loadSession();
     setSession(s);
-    setSolo(role === "dueno" && effectivePlan(await getPlanState(db)).id === "gratis");
+    if (role === "dueno") {
+      setAskOwner(undefined);
+      setSolo(effectivePlan(await getPlanState(db)).id === "gratis");
+    } else if (farm) {
+      const fp = await getFarmPlan(db, farm.id);
+      setAskOwner({ farm: farm.name, owner: fp?.owner });
+      setSolo(!!fp && farmPlanToday(fp).id === "gratis");
+    }
     if (!s || !farm || farm.isDemo) return;
     try {
       setMembers(await api.members(s.token, farm.id));
@@ -115,8 +126,10 @@ export default function EquipoScreen() {
           ) : null}
           {!blocked && manage && solo ? (
             <Rise index={0} style={{ gap: 10 }}>
-              <StatusCard icon="users" tone="warn" title="El plan Gratis es para trabajar solo. Para agregar al vaquero, al administrador o al veterinario, la finca necesita el plan Esencial o uno mayor." />
-              <Button label="Ver planes" onPress={() => setUpsell(true)} />
+              <StatusCard icon="users" tone="warn" title={askOwner
+                ? `Esta finca está en el plan Gratis y no puede agregar más personas. El plan lo maneja ${askOwner.owner ?? "el dueño"}.`
+                : "El plan Gratis es para trabajar solo. Para agregar al vaquero, al administrador o al veterinario, la finca necesita el plan Esencial o uno mayor."} />
+              {askOwner ? <Button label="Avisarle al dueño" icon="chat" onPress={() => askOwnerForPlan(askOwner, NEED_TEAM)} /> : <Button label="Ver planes" onPress={() => setUpsell(true)} />}
             </Rise>
           ) : null}
           {error ? <StatusCard icon="cloudOff" tone="danger" title={error} /> : null}
@@ -250,8 +263,9 @@ export default function EquipoScreen() {
             onRemove={() => run(() => api.removeMember(session!.token, farm!.id, editing.userId), "Ya no tiene acceso a la finca")} />
         ) : null}
       </Sheet>
-      <PlanSheet open={upsell} onClose={() => setUpsell(false)} kind="limit" need="esencial" title="¡Tu finca ya necesita equipo!"
-        text="Qué bueno que más gente te ayude en la finca. Para invitar al vaquero, al administrador o al veterinario, cada uno con su rol, pasa al siguiente nivel." />
+      <PlanSheet open={upsell} onClose={() => setUpsell(false)} kind="limit" need="esencial" askOwner={askOwner} title={askOwner ? "Esta finca necesita otro plan" : "¡Tu finca ya necesita equipo!"}
+        text={askOwner ? `Para agregar personas, ${askOwner.farm} necesita el plan Esencial o uno mayor. El plan lo maneja ${askOwner.owner ?? "el dueño"}: avísale para que lo cambie.`
+          : "Qué bueno que más gente te ayude en la finca. Para invitar al vaquero, al administrador o al veterinario, cada uno con su rol, pasa al siguiente nivel."} />
     </KeyboardAvoidingView>
   );
 }

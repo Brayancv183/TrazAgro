@@ -25,7 +25,7 @@ const SCHEMAS: Record<SyncTable, z.ZodTypeAny> = {
   animals: z.object({
     ...inFarm, lotId: opt(text(64)), tagVisual: opt(text(40)), rfid: opt(text(40)), name: opt(text(80)), sex: opt(text(20)),
     breed: opt(text(80)), birthDate: opt(day), origin: opt(text(20)), motherId: opt(text(64)), fatherId: opt(text(64)),
-    sireNote: opt(text(200)), tags: opt(z.array(text(40)).max(30)), status: opt(text(20)),
+    sireNote: opt(text(200)), priorCalvings: opt(num.min(0).max(30)), tags: opt(z.array(text(40)).max(30)), status: opt(text(20)),
   }).passthrough(),
   products: z.object({
     ...inFarm, name: text(120), kind: opt(text(30)), unit: opt(text(30)), stock: opt(num), withdrawalMilkDays: opt(num.min(0).max(3650)),

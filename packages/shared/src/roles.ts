@@ -1,4 +1,5 @@
 import type { Role } from "./domain";
+import type { PlanId } from "./plans";
 import { SYNC_TABLES, type SyncTable } from "./sync";
 
 export const ROLES: Role[] = ["dueno", "administrador", "tecnico", "vaquero", "solo_ver"];
@@ -61,4 +62,19 @@ export interface Handover { id: string; phone: string; createdAt: string }
 export interface MyFarm {
   farmId: string;
   role: Role;
+}
+
+/**
+ * The plan behind a farm the person works on but doesn't own: always its owner's, never the one of whoever works there.
+ */
+export interface FarmPlan {
+  farmId: string;
+  /** The owner's name, when they wrote one. */
+  owner?: string;
+  /** In force today, the trial included. */
+  plan: PlanId;
+  /** Only for administrators: the owner's free trial, running or already over with nothing bought since. */
+  trial?: { plan: PlanId; until: string };
+  /** Active animals that still fit (null = unlimited), counting the trial the owner would get on passing Gratis. */
+  room: number | null;
 }

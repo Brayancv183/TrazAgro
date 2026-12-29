@@ -108,6 +108,8 @@ export interface NewAnimalInput {
   /** The father, when he is one of the farm's animals. */
   fatherId?: string;
   sireNote?: string;
+  /** Births from before she was registered. */
+  priorCalvings?: number;
   purchase?: { seller: string; price: number; date: string };
 }
 
@@ -133,14 +135,14 @@ export async function createAnimal(db: SQLiteDatabase, input: NewAnimalInput): P
     id: randomUUID(), farmId: input.farmId, lotId: input.lotId, tagVisual: input.tagVisual || undefined,
     rfid: input.rfid || undefined, name: input.name || undefined, sex: input.sex, breed: input.breed,
     birthDate: input.birthDate, origin: input.origin, motherId: input.origin === "nacido" ? input.motherId : undefined,
-    fatherId: input.fatherId, sireNote: input.sireNote, status: "activo", createdAt: now, updatedAt: now,
+    fatherId: input.fatherId, sireNote: input.sireNote, priorCalvings: input.priorCalvings || undefined, status: "activo", createdAt: now, updatedAt: now,
   };
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,mother_id,father_id,sire_note,status,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,mother_id,father_id,sire_note,prior_calvings,status,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       animal.id, animal.farmId, animal.lotId ?? null, animal.tagVisual ?? null, animal.rfid ?? null, animal.name ?? null,
-      animal.sex, animal.breed ?? null, animal.birthDate, animal.origin, animal.motherId ?? null, animal.fatherId ?? null, animal.sireNote ?? null,
+      animal.sex, animal.breed ?? null, animal.birthDate, animal.origin, animal.motherId ?? null, animal.fatherId ?? null, animal.sireNote ?? null, animal.priorCalvings ?? null,
       animal.status, now, now,
     );
     await outbox(db, animal.farmId, "animals", animal.id, "insert", animal);
@@ -303,10 +305,10 @@ export async function transferAnimal(db: SQLiteDatabase, a: Animal, to: Farm, da
     await db.runAsync("UPDATE animals SET status = ?, updated_at = ? WHERE id = ?", moved.status, now, a.id);
     await outbox(db, a.farmId, "animals", a.id, "update", moved);
     await db.runAsync(
-      `INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,sire_note,tags,status,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO animals (id,farm_id,lot_id,tag_visual,rfid,name,sex,breed,birth_date,origin,sire_note,prior_calvings,tags,status,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       copy.id, copy.farmId, copy.lotId ?? null, copy.tagVisual ?? null, copy.rfid ?? null, copy.name ?? null, copy.sex, copy.breed ?? null,
-      copy.birthDate, copy.origin, copy.sireNote ?? null, copy.tags ? JSON.stringify(copy.tags) : null, copy.status, now, now,
+      copy.birthDate, copy.origin, copy.sireNote ?? null, copy.priorCalvings ?? null, copy.tags ? JSON.stringify(copy.tags) : null, copy.status, now, now,
     );
     await outbox(db, to.id, "animals", copy.id, "insert", copy);
     for (const e of [out, ...history, arrived]) await putEvent(db, e, "insert");
@@ -334,6 +336,7 @@ export interface AnimalEdit {
   sireNote?: string;
   origin: Animal["origin"];
   motherId?: string;
+  priorCalvings?: number;
   tags?: string[];
 }
 
@@ -348,13 +351,13 @@ export async function updateAnimal(db: SQLiteDatabase, a: Animal, edit: AnimalEd
   const updated: Animal = {
     ...a, tagVisual: edit.tagVisual || undefined, rfid: edit.rfid || undefined, name: edit.name || undefined, sex: edit.sex,
     breed: edit.breed || undefined, birthDate: edit.birthDate, lotId: edit.lotId, sireNote: edit.sireNote || undefined,
-    origin: edit.origin, motherId: edit.motherId || undefined, tags: edit.tags?.length ? edit.tags : undefined, updatedAt: now,
+    origin: edit.origin, motherId: edit.motherId || undefined, priorCalvings: edit.priorCalvings || undefined, tags: edit.tags?.length ? edit.tags : undefined, updatedAt: now,
   };
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      "UPDATE animals SET tag_visual=?, rfid=?, name=?, sex=?, breed=?, birth_date=?, lot_id=?, sire_note=?, origin=?, mother_id=?, tags=?, updated_at=? WHERE id=?",
+      "UPDATE animals SET tag_visual=?, rfid=?, name=?, sex=?, breed=?, birth_date=?, lot_id=?, sire_note=?, origin=?, mother_id=?, prior_calvings=?, tags=?, updated_at=? WHERE id=?",
       updated.tagVisual ?? null, updated.rfid ?? null, updated.name ?? null, updated.sex, updated.breed ?? null, updated.birthDate,
-      updated.lotId ?? null, updated.sireNote ?? null, updated.origin, updated.motherId ?? null, updated.tags ? JSON.stringify(updated.tags) : null, now, a.id,
+      updated.lotId ?? null, updated.sireNote ?? null, updated.origin, updated.motherId ?? null, updated.priorCalvings ?? null, updated.tags ? JSON.stringify(updated.tags) : null, now, a.id,
     );
     await outbox(db, a.farmId, "animals", a.id, "update", updated);
   });

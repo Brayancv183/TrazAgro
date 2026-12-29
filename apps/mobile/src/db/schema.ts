@@ -290,6 +290,13 @@ CREATE INDEX IF NOT EXISTS notes_farm ON notes(farm_id, date);
     // The server doesn't send the new tables to older apps: download everything once more, so none is missing.
     await db.runAsync("DELETE FROM sync_state WHERE key = 'cursor'");
   },
+  // 19 → 20
+  async (db) => {
+    // Births from before the animal was registered: a bought cow is a cow, not a heifer.
+    await addColumn(db, "animals", "prior_calvings INTEGER");
+    // Animals received before this column existed lost the value: download them once more.
+    await db.runAsync("DELETE FROM sync_state WHERE key = 'cursor'");
+  },
 ];
 
 /** The reminders kept in the setting `agenda_notes` become records, and those of real farms wait to go up. */

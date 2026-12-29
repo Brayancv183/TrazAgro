@@ -3,11 +3,12 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { animalDocLabel, animalLabel, canManageTeam, colors, fichasHtml, money, plural, todayDay, type Animal, radius } from "@trazagro/shared";
+import { animalLabel, canManageTeam, colors, fichasHtml, money, plural, todayDay, type Animal, radius } from "@trazagro/shared";
 import { listAnimals, listFarmEvents, listLots, listProducts } from "../../db/repo";
 import { api, ApiError } from "../../lib/api";
 import { appQr, logoDataUri, photoDataUri } from "../../lib/brand";
 import { listPhotos } from "../../db/photos";
+import { failedText, paperFiles } from "../../lib/papers";
 import { pdfInvite } from "../../lib/referral";
 import { useFarm, useFarmId } from "../../lib/farm";
 import { sharePdf } from "../../lib/pdf";
@@ -68,6 +69,7 @@ export default function CompartirVariosScreen() {
       // Each animal's profile photo, as in its ficha: the newest photo of the animal itself, not of an event.
       const profile = new Map<string, string>();
       for (const p of data.photos) if (p.animalId && !p.eventId && !p.doc && !profile.has(p.animalId)) profile.set(p.animalId, p.uri);
+      const files = new Map(await Promise.all(chosen.map(async (a) => [a.id, await paperFiles(data.photos.filter((p) => p.animalId === a.id && p.doc))] as const)));
       const html = fichasHtml(await Promise.all(chosen.map(async (a) => {
         const mother = a.motherId ? animals.find((m) => m.id === a.motherId) : undefined;
         const father = a.fatherId ? animals.find((m) => m.id === a.fatherId) : undefined;
@@ -76,11 +78,12 @@ export default function CompartirVariosScreen() {
           motherLabel: mother ? `${mother.name ?? ""}${mother.tagVisual ? ` #${mother.tagVisual}` : ""}`.trim() : undefined,
           fatherLabel: father ? `${father.name ?? ""}${father.tagVisual ? ` #${father.tagVisual}` : ""}`.trim() : undefined,
           photo: await photoDataUri(profile.get(a.id)),
-          papers: data.photos.filter((p) => p.animalId === a.id && p.doc).map((p) => ({ label: animalDocLabel(p.doc), date: p.createdAt.slice(0, 10) })),
+          papers: files.get(a.id)?.papers,
         };
       })), { today, farmName: farm?.name, title: allOfLot ? `Lote ${lot.name}` : undefined, logo: await logoDataUri(), qrApp: await appQr(invite?.url), invite });
-      const r = await sharePdf(html, `Fichas de ${plural(chosen.length, "animal", "animales")}`);
-      if (r !== "cancelled") setMsg({ ok: true, text: r === "downloaded" ? "Se abrió el PDF: elige «Guardar como PDF»." : "PDF listo para enviar." });
+      const r = await sharePdf(html, `Fichas de ${plural(chosen.length, "animal", "animales")}`, chosen.flatMap((a) => files.get(a.id)?.pdfs ?? []));
+      const missing = failedText(chosen.flatMap((a) => (files.get(a.id)?.failed ?? []).map((x) => `${x} de ${animalLabel(a)}`)));
+      if (r !== "cancelled") setMsg({ ok: !missing, text: [r === "downloaded" ? "Se abrió el PDF: elige «Guardar como PDF»." : "PDF listo para enviar.", missing].filter(Boolean).join(" ") });
     } catch {
       setMsg({ ok: false, text: "No se pudo crear el PDF. Intenta de nuevo." });
     }

@@ -3,7 +3,7 @@ import { Animated, ScrollView, StyleSheet, TextInput, View, type StyleProp, type
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, fonts, shadow, radius } from "@trazagro/shared";
 import { Icon, type IconName } from "../Icon";
-import { Kicker, Sheet, Txt, Wave } from "../kit";
+import { Chip, Kicker, Sheet, Txt, Wave } from "../kit";
 import { StepDots } from "../StepDots";
 import { EASE, Tap } from "../motion";
 
@@ -106,6 +106,21 @@ export function CheckLine({ label, on, onPress }: { label: string; on: boolean; 
       </View>
       <Txt w="bold" size={14} color={colors.signalText} style={{ flex: 1 }}>{label}</Txt>
     </Tap>
+  );
+}
+
+/** «¿Cuántas veces ha parido?»: births from before she was registered, so a bought cow is a cow and not a heifer. */
+export function CalvingsPicker({ value, onChange, label = "¿Cuántas veces ha parido?", hint }: { value: number; onChange: (n: number) => void; label?: string; hint?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Txt w="semibold" size={14} color={colors.textMuted}>{label}</Txt>
+      <View role="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {[0, 1, 2, 3, 4, 5].map((n) => (
+          <Chip key={n} label={n === 0 ? "Ninguna" : n === 5 ? (value > 5 ? String(value) : "5 o más") : String(n)} active={n === 5 ? value >= 5 : value === n} onPress={() => onChange(n === 5 ? Math.max(5, value) : n)} />
+        ))}
+      </View>
+      {hint ? <Txt size={13} color={colors.textMuted}>{hint}</Txt> : null}
+    </View>
   );
 }
 

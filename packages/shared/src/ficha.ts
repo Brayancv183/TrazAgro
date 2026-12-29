@@ -1,5 +1,5 @@
 import { symptomLabel, type Animal, type AnimalEvent, type EventType, type Product } from "./domain";
-import { calvingDates, REPRO_LABEL, reproStatus } from "./herd";
+import { calvingCount, REPRO_LABEL, reproStatus } from "./herd";
 import { docCode, docHtml, barChart } from "./document";
 import { ageText, appliedProduct, categoryOf, inWithdrawal, num, shortDate, weightSummary, withdrawalFor } from "./rules";
 
@@ -7,6 +7,12 @@ import { ageText, appliedProduct, categoryOf, inWithdrawal, num, shortDate, weig
  * The animal's ficha as one printable HTML page. The app turns it into a PDF ("Descargar PDF") and the server
  * serves the same page behind a shared link, so both always show the same information and look.
  */
+export interface FichaPaper {
+  label: string;
+  /** Its pages as pictures (data URLs): each goes on its own page after the ficha. Without them it is only named. */
+  images?: string[];
+}
+
 export interface FichaInput {
   animal: Animal;
   events: AnimalEvent[];
@@ -32,8 +38,8 @@ export interface FichaInput {
   qrApp?: string;
   /** Code and link of whoever shares the ficha, for «¿Quieres esto para tu finca?». */
   invite?: { code: string; url: string };
-  /** Papers kept in the app for this animal (certificado de pureza…), listed by name and date; the files stay in the app. */
-  papers?: { label: string; date: string }[];
+  /** Documents of this animal (certificado de pureza…): named under its name and, when they come with pictures, attached. */
+  papers?: FichaPaper[];
 }
 
 const LABEL: Record<EventType, string> = {
@@ -61,7 +67,7 @@ function fichaBody(f: FichaInput): { name: string; body: string } {
   const { animal: a, events, products, today } = f;
   const parts = { id: true, salud: true, peso: true, repro: true, ...f.parts };
   const female = a.sex === "hembra";
-  const births = calvingDates(events).length;
+  const births = calvingCount(a, events);
   const category = categoryOf(a.sex, a.birthDate, births, today);
   const w = withdrawalFor(events, products);
   const on = inWithdrawal(w, today);
@@ -96,7 +102,7 @@ function fichaBody(f: FichaInput): { name: string; body: string } {
     sections.push(`<section><h2>Peso</h2><p>${weight.lastKg ? `<b>${esc(num(weight.lastKg))} kg</b> el ${esc(shortDate(weight.lastDate!))}${esc(gain)}` : "Sin pesajes registrados."}</p>${bars}</section>`);
   }
   if (parts.repro && female) {
-    const info = repro ? `<table class="kv">${row("Estado", REPRO_LABEL[repro.state])}${row("Partos", String(calvingDates(events).length))}
+    const info = repro ? `<table class="kv">${row("Estado", REPRO_LABEL[repro.state])}${row("Partos", String(births))}
       ${row("Último parto", repro.lastCalving && shortDate(repro.lastCalving))}${row("Último servicio", repro.lastService && shortDate(repro.lastService))}
       ${row("Parto esperado", repro.expectedCalving && shortDate(repro.expectedCalving))}</table>` : "";
     sections.push(`<section><h2>Reproducción</h2>${info}${table(pick(REPRO), "Sin partos ni servicios registrados.")}</section>`);
@@ -109,8 +115,10 @@ function fichaBody(f: FichaInput): { name: string; body: string } {
       <div class="muted">${esc([a.tagVisual && `Arete ${a.tagVisual}`, a.rfid && `Chip ${a.rfid}`, cap(category), a.breed, f.farmName].filter(Boolean).join(" · "))}</div>
       ${a.tags?.length ? `<div class="chips">${a.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
       <div class="papeles"><i>✓</i>Animal con papeles TrazAgro</div>
-      ${f.papers?.length ? `<div class="papers">${f.papers.map((d) => `<span>${esc(d.label)} · ${esc(shortDate(d.date))}</span>`).join("")}</div>` : ""}
+      ${f.papers?.length ? `<div class="papers">${f.papers.map((d) => `<span>${esc(d.label)}</span>`).join("")}</div>` : ""}
     </div></div></section>`;
+  const attached = (f.papers ?? []).flatMap((d) => (d.images ?? []).map((src, i, all) =>
+    `<div class="paper"><h2>${esc(d.label)}${all.length > 1 ? ` · hoja ${i + 1} de ${all.length}` : ""}</h2><div class="muted">${esc([name, a.name && a.tagVisual && `Arete ${a.tagVisual}`].filter(Boolean).join(" · "))}</div><img src="${esc(src)}" alt="${esc(d.label)}"></div>`)).join("");
   return {
     name,
     body: `<style>
@@ -120,8 +128,10 @@ function fichaBody(f: FichaInput): { name: string; body: string } {
       .ident .name { font-size: 22px; font-weight: 800; color: #1B5E20; }
       .chips span { display: inline-block; margin: 4px 4px 0 0; padding: 2px 8px; border-radius: 10px; background: #DCEDC8; color: #1B5E20; font-size: 10.5px; font-weight: 700; }
       .papers span { display: inline-block; margin: 6px 6px 0 0; padding: 3px 9px; border-radius: 6px; border: 1px solid #AED581; color: #1B5E20; font-size: 10.5px; font-weight: 700; }
+      .paper { page-break-before: always; break-before: page; break-inside: avoid; text-align: center; }
+      .paper img { display: block; margin: 8px auto 0; max-width: 100%; max-height: 225mm; object-fit: contain; }
       .list .d { width: 92px; color: #5B635E; white-space: nowrap; }
-    </style>${head}${sections.join("")}${f.note ? `<p class="muted" style="margin-top:12px">${esc(f.note)}</p>` : ""}`,
+    </style>${head}${sections.join("")}${f.note ? `<p class="muted" style="margin-top:12px">${esc(f.note)}</p>` : ""}${attached}`,
   };
 }
 
@@ -144,7 +154,7 @@ export function fichasHtml(list: FichaInput[], o: { today: string; farmName?: st
   const withPhotos = list.some((f) => f.photo);
   const rows = list.map((f) => {
     const a = f.animal;
-    const births = calvingDates(f.events).length;
+    const births = calvingCount(a, f.events);
     const w = weightSummary(f.events);
     const on = inWithdrawal(withdrawalFor(f.events, f.products), o.today);
     const thumb = withPhotos ? `<td class="th">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : ""}</td>` : "";

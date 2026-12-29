@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import {
-  addDays, appliedProduct, calvingDates, withdrawalPreview, MILK_USES, barChart, categoryOf, docCode, docHtml, hBarChart, daysBetween, herdMetrics, monthsOfRecords, inWithdrawal, money, num, REPRO_LABEL, reproStatus, shortDate, todayDay, weightSummary, withdrawalFor,
+  addDays, appliedProduct, calvingCount, withdrawalPreview, MILK_USES, barChart, categoryOf, docCode, docHtml, hBarChart, daysBetween, herdMetrics, monthsOfRecords, inWithdrawal, money, num, REPRO_LABEL, reproStatus, shortDate, todayDay, weightSummary, withdrawalFor,
   type Animal, type AnimalEvent,
 } from "@trazagro/shared";
 import { listLots, listMilk, loadFarmBundle } from "../db/repo";
@@ -58,7 +58,7 @@ export async function buildReport(db: SQLiteDatabase, farmId: string, kind: Repo
   for (const e of b.events) evOf.set(e.animalId, [...(evOf.get(e.animalId) ?? []), e]);
   const active = b.animals.filter((a) => a.status === "activo");
   const lots = await listLots(db, farmId);
-  const category = (a: Animal) => categoryOf(a.sex, a.birthDate, calvingDates(evOf.get(a.id) ?? []).length, today);
+  const category = (a: Animal) => categoryOf(a.sex, a.birthDate, calvingCount(a, evOf.get(a.id) ?? []), today);
   const summary: [string, Cell][] = [];
   const authors = await loadAuthors(db, farmId);
   const tables: ReportTable[] = [];

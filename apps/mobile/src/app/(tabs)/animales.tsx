@@ -59,12 +59,7 @@ export default function AnimalesScreen() {
     <>
       <View style={[s.header, { paddingTop: insets.top + 20 }]}>
         <View style={s.headTop}>
-          <View style={{ gap: 4, flex: 1 }}>
-            <Kicker>{data?.farm?.name.toUpperCase() ?? " "}</Kicker>
-            <Txt w="extrabold" size={32} color={colors.onDark} style={{ letterSpacing: -0.64, lineHeight: 34 }}>
-              Animales{rows.length ? <Txt w="extrabold" size={32} color={colors.lima}>{` ${rows.length}`}</Txt> : null}
-            </Txt>
-          </View>
+          <View style={{ flex: 1 }}><Kicker>{data?.farm?.name.toUpperCase() ?? " "}</Kicker></View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             {rows.length ? (
               <Tap accessibilityRole="link" accessibilityLabel="Compartir varios animales en PDF o a otro usuario" onPress={() => router.push("/animal/compartir")} style={s.import}>
@@ -78,6 +73,10 @@ export default function AnimalesScreen() {
             ) : null}
           </View>
         </View>
+        {/* On its own line: next to the buttons the word was cut in two on phones. */}
+        <Txt w="extrabold" size={32} color={colors.onDark} style={{ letterSpacing: -0.64, lineHeight: 36, marginTop: 4 }}>
+          Animales{rows.length ? <Txt w="extrabold" size={32} color={colors.lima}>{` ${rows.length}`}</Txt> : null}
+        </Txt>
         <View style={s.searchRow}>
           <View style={s.search}>
             <Icon name="search" color={colors.textMuted} size={20} />
@@ -157,7 +156,7 @@ function Row({ r, index, onPress }: { r: HerdRow; index: number; onPress: () => 
 
 const s = StyleSheet.create({
   header: { backgroundColor: colors.selva, paddingHorizontal: 18, paddingBottom: 8 },
-  headTop: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12 },
+  headTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   import: { height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1.5, borderColor: colors.glassLine, alignItems: "center", justifyContent: "center" },
   searchRow: { flexDirection: "row", gap: 8, paddingTop: 14, marginHorizontal: -2 },
   search: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, height: 52, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 26 },

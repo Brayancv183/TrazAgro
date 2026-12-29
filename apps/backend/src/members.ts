@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { canManageTeam, normalizePhone, PLANS, ROLES, type FarmInvite, type Handover, type Member, type MyFarm, type MyInvite, type Person, type Role } from "@trazagro/shared";
+import { canManageTeam, normalizePhone, PLANS, ROLES, type FarmInvite, type FarmPlan, type Handover, type Member, type MyFarm, type MyInvite, type Person, type Role } from "@trazagro/shared";
 import { consumeCode } from "./auth";
 import type { Db } from "./db";
 import { farmRoles } from "./sync";
-import { activeAnimals, effective, ownerOf, planOf, planState, roomForFarm, startTrial } from "./plans";
+import { activeAnimals, effective, farmPlan, ownerOf, planOf, planState, roomForFarm, startTrial } from "./plans";
 
 const Invite = z.object({ phone: z.string().min(7).max(20), role: z.enum(ROLES as [Role, ...Role[]]), fullName: z.string().max(80).optional() });
 const Handing = z.object({ phone: z.string().min(7).max(20), code: z.string().regex(/^\d{6}$/) });
@@ -33,6 +33,16 @@ export function memberRoutes(app: FastifyInstance, db: Db, jwtSecret: string) {
 
   app.get("/me/farms", { onRequest: [app.authenticate] }, async (req) => {
     const res: MyFarm[] = [...(await farmRoles(db, req.user.sub))].map(([farmId, role]) => ({ farmId, role }));
+    return res;
+  });
+
+  /** The owner's plan on each farm the person works on without owning it. */
+  app.get("/me/farm-plans", { onRequest: [app.authenticate] }, async (req) => {
+    const res: FarmPlan[] = [];
+    for (const [farmId, role] of await farmRoles(db, req.user.sub)) {
+      const p = role === "dueno" ? undefined : await farmPlan(db, farmId, role);
+      if (p) res.push(p);
+    }
     return res;
   });
 

@@ -15,7 +15,7 @@ export const toAnimal = (r: Row): Animal => ({
   id: r.id, farmId: r.farm_id, lotId: r.lot_id ?? undefined, tagVisual: r.tag_visual ?? undefined,
   rfid: r.rfid ?? undefined, name: r.name ?? undefined, sex: r.sex, breed: r.breed ?? undefined,
   birthDate: r.birth_date, origin: r.origin, motherId: r.mother_id ?? undefined, fatherId: r.father_id ?? undefined,
-  sireNote: r.sire_note ?? undefined, tags: parseTags(r.tags), status: r.status, createdAt: r.created_at, updatedAt: r.updated_at,
+  sireNote: r.sire_note ?? undefined, priorCalvings: r.prior_calvings || undefined, tags: parseTags(r.tags), status: r.status, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 function parseTags(raw: unknown): string[] | undefined {

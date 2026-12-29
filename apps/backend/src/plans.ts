@@ -1,4 +1,4 @@
-import { addDays, NEXT_PLAN, planInForce, PLANS, TRIAL_DAYS, todayDay, type Plan, type PlanId } from "@trazagro/shared";
+import { addDays, canManageTeam, NEXT_PLAN, planInForce, PLANS, TRIAL_DAYS, trialInForce, todayDay, type FarmPlan, type Plan, type PlanId, type Role } from "@trazagro/shared";
 import type { Db } from "./db";
 
 /**
@@ -66,6 +66,23 @@ export async function roomForAnimal(db: Db, farmId: string): Promise<string | un
   if (plan.animals === null || (await activeAnimals(db, owner)) < plan.animals) return undefined;
   if (plan.id === "gratis" && (await startTrial(db, owner))) return undefined;
   return `El plan ${plan.name} de esta finca permite ${plan.animals} animales activos. Lo que ya está guardado sigue intacto; para subir más, el dueño debe cambiar de plan.`;
+}
+
+/** The plan behind a farm, for someone who works on it without owning it: the owner's, with the room left. */
+export async function farmPlan(db: Db, farmId: string, role: Role): Promise<FarmPlan | undefined> {
+  const owner = await ownerOf(db, farmId);
+  if (!owner) return undefined;
+  const today = todayDay();
+  const s = await planState(db, owner);
+  const plan = effective(s, today);
+  // Passing Gratis starts the owner's one-time trial (roomForAnimal), so that room counts too.
+  const limit = plan.id === "gratis" && !s.trialUsed && s.plan === "gratis" ? PLANS[NEXT_PLAN.gratis!].animals : plan.animals;
+  const [u] = await db.query<{ full_name: string | null }>("SELECT full_name FROM users WHERE id = $1", [owner]);
+  const trial = canManageTeam(role) ? trialInForce(s, today) ?? (plan.id === "gratis" ? s.trial : undefined) : undefined;
+  return {
+    farmId, owner: u?.full_name ?? undefined, plan: plan.id, trial,
+    room: limit === null ? null : Math.max(0, limit - (await activeAnimals(db, owner))),
+  };
 }
 
 /** Room for one more farm owned by this account. */

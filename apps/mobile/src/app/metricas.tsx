@@ -145,7 +145,7 @@ const s = StyleSheet.create({
   legendItem: { width: "46%", flexDirection: "row", alignItems: "center", gap: 8 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   dotSm: { width: 8, height: 8, borderRadius: 4 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
   kpiCell: { width: "48.5%" },
   kpi: { backgroundColor: colors.card, borderRadius: radius.md, padding: 14, gap: 4, ...shadow },
   gain: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },

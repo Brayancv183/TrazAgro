@@ -3,11 +3,11 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import Svg, { Circle, Path } from "react-native-svg";
-import { animalLabel, sireOf, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
+import { animalLabel, sireOf, canHaveCalved, categoryOf, colors, monthsBetween, shadow, shortDate, todayDay, type AnimalOrigin, type AnimalSex, type PlanId, radius } from "@trazagro/shared";
 import { countActive, shortLot } from "../../db/animales";
 import { addPhoto } from "../../db/photos";
 import { createAnimal, DuplicateTagError, listAllAnimals, listFarmEvents, listLots } from "../../db/repo";
-import { checkNewAnimal } from "../../lib/plan";
+import { checkNewAnimal, type AskOwner } from "../../lib/plan";
 import { PlanSheet } from "../../ui/PlanSheet";
 import { useFarm, useFarmId } from "../../lib/farm";
 import { RequireWrite } from "../../ui/NoPermission";
@@ -16,7 +16,7 @@ import { DateField, splitDay, toDay } from "../../ui/DateField";
 import { Icon } from "../../ui/Icon";
 import { Chip, Txt } from "../../ui/kit";
 import { Rise, Tap } from "../../ui/motion";
-import { BarGhost, BarMain, BottomBar, CheckCard, ChoiceCard, DashedButton, Note, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
+import { BarGhost, BarMain, BottomBar, CalvingsPicker, CheckCard, ChoiceCard, DashedButton, Note, SelectField, WizardHeader, WizField } from "../../ui/animales/parts";
 import { pickPhoto } from "../../ui/animales/photo";
 
 const BREEDS = ["Holstein", "Normando", "Brahman", "Gyr", "Cebú", "Cruce"];
@@ -28,6 +28,8 @@ interface Form {
   birth: { d: string; m: string; y: string }; origin: AnimalOrigin; motherId?: string;
   /** What was written; undefined until touched, and then the service of the mother is suggested. */
   sire?: string; fatherId?: string; calves: number;
+  /** Births from before she was registered. */
+  prior: number;
   seller: string; price: string; bought: { d: string; m: string; y: string }; lotId?: string;
   photo?: string; guide?: string;
 }
@@ -47,12 +49,12 @@ function NuevoAnimalScreen() {
   const [saved, setSaved] = useState<{ id: string; total: number }>();
   const blank = (): Form => ({
     tag: "", rfid: "", noTag: false, name: "", sex: "hembra", breed: "", birth: splitDay(today), origin: "nacido", motherId: undefined,
-    calves: 1, seller: "", price: "", bought: splitDay(today),
+    calves: 1, prior: 0, seller: "", price: "", bought: splitDay(today),
   });
   const [f, setF] = useState<Form>(() => ({
     ...blank(), motherId, tag: tag && /^\d+$/.test(tag) ? tag : "", rfid: tag && !/^\d+$/.test(tag) ? tag : "",
   }));
-  const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId }>();
+  const [planMsg, setPlanMsg] = useState<{ kind: "limit" | "gift"; title: string; text: string; need?: PlanId; askOwner?: AskOwner }>();
   const set = (patch: Partial<Form>) => { setError(undefined); setF((o) => ({ ...o, ...patch })); };
 
   const { data } = useDbQuery(async (d) => {
@@ -76,7 +78,10 @@ function NuevoAnimalScreen() {
   const bulls = (data?.animals ?? []).filter((a) => a.sex === "macho" && monthsBetween(a.birthDate, today) >= 15);
   const tagged = (a: { name?: string; tagVisual?: string }) => `${a.name ?? ""} #${a.tagVisual ?? "—"}`.trim();
   const twins = f.origin === "nacido" && !!mother && f.calves > 1;
-  const category = birthDay ? categoryOf(f.sex, birthDay, 0, today) : undefined;
+  // Asked only when she is old enough; changing the sex or the date drops the answer.
+  const asksCalvings = !!birthDay && canHaveCalved(f.sex, birthDay, today);
+  const prior = asksCalvings ? f.prior : 0;
+  const category = birthDay ? categoryOf(f.sex, birthDay, prior, today) : undefined;
   const label = animalLabel({ name: f.name.trim(), tagVisual: f.noTag ? undefined : f.tag || undefined });
 
   function validate(): string | undefined {
@@ -96,12 +101,12 @@ function NuevoAnimalScreen() {
     if (step < 3) return setStep(step + 1);
     try {
       const allowed = await checkNewAnimal(db, farmId);
-      if (!allowed.ok) return setPlanMsg({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need });
+      if (!allowed.ok) return setPlanMsg({ kind: "limit", title: allowed.title, text: allowed.text, need: allowed.need, askOwner: allowed.askOwner });
       if (allowed.notice) setPlanMsg({ kind: "gift", ...allowed.notice });
       const animal = await createAnimal(db, {
         farmId, lotId: f.lotId ?? (f.origin === "nacido" ? mother?.lotId : undefined),
         tagVisual: f.noTag ? undefined : f.tag.trim(), rfid: f.noTag ? undefined : f.rfid.trim() || undefined,
-        name: f.name.trim() || undefined, sex: f.sex, breed: f.breed || undefined, birthDate: birthDay!, origin: f.origin,
+        name: f.name.trim() || undefined, sex: f.sex, breed: f.breed || undefined, birthDate: birthDay!, origin: f.origin, priorCalvings: prior,
         motherId: f.origin === "nacido" ? f.motherId : undefined,
         fatherId: f.origin === "nacido" ? bull?.id : undefined, sireNote: f.origin === "nacido" ? (bull ? tagged(bull) : sireText.trim() || undefined) : undefined,
         purchase: f.origin === "comprado" ? { seller: f.seller.trim(), price: Number(f.price.replace(/\D/g, "")) || 0, date: boughtDay! } : undefined,
@@ -160,7 +165,7 @@ function NuevoAnimalScreen() {
           {twins && nth < f.calves ? <BarMain label={`Registrar la cría ${nth + 1} de ${f.calves}`} onPress={nextCalf} />
             : <BarMain label="Registrar otro" onPress={() => { setSaved(undefined); setStep(0); setNth(1); setF(blank()); }} />}
         </BottomBar>
-        {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} /> : null}
+        {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} askOwner={planMsg.askOwner} /> : null}
       </View>
     );
   }
@@ -204,9 +209,12 @@ function NuevoAnimalScreen() {
               <SelectField label="Raza" value={f.breed} placeholder="Sin definir" sheetTitle="¿De qué raza es?"
                 options={[...BREEDS.map((b) => ({ id: b, label: b })), { id: "", label: "No sé / otra" }]} onChange={(breed) => set({ breed })} />
               <DateField label="Nació el" value={f.birth} onChange={(birth) => set({ birth })} />
+              {asksCalvings ? (
+                <CalvingsPicker value={f.prior} onChange={(prior) => set({ prior })} hint="Si no sabes cuántas, marca 1. No cuentes las crías que vas a registrar tú en la app como nacidas aquí." />
+              ) : null}
               {category ? (
                 <Note icon="cow" tone="tint">
-                  <Txt w="semibold" size={14} style={{ lineHeight: 19 }}>Queda como <Txt w="extrabold" size={14}>{category}</Txt> según la edad y el sexo. Cambia sola cuando crezca.</Txt>
+                  <Txt w="semibold" size={14} style={{ lineHeight: 19 }}>Queda como <Txt w="extrabold" size={14}>{category}</Txt>{category === "vaca" ? " porque ya parió." : category === "novilla" ? ": pasa a vaca con su primer parto." : " según la edad y el sexo. Cambia sola cuando crezca."}</Txt>
                 </Note>
               ) : null}
               <DashedButton label={f.photo ? "Foto lista" : "Tomar foto (opcional)"} done={!!f.photo} onPress={() => photo("photo")} />
@@ -268,6 +276,7 @@ function NuevoAnimalScreen() {
                   ["Nombre", f.name || "—"],
                   ["Sexo y raza", `${f.sex === "hembra" ? "Hembra" : "Macho"}${f.breed ? ` · ${f.breed}` : ""}`],
                   ["Nació", `${birthDay ? shortDate(birthDay) : "—"} · ${category}`],
+                  ...(prior ? [["Ya parió", prior >= 5 ? "5 veces o más" : `${prior} ${prior === 1 ? "vez" : "veces"}`]] : []),
                   ["Origen", f.origin === "nacido" ? (mother ? `${f.sex === "macho" ? "Hijo" : "Hija"} de ${animalLabel(mother)}${mother.name && mother.tagVisual ? ` #${mother.tagVisual}` : ""}` : "Nació aquí") : `Comprado a ${f.seller}`],
                 ].map(([k, v], i, arr) => (
                   <View key={k} style={[s.sum, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.divider }]}>
@@ -288,7 +297,7 @@ function NuevoAnimalScreen() {
         <BarGhost label="Atrás" disabled={step === 0} onPress={() => setStep(step - 1)} />
         <BarMain label={step === 3 ? "Guardar animal" : "Siguiente"} onPress={next} />
       </BottomBar>
-      {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} /> : null}
+      {planMsg ? <PlanSheet open onClose={() => setPlanMsg(undefined)} kind={planMsg.kind} title={planMsg.title} text={planMsg.text} need={planMsg.need} askOwner={planMsg.askOwner} /> : null}
     </KeyboardAvoidingView>
   );
 }

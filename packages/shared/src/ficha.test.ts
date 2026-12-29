@@ -36,8 +36,11 @@ describe("fichas de varios animales", () => {
     expect(none).not.toContain('class="th"');
   });
   it("lists the animal's papers (certificado de pureza) under its name", () => {
-    const html = fichaHtml({ animal: cow("a1", "0452", "hembra"), events: [], products: [], today: "2026-12-18", papers: [{ label: "Certificado de pureza", date: "2026-12-10" }] });
-    expect(html).toContain("Certificado de pureza");
+    const html = fichaHtml({ animal: cow("a1", "0452", "hembra"), events: [], products: [], today: "2026-12-18", papers: [{ label: "Certificado de pureza", images: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB"] }, { label: "Registro genealógico" }] });
+    // Named without a date, and each page attached after the ficha.
+    expect(html).toContain("<span>Certificado de pureza</span><span>Registro genealógico</span>");
+    expect(html.match(/<div class="paper">/g)).toHaveLength(2);
+    expect(html).toContain("hoja 2 de 2");
     expect(fichaHtml({ animal: cow("a1", "0452", "hembra"), events: [], products: [], today: "2026-12-18" })).not.toContain('class="papers"');
   });
 });

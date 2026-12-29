@@ -202,7 +202,7 @@ const s = StyleSheet.create({
   ica: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, backgroundColor: colors.selva, borderRadius: radius.lg },
   icaIcon: { width: 50, height: 50, borderRadius: 25, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
   icaBtn: { height: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.card, justifyContent: "center" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
   cell: { width: "48.5%" },
   tile: { backgroundColor: colors.card, borderRadius: radius.md, padding: 14, gap: 8, minHeight: 140, ...shadow },
   tileIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },

@@ -5,7 +5,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
-  addDays, ageText, appliedProduct, calvingDates, ANIMAL_DOCS, animalDocLabel, animalLabel, TRASH_DAYS, type AnimalDoc, fichaHtml, canWrite, categoryOf, colors, inWithdrawal, num, REPRO_LABEL, reproStatus, shadow, shortDate, symptomLabel, todayDay, weightSummary, withdrawalFor,
+  addDays, ageText, appliedProduct, calvingCount, ANIMAL_DOCS, animalDocLabel, animalLabel, TRASH_DAYS, type AnimalDoc, fichaHtml, canWrite, categoryOf, colors, inWithdrawal, num, REPRO_LABEL, reproStatus, shadow, shortDate, symptomLabel, todayDay, weightSummary, withdrawalFor,
   type AnimalEvent, type Category, type EventType, type Product, canManageTeam, radius } from "@trazagro/shared";
 import { pendingRecordIds, shortLot } from "../../db/animales";
 import { addPhoto, deletePhoto, listPhotos, type Photo } from "../../db/photos";
@@ -27,6 +27,7 @@ import { Rise, Tap } from "../../ui/motion";
 import { BarGhost, BarMain, BottomBar, DashedButton, SegTabs } from "../../ui/animales/parts";
 import { pickPhoto } from "../../ui/animales/photo";
 import { QrModal, qrValue } from "../../ui/animales/QrModal";
+import { failedText, paperFiles } from "../../lib/papers";
 import { ShareSheet, type SharePart } from "../../ui/animales/ShareSheet";
 import { statusOf } from "../../ui/animales/status";
 import { ZoomImage } from "../../ui/ZoomImage";
@@ -92,7 +93,7 @@ export default function FichaScreen() {
   const eventPhotos = new Set(allPhotos.map((p) => p.eventId).filter(Boolean));
   const today = todayDay();
   const farm = farms.find((f) => f.id === a.farmId);
-  const births = calvingDates(events).length;
+  const births = calvingCount(a, events);
   const category = categoryOf(a.sex, a.birthDate, births, today);
   const w = withdrawalFor(events, products);
   const active = inWithdrawal(w, today);
@@ -148,10 +149,11 @@ export default function FichaScreen() {
     reload();
   }
 
-  /** The whole ficha as a PDF (same template as the shared link). Phone photos stay out: only web data URLs embed. */
+  /** The whole ficha as a PDF (same template as the shared link), with the animal's documents attached at the end. */
   async function sharePdfFicha(parts: Set<SharePart>) {
     // «¿Quieres esto para tu finca?» with this account's code (none for the test farm or without an account).
     const invite = farm?.isDemo ? undefined : await pdfInvite(db);
+    const files = await paperFiles(parts.has("docs") ? papers : []);
     const html = fichaHtml({
       animal: a, events, products, today, farmName: farm?.name, lotName: lot?.name, milkAvg,
       motherLabel: mother ? `${mother.name ?? ""}${mother.tagVisual ? ` #${mother.tagVisual}` : ""}`.trim() : undefined,
@@ -159,10 +161,10 @@ export default function FichaScreen() {
       photo: await photoDataUri(hero?.uri),
       qrSvg: await qrSvg(qrValue(a)).catch(() => undefined),
       logo: await logoDataUri(), qrApp: await appQr(invite?.url), invite,
-      papers: papers.map((p) => ({ label: animalDocLabel(p.doc), date: p.createdAt.slice(0, 10) })),
+      papers: files.papers,
       parts: { id: parts.has("id"), salud: parts.has("salud"), peso: parts.has("peso"), repro: parts.has("repro") },
     });
-    return sharePdf(html, `Ficha de ${label}`);
+    return { result: await sharePdf(html, `Ficha de ${label}`, files.pdfs), warning: failedText(files.failed) };
   }
 
   /** Ends every link already sent for this animal. */
@@ -216,7 +218,7 @@ export default function FichaScreen() {
   const facts: { k: string; v: string; s: string; good?: boolean }[] = [
     { k: "Edad", v: ageText(a.birthDate, today), s: `Nació ${shortDate(a.birthDate)}` },
     ...(female ? [{ k: "Leche", v: milkAvg !== undefined ? `${num(milkAvg)} L/día` : "—", s: "Ver ordeños ›" }] : []),
-    ...(female ? [{ k: "Partos", v: String(births), s: repro?.state === "prenada" ? `Parto: ${shortDate(repro.expectedCalving!, today)}` : repro?.state === "servida" ? `Palpar: ${shortDate(repro.checkOn!, today)}` : lastBirth ? `Último: ${shortDate(lastBirth.date, today)}` : "Ninguno" }] : []),
+    ...(female ? [{ k: "Partos", v: String(births), s: repro?.state === "prenada" ? `Parto: ${shortDate(repro.expectedCalving!, today)}` : repro?.state === "servida" ? `Palpar: ${shortDate(repro.checkOn!, today)}` : lastBirth ? `Último: ${shortDate(lastBirth.date, today)}` : births ? "Antes de registrarla" : "Ninguno" }] : []),
     { k: "Peso", v: weight.lastKg ? `${num(weight.lastKg, 0)} kg` : "—", good: (weight.dailyGainKg ?? -1) >= 0,
       s: weight.dailyGainKg !== undefined ? `${weight.dailyGainKg >= 0 ? "▲" : "▼"} ${num(Math.abs(weight.dailyGainKg), 2)} kg/día` : weight.lastDate ? shortDate(weight.lastDate, today) : "Sin pesajes" },
     { k: "Raza", v: a.breed ?? "—", s: category.charAt(0).toUpperCase() + category.slice(1) },
@@ -357,7 +359,7 @@ export default function FichaScreen() {
                 <View style={s.status}><Txt w="bold" size={12} color={colors.selva}>{REPRO_LABEL[reproNow.state]}</Txt></View>
               </View>
               <View style={{ gap: 8 }}>
-                <ReproRow k="Partos" v={births && lastBirth ? `${births} · último ${shortDate(lastBirth.date, today)}` : "Ninguno todavía"} />
+                <ReproRow k="Partos" v={lastBirth ? `${births} · último ${shortDate(lastBirth.date, today)}` : births ? `${births} · antes de registrarla` : "Ninguno todavía"} />
                 {reproNow.lastService ? <ReproRow k="Último servicio" v={shortDate(reproNow.lastService, today)} /> : null}
                 {reproNow.state === "servida" && reproNow.checkOn ? <ReproRow k="Palpar" v={shortDate(reproNow.checkOn, today)} /> : null}
                 {reproNow.state === "prenada" && reproNow.expectedCalving ? <ReproRow k="Parto esperado" v={shortDate(reproNow.expectedCalving, today)} strong /> : null}
@@ -441,8 +443,10 @@ export default function FichaScreen() {
               </View>
               {trashed ? <Banner icon="trash" tone="ok" title="Se fue a la Papelera" text={`Se puede restaurar durante ${TRASH_DAYS} días desde Fotos → Papelera.`} /> : null}
               {papers.map((p) => (
-                <Tap key={p.id} accessibilityRole="button" accessibilityLabel={`Abrir ${animalDocLabel(p.doc)}`}
-                  onPress={() => (isPdf(p.uri) ? openReceipt(p.uri) : setViewing(p))} style={s.docs}>
+                // The trash button sits beside the opening one, not inside: a browser doesn't allow a button in a button.
+                <View key={p.id} style={s.docs}>
+                  <Tap accessibilityRole="button" accessibilityLabel={`Abrir ${animalDocLabel(p.doc)}`}
+                    onPress={() => (isPdf(p.uri) ? openReceipt(p.uri) : setViewing(p))} style={s.docsOpen}>
                   {isPdf(p.uri) ? (
                     <View style={s.docsIcon}><Icon name="report" color={colors.selva} size={20} /></View>
                   ) : (
@@ -450,14 +454,16 @@ export default function FichaScreen() {
                   )}
                   <View style={{ flex: 1, gap: 2 }}>
                     <Txt w="bold" size={15}>{animalDocLabel(p.doc)}</Txt>
-                    <Txt size={12} color={colors.textMuted} numberOfLines={1}>{[isPdf(p.uri) ? "PDF" : "Foto", shortDate(p.createdAt.slice(0, 10), today), p.note].filter(Boolean).join(" · ")}</Txt>
+                    <Txt size={12} color={colors.textMuted} numberOfLines={1}>{[isPdf(p.uri) ? "PDF" : "Foto", p.note].filter(Boolean).join(" · ")}</Txt>
                   </View>
+                  {editable && isPdf(p.uri) ? null : <Icon name="chevron" color={colors.textMuted} size={18} />}
+                  </Tap>
                   {editable && isPdf(p.uri) ? (
                     <Tap accessibilityRole="button" accessibilityLabel={`Enviar ${animalDocLabel(p.doc)} a la papelera`} onPress={() => trash(p.id)} hitSlop={8}>
                       <Icon name="trash" color={colors.textMuted} size={18} />
                     </Tap>
-                  ) : <Icon name="chevron" color={colors.textMuted} size={18} />}
-                </Tap>
+                  ) : null}
+                </View>
               ))}
               {editable ? <DashedButton label="Agregar certificado o documento" onPress={() => setAddingDoc({ doc: "pureza", note: "" })} /> : null}
             </Rise>
@@ -520,7 +526,7 @@ export default function FichaScreen() {
 
       <EventFixSheet event={fixing} products={products} onClose={() => setFixing(undefined)} onSaved={(m) => { setFixing(undefined); setFixed(m); reload(); }} />
       <QrModal open={qr} onClose={() => setQr(false)} animal={a} farmName={farm?.name} />
-      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} onPdf={sharePdfFicha} onLink={canManageTeam(roleOf(a.farmId)) ? createLink : undefined} onRevoke={canManageTeam(roleOf(a.farmId)) ? revokeLinks : undefined}
+      <ShareSheet open={sharing} onClose={() => setSharing(false)} title={`Compartir a ${label}${a.name && a.tagVisual ? ` #${a.tagVisual}` : ""}`} docs={papers.length} onPdf={sharePdfFicha} onLink={canManageTeam(roleOf(a.farmId)) ? createLink : undefined} onRevoke={canManageTeam(roleOf(a.farmId)) ? revokeLinks : undefined}
         onTransfer={editable && canManageTeam(roleOf(a.farmId)) ? transferTo : undefined}
         onMoveFarm={editable && farms.some((f) => f.id !== a.farmId && f.isDemo === farm?.isDemo) ? () => { setSharing(false); router.push({ pathname: "/animal/baja", params: { id: a.id } }); } : undefined} />
       <Sheet open={!!adding} onClose={() => setAdding(undefined)} title="Agregar foto">
@@ -553,7 +559,7 @@ export default function FichaScreen() {
             <Button kind="soft" icon="image" label="Elegir de la galería" onPress={() => saveDoc("library")} />
             <Button kind="soft" icon="report" label="Subir un PDF" onPress={() => saveDoc("pdf")} />
             {addingDoc.error ? <Txt size={13} color={colors.danger}>{addingDoc.error}</Txt> : null}
-            <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>Se respalda en la nube con las fotos y sale nombrado en la ficha en PDF y en el enlace.</Txt>
+            <Txt size={12} color={colors.textMuted} style={{ textAlign: "center" }}>Se respalda en la nube con las fotos y va adjunto cuando compartes la ficha en PDF. En el enlace solo sale el nombre.</Txt>
           </View>
         ) : null}
       </Sheet>
@@ -561,7 +567,8 @@ export default function FichaScreen() {
         {viewing ? (
           <View style={{ gap: 12 }}>
             <ZoomImage uri={viewing.uri} style={s.big} caption={viewing.doc ? animalDocLabel(viewing.doc) : viewing.note ?? `Foto de ${label}`} />
-            <Txt size={13} color={colors.textMuted}>{`${viewing.doc ? "Agregado" : "Tomada"} el ${shortDate(viewing.createdAt.slice(0, 10))}${viewing.doc && viewing.note ? ` · ${viewing.note}` : ""}`}</Txt>
+            {viewing.doc ? (viewing.note ? <Txt size={13} color={colors.textMuted}>{viewing.note}</Txt> : null)
+              : <Txt size={13} color={colors.textMuted}>{`Tomada el ${shortDate(viewing.createdAt.slice(0, 10))}`}</Txt>}
             {editable ? (
               <Tap accessibilityRole="button" accessibilityLabel="Enviar a la papelera" onPress={() => trash(viewing.id)} style={s.del}>
                 <Icon name="trash" color={colors.danger} size={18} />
@@ -659,6 +666,7 @@ const s = StyleSheet.create({
   tag: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.limaSoft },
   tagAdd: { minHeight: 30, paddingHorizontal: 11, borderRadius: 999, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ring, justifyContent: "center" },
   docs: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, padding: 12, borderRadius: radius.md, backgroundColor: colors.card, ...shadow },
+  docsOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
   docThumb: { width: 42, height: 42, borderRadius: 10, backgroundColor: colors.sand },
   docsIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.limaSoft, alignItems: "center", justifyContent: "center" },
   stageCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, ...shadow },

@@ -141,7 +141,7 @@ const s = StyleSheet.create({
   quickItem: { alignItems: "center", gap: 6 },
   quickIcon: { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.lima, alignItems: "center", justifyContent: "center" },
   main: { paddingHorizontal: 16, gap: 14 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 8 },
   cell: { width: "48.8%" },
   pill: { flexDirection: "row", alignItems: "center", gap: 10, height: 52, paddingLeft: 6, paddingRight: 10, backgroundColor: colors.card, borderRadius: 26, ...shadow, shadowOpacity: 0.07 },
   pillIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },

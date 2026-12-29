@@ -167,6 +167,9 @@ export function calvingDates(events: AnimalEvent[]): string[] {
   return out;
 }
 
+/** How many times she has calved: the births recorded here plus the ones from before she was registered. */
+export const calvingCount = (a: Animal, events: AnimalEvent[]): number => calvingDates(events).length + (a.priorCalvings ?? 0);
+
 /** The bull or straw of the service that led to a birth on `birth`: what the new calf's «padre» starts with. */
 export function sireOf(events: AnimalEvent[], birth: string): { sireId?: string; note?: string } | undefined {
   const service = events.filter((e) => e.type === "servicio" && e.date <= birth && daysBetween(e.date, birth) >= 240 && daysBetween(e.date, birth) <= 320).sort(byDate).pop();
@@ -191,7 +194,7 @@ export function herdMetrics(animals: Animal[], events: AnimalEvent[], movements:
   const active = animals.filter((a) => a.status === "activo");
   const byCategory: Partial<Record<Category, number>> = {};
   for (const a of active) {
-    const c = categoryOf(a.sex, a.birthDate, calvingDates(byAnimal.get(a.id) ?? []).length, today);
+    const c = categoryOf(a.sex, a.birthDate, calvingCount(a, byAnimal.get(a.id) ?? []), today);
     byCategory[c] = (byCategory[c] ?? 0) + 1;
   }
   const births = events.filter((e) => e.type === "parto" && inPeriod(e.date)).length;

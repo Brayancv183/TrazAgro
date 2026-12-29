@@ -1,6 +1,6 @@
 # Pendientes de TrazAgro
 
-Lista viva de lo que falta probar, decidir y construir. Actualizada el 23 dic 2026 (arreglos 1 a 21 de la revisión completa, widget de Android, las mejoras de lo que ya existe y lo demás de esa revisión; resumen en `Pendientes_TrazAgro_9.1.docx`, que se genera con `python scripts/generar_pendientes.py 9.1`).
+Lista viva de lo que falta probar, decidir y construir. Actualizada el 29 dic 2026 (con lo que probaste y marcaste «ya» en la 9.1 y la 9.2; antes: arreglos 1 a 21 de la revisión completa, widget de Android, las mejoras de lo que ya existe y lo demás de esa revisión; resumen en `Pendientes_TrazAgro_9.3.docx`, que se genera con `python scripts/generar_pendientes.py 9.3`).
 Historial: `Cambios_que_faltan_TrazAgro.docx`, `Revision_cambios_TrazAgro.docx` y `Preguntas_y_respuestas_TrazAgro.docx` (primera ronda); `Revision_cambios_TrazAgro_2.0.docx` y `Preguntas_y_respuestas_TrazAgro_2.0.docx` (ronda 2.0); `Revision_cambios_TrazAgro_3.0.docx` y `Preguntas_y_respuestas_TrazAgro_3.0.docx` (ronda 3.0); `Pendientes_TrazAgro_4.0.docx`, `5.0` y `6.0` (este último con tus notas de lo probado el 9 dic).
 Plataforma web para **computador** (la misma app en el navegador): ver `docs/PLATAFORMA_ESCRITORIO.md`.
 
@@ -14,37 +14,37 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
   - [x] Al volver la señal: modo avión, anota algo (Inicio dice «Sin señal · 1»), quita el modo avión: sube solo en unos segundos.
 - [x] **Probado (17 dic) · Sesión que se renueva sola (8 dic):** quien usa la app no vuelve a recibir código; la sesión solo vence tras **6 meses sin sincronizar**. Si vence, Inicio dice «Sesión vencida · Entrar» (antes decía «Sin señal»), Cuenta trae el número escrito y explica; los datos siguen en el celular. Probado en la vista web; falta en el celular.
 - [ ] **POR PROBAR · Arreglos del 23 dic** (los reviso el computador con pruebas; falta verlos en tu celular). Haz primero esta prueba, porque son los de salud, plata y pérdida de datos:
-  - [ ] **Actualizar sin perder nada:** instala la versión nueva encima de la que tienes, sin borrar la app. Deben seguir tus animales, fotos, precio de la leche y venta automática.
-  - [ ] **Leche en retiro:** trata una vaca con un producto que tenga retiro de leche y ve a Leche → Anotar. Debe salir en rojo con la fecha. Con «Total del tanque» no deja guardar hasta confirmar que esa leche no va ahí. En la venta, esos litros aparecen aparte y no cuentan.
-  - [ ] **Corregir una vacuna o un pesaje:** ficha del animal → Trazabilidad → toca el registro. Cambia la dosis, la fecha o los kilos. Si se anotó igual en varios animales, pregunta si corriges uno o todos. Revisa que el inventario se ajuste.
-  - [ ] **Corregir un gasto o un ingreso:** Costos → toca la categoría → toca el movimiento → «Corregir o borrar». Los que salen del ordeño se corrigen en Leche.
-  - [ ] **Venta automática con dos celulares:** actívala en el del dueño, anota un ordeño en el del vaquero y sincroniza los dos. Debe sumar en Costos del dueño. Corrige y borra el ordeño: el ingreso cambia solo. El vaquero no debe ver el precio.
-  - [ ] **Pasar un animal a otro usuario:** con un animal en retiro, la otra persona debe ver el nombre del medicamento y los días que faltan.
-  - [ ] **Pasar un animal entre tus fincas:** en la finca nueva debe estar todo su historial.
-  - [ ] **Cambiar el retiro de un producto:** Inventario → edita los días. Pregunta si vale de ahora en adelante o también para lo ya aplicado.
-  - [ ] **Dos compras sin señal:** en dos celulares en modo avión agrega el mismo producto y luego conéctalos. Deben sumar las dos.
+  - [x] **Actualizar sin perder nada:** instala la versión nueva encima de la que tienes, sin borrar la app. Deben seguir tus animales, fotos, precio de la leche y venta automática.
+  - [x] **Leche en retiro:** trata una vaca con un producto que tenga retiro de leche y ve a Leche → Anotar. Debe salir en rojo con la fecha. Con «Total del tanque» no deja guardar hasta confirmar que esa leche no va ahí. En la venta, esos litros aparecen aparte y no cuentan.
+  - [x] **Corregir una vacuna o un pesaje:** ficha del animal → Trazabilidad → toca el registro. Cambia la dosis, la fecha o los kilos. Si se anotó igual en varios animales, pregunta si corriges uno o todos. Revisa que el inventario se ajuste.
+  - [x] **Corregir un gasto o un ingreso:** Costos → toca la categoría → toca el movimiento → «Corregir o borrar». Los que salen del ordeño se corrigen en Leche.
+  - [x] **Venta automática con dos celulares:** actívala en el del dueño, anota un ordeño en el del vaquero y sincroniza los dos. Debe sumar en Costos del dueño. Corrige y borra el ordeño: el ingreso cambia solo. El vaquero no debe ver el precio.
+  - [x] **Pasar un animal a otro usuario:** con un animal en retiro, la otra persona debe ver el nombre del medicamento y los días que faltan.
+  - [x] **Pasar un animal entre tus fincas:** en la finca nueva debe estar todo su historial.
+  - [x] **Cambiar el retiro de un producto:** Inventario → edita los días. Pregunta si vale de ahora en adelante o también para lo ya aplicado.
+  - [x] **Dos compras sin señal:** en dos celulares en modo avión agrega el mismo producto y luego conéctalos. Deben sumar las dos.
   - [ ] **Fotos sin señal** (APK nuevo): toma fotos en modo avión, cierra la app, borra la caché de TrazAgro en los ajustes de Android y vuelve a abrir. Deben seguir y subir al conectarte.
   - [ ] **VetConecta** (necesita `ANTHROPIC_API_KEY`): haz más de 11 preguntas seguidas, sal y vuelve a entrar. La conversación sigue. «Nueva conversación» la borra. Al cerrar sesión también se borra.
   - [ ] **Plan pagado durante la prueba:** desde el panel pon Pro a alguien que esté en la prueba de Esencial. La app debe mostrar Pro.
-  - [ ] **Mes gratis guardado:** si el que invita tiene un plan sin fecha final, «Invita a un vecino» dice que los 30 días quedan guardados. Se suman cuando le pongas fecha en el panel.
+  - [x] **Mes gratis guardado:** si el que invita tiene un plan sin fecha final, «Invita a un vecino» dice que los 30 días quedan guardados. Se suman cuando le pongas fecha en el panel.
 - [ ] **POR PROBAR · Mejoras del 23 dic** (las revisó el computador con pruebas; falta verlas en tu celular):
-  - [ ] **Actualizar primero el servidor** y después instalar el APK nuevo. La app vieja sigue funcionando con el servidor nuevo.
-  - [ ] **Quién anotó:** pon tu nombre en Cuenta → «Tus datos». Con dos personas en la finca, lo que anota una le sale a la otra con su nombre en Trazabilidad, Leche, Costos y Agenda. Lo anotado antes de esta versión no trae nombre.
-  - [ ] **Vacunar sin inventario:** Registrar → Vacuna → producto → «No lo tengo en inventario». Escribe nombre y días de retiro. El animal debe quedar en retiro y el inventario igual.
-  - [ ] **Producto vencido:** elige uno vencido. Debe pedir que confirmes.
-  - [ ] **Aborto:** Reproducción → toca una preñada → «Aborto: perdió la cría». Vuelve a quedar vacía.
-  - [ ] **Padre y mellizos:** anota un servicio con un toro del hato y luego la cría; el padre sale sugerido. Con «Mellizos (2)» pide la segunda cría y cuenta un solo parto.
-  - [ ] **Parto atrasado:** la alerta sigue hasta que anotes parto, aborto o que no estaba preñada.
-  - [ ] **Ordeño repetido:** anota dos veces la misma jornada. Pregunta si lo suma o lo reemplaza.
-  - [ ] **Leche para terneros o casa:** no debe sumar en la venta. Prueba también vender leche con otra fecha.
-  - [ ] **Lotes:** busca y usa «Elegir todos» al mover animales. Pon hectáreas y cuántos animales le caben; al pasarte sale el aviso.
-  - [ ] **Reportes:** el sanitario trae lote, retiro y quién lo aplicó. En Excel, suma la columna de plata.
-  - [ ] **Pedido de la Tienda:** envía uno. Se abre tu WhatsApp de ventas y aparece en el panel, en «Pedidos». Cambia el estado y mira que le llegue a la app. Sin señal queda esperando y sale después.
-  - [ ] **Invitar:** la persona ya no entra sola. Le sale una tarjeta en Inicio y debe aceptar. Mientras tanto la ves en «Invitaciones sin aceptar».
-  - [ ] **Salir de una finca:** entra con el celular del vaquero → Equipo → «Salir de esta finca». Lo que anotó se queda en la finca.
-  - [ ] **Pasar la finca a otro dueño:** hazlo con una finca de prueba. Los dos ponen un código por SMS. Quien la entrega queda como administrador.
-  - [ ] **Recordatorios de la agenda:** los tuyos deben verse en tus otros celulares. Con «Para todo el equipo» los ven todos.
-  - [ ] **Computador:** en Animales ordena por columna, marca varios y prueba Registrar, Mover de lote y Compartir. Inicio sale en tres columnas.
+  - [x] **Actualizar primero el servidor** y después instalar el APK nuevo. La app vieja sigue funcionando con el servidor nuevo.
+  - [x] **Quién anotó:** pon tu nombre en Cuenta → «Tus datos». Con dos personas en la finca, lo que anota una le sale a la otra con su nombre en Trazabilidad, Leche, Costos y Agenda. Lo anotado antes de esta versión no trae nombre.
+  - [x] **Vacunar sin inventario:** Registrar → Vacuna → producto → «No lo tengo en inventario». Escribe nombre y días de retiro. El animal debe quedar en retiro y el inventario igual.
+  - [x] **Producto vencido:** elige uno vencido. Debe pedir que confirmes.
+  - [x] **Aborto:** Reproducción → toca una preñada → «Aborto: perdió la cría». Vuelve a quedar vacía.
+  - [x] **Padre y mellizos:** anota un servicio con un toro del hato y luego la cría; el padre sale sugerido. Con «Mellizos (2)» pide la segunda cría y cuenta un solo parto.
+  - [x] **Parto atrasado:** la alerta sigue hasta que anotes parto, aborto o que no estaba preñada.
+  - [x] **Ordeño repetido:** anota dos veces la misma jornada. Pregunta si lo suma o lo reemplaza.
+  - [x] **Leche para terneros o casa:** no debe sumar en la venta. Prueba también vender leche con otra fecha.
+  - [x] **Lotes:** busca y usa «Elegir todos» al mover animales. Pon hectáreas y cuántos animales le caben; al pasarte sale el aviso.
+  - [x] **Reportes:** el sanitario trae lote, retiro y quién lo aplicó. En Excel, suma la columna de plata.
+  - [x] **Pedido de la Tienda:** envía uno. Se abre tu WhatsApp de ventas y aparece en el panel, en «Pedidos». Cambia el estado y mira que le llegue a la app. Sin señal queda esperando y sale después.
+  - [x] **Invitar:** la persona ya no entra sola. Le sale una tarjeta en Inicio y debe aceptar. Mientras tanto la ves en «Invitaciones sin aceptar».
+  - [x] **Salir de una finca:** entra con el celular del vaquero → Equipo → «Salir de esta finca». Lo que anotó se queda en la finca.
+  - [x] **Pasar la finca a otro dueño:** hazlo con una finca de prueba. Los dos ponen un código por SMS. Quien la entrega queda como administrador.
+  - [x] **Recordatorios de la agenda:** los tuyos deben verse en tus otros celulares. Con «Para todo el equipo» los ven todos.
+  - [x] **Computador:** en Animales ordena por columna, marca varios y prueba Registrar, Mover de lote y Compartir. Inicio sale en tres columnas.
   - [ ] **Roles del panel:** pon un número como `:ventas` y otro como `:soporte` en `ADMIN_PHONES` y mira qué secciones ve cada uno.
 - [ ] **POR PROBAR · Widget de Android (23 dic)** (necesita **APK nuevo**; no sale en Expo Go). Deja el dedo en un espacio vacío de la pantalla de inicio → Widgets → TrazAgro:
   - [ ] **Hoy en la finca (4×2):** muestra tareas, notas de hoy y animales en retiro. Marca y desmarca un círculo, cambia de finca con las flechas y toca «+ Registrar». Tocar el fondo abre la Agenda de esa finca.
@@ -78,29 +78,29 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [x] **Probado (17 dic) · Usuarios y permisos:** el dueño agrega a alguien por celular; cada rol ve solo lo suyo (el vaquero no ve costos ni alertas de inventario, "Solo ver" no cambia nada); quitar y cambiar rol.
 - [ ] **POR PROBAR · VetConecta:** asistente (necesita `ANTHROPIC_API_KEY`), consulta por WhatsApp, directorio de veterinarios (ahora se verifica desde el **panel de administrador** → Veterinarios, ya no a mano en la base).
 - [ ] **POR PROBAR · Enlace de la ficha:** necesita el servidor publicado y la finca guardada en la nube. (En la casa basta el PC como servidor y un celular en la misma Wi-Fi; ver `docs/GUIA_PRUEBAS_7.0.md`.)
-- [ ] **POR PROBAR · Ideas nuevas del 18 dic (tarde)** (con Expo Go basta, salvo lo que dice APK; el servidor debe estar encendido para referidos y enlaces):
-  - [ ] **Foto de perfil en los PDF y el enlace:** una vaca con foto → Compartir → PDF: sale su foto arriba. «Compartir varios» → PDF: la foto en la ficha de cada una y una miniatura en la tabla del resumen (si ninguna tiene foto, no sale esa columna). El enlace de la ficha también la muestra, si la foto ya subió a la nube. Sin foto sale el número del arete, como antes.
-  - [ ] **Aviso de brote:** Registrar → Tratamiento → en Detalles sale «¿Por qué lo tratas?» (diarrea, tos o moco, fiebre, cojera, mastitis, herida, aborto, otro; es opcional). Trata a 3 animales del mismo lote por lo mismo en una semana → en Alertas sale arriba, en rojo, «Posible brote: diarrea en <lote>» con los nombres y «Separa a los enfermos y llama al veterinario»; al tocarla abre Salud. Con 2 animales, con «Otro» o con motivos distintos no sale. Se puede apagar en Alertas → configurar. El motivo también sale en el historial del animal y en la ficha en PDF.
-  - [ ] **Contador de la prueba gratis:** con una cuenta en la prueba (pasa de 25 animales en Gratis, o dásela en el panel → Clientes → Plan), Inicio muestra «Te quedan N días de prueba del plan Esencial»; en los últimos 3 días se pone amarilla. Al tocarla abre Suscripción, que también dice los días. Recordatorios en el celular a las 9 a. m.: 7, 3 y 1 día antes y el último día (necesita APK o Expo Go con permiso de notificaciones).
-  - [ ] **PDF como recibo en Costos:** al anotar un gasto o un ingreso, y al tocar uno ya guardado, sale el botón «PDF» junto a Cámara y Galería. Elegir una factura en PDF (máximo 3,5 MB) → queda con un ícono «PDF»; al tocarlo se abre con el lector de PDF del celular. Se respalda en la nube y llega al otro celular de la finca; el vaquero no lo ve, igual que los recibos en foto.
-  - [ ] **Invita a un vecino:** Módulos → «Invita a un vecino» → sale tu código de 6 letras y «Invitar por WhatsApp». En un segundo celular con una cuenta nueva: «¿Te invitó alguien?» → escribir el código → «¡Listo!». Cuando esa cuenta tenga 10 animales en la nube, los dos ganan 30 días (en Gratis, un mes de Esencial que no gasta la prueba de los 25; si ya pagan, el plan dura 30 días más). Reglas contra trampas (18 dic): **cada celular pone un código una sola vez**, aunque borre la cuenta y la vuelva a crear; **cada persona gana un solo mes gratis en total**, sea como invitado o invitando, aunque invite a muchos (el vecino sí gana el suyo). Probar: borrar la cuenta del invitado y volver a entrar con el mismo número → ya no puede poner código; invitar a un segundo vecino → él gana su mes, tú no otro; en «Invita a un vecino» sale «Ya ganaste tu mes gratis». También: código equivocado, tu propio código y una cuenta de más de 30 días.
-  - [ ] **Sello «Animal con papeles TrazAgro» y «¿Quieres esto para tu finca?»:** con sesión iniciada, el PDF de una o varias vacas y el enlace de la ficha llevan el sello junto al nombre y, al final, una franja verde con tu código y el enlace; el QR de «Descarga TrazAgro» ya lleva tu código. La finca de prueba y una cuenta sin sesión no llevan código.
-- [ ] **POR PROBAR · Certificado de pureza y papelera de fotos (18 dic, noche)** (con Expo Go basta; el servidor encendido para el respaldo):
-  - [ ] **Certificado de pureza en la ficha:** ficha del animal → sección «Documentos» → «Agregar certificado o documento» → elegir «Certificado de pureza», «Registro genealógico» u «Otro documento», nota opcional (ej. asociación y número) → «Tomarle foto al papel», «Elegir de la galería» o «Subir un PDF» (máx. 3,5 MB). Al tocarlo se abre (el PDF con el lector del celular). No sale como foto de perfil ni en «Cómo ha crecido». El PDF de la ficha (una o varias vacas) y el enlace lo nombran junto al sello: «Certificado de pureza · 10 dic 2026»; el archivo no se publica en el enlace. Se respalda y llega al otro celular de la finca.
-  - [ ] **Papelera de fotos:** al borrar una foto (en la ficha o en Fotos) o un documento, sale «Enviar a la papelera»: deja de verse en ese celular y, tras sincronizar, en los demás de la finca. Ya no vuelve a aparecer sola. En Fotos sale arriba «Papelera: N fotos» → pantalla con cada foto, cuántos días le quedan y «Restaurar» (vuelve en todos los celulares). «Vaciar la papelera» solo la ven el dueño y el administrador, pide confirmar y borra para siempre en todos lados. A los 30 días se borra sola. Probar con dos celulares: borrar en uno → desaparece en el otro; restaurar en el otro → vuelve en el primero.
-- [ ] **POR PROBAR · Cambios del 18 dic** (con Expo Go basta; ya revisados en el computador):
-  - [ ] Avisos de plan como ventana flotante y amable («¡Uy, parece que estás creciendo!»), con el plan siguiente y su precio: al crear otra finca, al pasar el tope de animales y en Usuarios con plan Gratis.
-  - [ ] Eliminar lote: Lotes → lápiz → «Eliminar este lote» → confirmar. Sus animales quedan sin lote; en el otro celular del equipo el lote también desaparece.
-  - [ ] Eliminar finca (solo el dueño): Mis fincas → Editar → «Eliminar esta finca» → escribir ELIMINAR. Necesita internet si la finca ya está en la nube; desaparece también de los celulares del equipo y del otro celular del dueño.
-  - [ ] Compartir varios: Animales → «Compartir», o el botón de compartir en cada lote. Elegir vacas o el lote entero → un PDF con resumen y la ficha de cada una, o «A un usuario» (precio por animal). El comprador ve «Recibir los N» y los recibe de un toque.
-  - [ ] Enlace de ficha vencido o que no existe: página nueva con una vaquita animada (lupa si no existe, reloj de arena si venció).
-- [ ] **POR PROBAR · Cambios del 17 dic** (con Expo Go basta; probado el 18 dic menos «Servidor en blanco»):
+- [x] **Probado (29 dic) · Ideas nuevas del 18 dic (tarde)** (con Expo Go basta, salvo lo que dice APK; el servidor debe estar encendido para referidos y enlaces):
+  - [x] **Foto de perfil en los PDF y el enlace:** una vaca con foto → Compartir → PDF: sale su foto arriba. «Compartir varios» → PDF: la foto en la ficha de cada una y una miniatura en la tabla del resumen (si ninguna tiene foto, no sale esa columna). El enlace de la ficha también la muestra, si la foto ya subió a la nube. Sin foto sale el número del arete, como antes.
+  - [x] **Aviso de brote:** Registrar → Tratamiento → en Detalles sale «¿Por qué lo tratas?» (diarrea, tos o moco, fiebre, cojera, mastitis, herida, aborto, otro; es opcional). Trata a 3 animales del mismo lote por lo mismo en una semana → en Alertas sale arriba, en rojo, «Posible brote: diarrea en <lote>» con los nombres y «Separa a los enfermos y llama al veterinario»; al tocarla abre Salud. Con 2 animales, con «Otro» o con motivos distintos no sale. Se puede apagar en Alertas → configurar. El motivo también sale en el historial del animal y en la ficha en PDF.
+  - [x] **Contador de la prueba gratis:** con una cuenta en la prueba (pasa de 25 animales en Gratis, o dásela en el panel → Clientes → Plan), Inicio muestra «Te quedan N días de prueba del plan Esencial»; en los últimos 3 días se pone amarilla. Al tocarla abre Suscripción, que también dice los días. Recordatorios en el celular a las 9 a. m.: 7, 3 y 1 día antes y el último día (necesita APK o Expo Go con permiso de notificaciones).
+  - [x] **PDF como recibo en Costos:** al anotar un gasto o un ingreso, y al tocar uno ya guardado, sale el botón «PDF» junto a Cámara y Galería. Elegir una factura en PDF (máximo 3,5 MB) → queda con un ícono «PDF»; al tocarlo se abre con el lector de PDF del celular. Se respalda en la nube y llega al otro celular de la finca; el vaquero no lo ve, igual que los recibos en foto.
+  - [x] **Invita a un vecino:** Módulos → «Invita a un vecino» → sale tu código de 6 letras y «Invitar por WhatsApp». En un segundo celular con una cuenta nueva: «¿Te invitó alguien?» → escribir el código → «¡Listo!». Cuando esa cuenta tenga 10 animales en la nube, los dos ganan 30 días (en Gratis, un mes de Esencial que no gasta la prueba de los 25; si ya pagan, el plan dura 30 días más). Reglas contra trampas (18 dic): **cada celular pone un código una sola vez**, aunque borre la cuenta y la vuelva a crear; **cada persona gana un solo mes gratis en total**, sea como invitado o invitando, aunque invite a muchos (el vecino sí gana el suyo). Probar: borrar la cuenta del invitado y volver a entrar con el mismo número → ya no puede poner código; invitar a un segundo vecino → él gana su mes, tú no otro; en «Invita a un vecino» sale «Ya ganaste tu mes gratis». También: código equivocado, tu propio código y una cuenta de más de 30 días.
+  - [x] **Sello «Animal con papeles TrazAgro» y «¿Quieres esto para tu finca?»:** con sesión iniciada, el PDF de una o varias vacas y el enlace de la ficha llevan el sello junto al nombre y, al final, una franja verde con tu código y el enlace; el QR de «Descarga TrazAgro» ya lleva tu código. La finca de prueba y una cuenta sin sesión no llevan código.
+- [x] **Probado (29 dic) · Certificado de pureza y papelera de fotos (18 dic, noche)** (con Expo Go basta; el servidor encendido para el respaldo):
+  - [x] **Certificado de pureza en la ficha:** ficha del animal → sección «Documentos» → «Agregar certificado o documento» → elegir «Certificado de pureza», «Registro genealógico» u «Otro documento», nota opcional (ej. asociación y número) → «Tomarle foto al papel», «Elegir de la galería» o «Subir un PDF» (máx. 3,5 MB). Al tocarlo se abre (el PDF con el lector del celular). No sale como foto de perfil ni en «Cómo ha crecido». El PDF de la ficha (una o varias vacas) y el enlace lo nombran junto al sello: «Certificado de pureza · 10 dic 2026»; el archivo no se publica en el enlace. Se respalda y llega al otro celular de la finca.
+  - [x] **Papelera de fotos:** al borrar una foto (en la ficha o en Fotos) o un documento, sale «Enviar a la papelera»: deja de verse en ese celular y, tras sincronizar, en los demás de la finca. Ya no vuelve a aparecer sola. En Fotos sale arriba «Papelera: N fotos» → pantalla con cada foto, cuántos días le quedan y «Restaurar» (vuelve en todos los celulares). «Vaciar la papelera» solo la ven el dueño y el administrador, pide confirmar y borra para siempre en todos lados. A los 30 días se borra sola. Probar con dos celulares: borrar en uno → desaparece en el otro; restaurar en el otro → vuelve en el primero.
+- [x] **Probado (29 dic) · Cambios del 18 dic** (con Expo Go basta; ya revisados en el computador):
+  - [x] Avisos de plan como ventana flotante y amable («¡Uy, parece que estás creciendo!»), con el plan siguiente y su precio: al crear otra finca, al pasar el tope de animales y en Usuarios con plan Gratis.
+  - [x] Eliminar lote: Lotes → lápiz → «Eliminar este lote» → confirmar. Sus animales quedan sin lote; en el otro celular del equipo el lote también desaparece.
+  - [x] Eliminar finca (solo el dueño): Mis fincas → Editar → «Eliminar esta finca» → escribir ELIMINAR. Necesita internet si la finca ya está en la nube; desaparece también de los celulares del equipo y del otro celular del dueño.
+  - [x] Compartir varios: Animales → «Compartir», o el botón de compartir en cada lote. Elegir vacas o el lote entero → un PDF con resumen y la ficha de cada una, o «A un usuario» (precio por animal). El comprador ve «Recibir los N» y los recibe de un toque.
+  - [x] Enlace de ficha vencido o que no existe: página nueva con una vaquita animada (lupa si no existe, reloj de arena si venció).
+- [x] **Probado (29 dic) · Cambios del 17 dic** (con Expo Go basta; probado el 18 dic menos «Servidor en blanco»):
   - [x] Costos: al anotar un gasto o un ingreso sale «Notas (opcional)», de varias líneas.
   - [x] Agenda: «+ Recordarme algo» → qué, día y hora → llega la notificación a esa hora (también sin internet). Sale en el calendario con punto morado y se puede quitar. Por ahora solo en ese celular.
   - [x] Precios con puntos de miles: pasar un animal, venta en la baja, compra al registrar un animal, precio por litro en Leche e Inventario.
   - [x] Plan Gratis trabaja solo: en Usuarios, un dueño en Gratis ve «El plan Gratis es para trabajar solo» y «Ver planes»; en la prueba gratis o en Esencial sí puede agregar personas.
   - [x] Android: en la pantalla de entrar, con el teclado abierto, «FUNCIONA SIN INTERNET» ya no se monta sobre el botón.
-  - [ ] Servidor en blanco (17 dic, la base de pruebas se dañó): al entrar de nuevo, el celular del **dueño** vuelve a subir sola su finca completa (antes la habría borrado del celular). Al equipo hay que agregarlo otra vez; para eso el dueño necesita un plan de pago o la prueba: ponérselo a mano en el panel de administrador → Clientes → Plan.
+  - [x] Servidor en blanco (17 dic, la base de pruebas se dañó): al entrar de nuevo, el celular del **dueño** vuelve a subir sola su finca completa (antes la habría borrado del celular). Al equipo hay que agregarlo otra vez; para eso el dueño necesita un plan de pago o la prueba: ponérselo a mano en el panel de administrador → Clientes → Plan.
 - [ ] **POR PROBAR · Panel de administrador (17 dic):** entrar con 300 000 0000 en desarrollo (código SMS en pantalla + app autenticadora), ver clientes, poner un plan a mano, verificar un veterinario, publicar una oferta y ver que llegue a la app. Pasos en `docs/PANEL_ADMIN.md`.
 - [x] **Probado (17 dic) · iPhone con Expo Go:** la app en un iPhone sin compilar (Expo Go + `npx expo start`); permitir «Red local» la primera vez. Ver `docs/GUIA_PRUEBAS_7.0.md`.
 
@@ -181,6 +181,7 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 
 ## 4. Excluido a propósito en esta ronda (para después)
 
+- [ ] **Pagar el plan por el dueño** (29 dic): que un administrador pueda pagar y el plan se active en la cuenta del dueño. Se diseña junto con los cobros: quién cancela, que no paguen dos veces y que el servidor revise para quién es cada compra.
 - [ ] **ICA:** guía de movilización y todo el registro ICA (falta asesoría; no se tocó `ica.tsx`).
 - [ ] **Tienda ampliada:** más productos, fotos, pagos y seguimiento del pedido.
 - [ ] **Lotes y ubicación:** mapa real (MapLibre), GPS LoRa, collares, cercas virtuales y alertas de robo.
@@ -309,6 +310,53 @@ Necesitan el **APK nuevo** (cámara, recordatorios, archivos, imprimir y compart
 - [x] PDF y Excel en el celular: bien.
 - [x] Integración continua en GitHub: revisada, bien (se sigue revisando con cada cambio).
 
+## 6.1 Probado y aprobado en la ronda 9.1 (29 dic, marcado con «ya» en «Pendientes 9.1»)
+
+- [x] Leche en retiro: sale en rojo y no cuenta en la venta.
+- [x] Corregir una vacuna o un pesaje: uno o todos, y el inventario se ajusta.
+- [x] Corregir un gasto o un ingreso: desde Costos.
+- [x] Pasar un animal entre tus fincas: llega con todo su historial.
+- [x] Cambiar el retiro de un producto: de ahora en adelante o también lo ya aplicado.
+- [x] Actualizar primero el servidor: la app vieja sigue funcionando.
+- [x] Foto de perfil en los PDF y el enlace.
+- [x] Aviso de brote: tres animales del lote con lo mismo en una semana.
+- [x] PDF como recibo en Costos.
+- [x] Sello «Animal con papeles TrazAgro» y franja con tu código.
+- [x] Certificado de pureza en la ficha.
+- [x] Papelera de fotos.
+- [x] Avisos de plan como ventana flotante.
+- [x] Eliminar lote.
+- [x] Eliminar finca (solo el dueño).
+- [x] Compartir varios: PDF o a un usuario.
+- [x] Enlace de ficha vencido o que no existe.
+- [x] Servidor en blanco: el celular del dueño vuelve a subir su finca.
+
+## 6.2 Probado y aprobado en la ronda 9.2 (29 dic, marcado con «ya» en «Pendientes 9.2»)
+
+- [x] Actualizar sin perder nada: la versión nueva encima de la vieja conserva animales, fotos y precios.
+- [x] Venta automática con dos celulares: el ordeño del vaquero suma en Costos del dueño.
+- [x] Pasar un animal a otro usuario: llega con el medicamento y los días de retiro que faltan.
+- [x] Dos compras sin señal: al conectarse suman las dos.
+- [x] Mes gratis guardado: los 30 días quedan guardados si el plan no tiene fecha final.
+- [x] Quién anotó: el nombre sale en Trazabilidad, Leche, Costos y Agenda.
+- [x] Vacunar sin inventario: el animal queda en retiro y el inventario igual.
+- [x] Producto vencido: pide confirmar.
+- [x] Aborto: la vaca vuelve a quedar vacía.
+- [x] Padre y mellizos: sugiere el padre y cuenta un solo parto.
+- [x] Parto atrasado: la alerta sigue hasta anotar qué pasó.
+- [x] Ordeño repetido: pregunta si lo suma o lo reemplaza.
+- [x] Leche para terneros o casa: no suma en la venta.
+- [x] Lotes: «Elegir todos», hectáreas y aviso de cupo.
+- [x] Reportes: sanitario con lote, retiro y quién lo aplicó; Excel suma la plata.
+- [x] Pedido de la Tienda: llega al panel y el estado vuelve a la app.
+- [x] Invitar: la persona debe aceptar en Inicio antes de entrar.
+- [x] Salir de una finca: lo anotado se queda en la finca.
+- [x] Pasar la finca a otro dueño: con código por SMS de los dos.
+- [x] Recordatorios de la agenda: en tus otros celulares o para todo el equipo.
+- [x] Computador: ordenar, marcar varios e Inicio en tres columnas.
+- [x] Contador de la prueba gratis: los días que quedan salen en Inicio.
+- [x] Invita a un vecino: con el código, los dos ganan el mes gratis.
+
 ## 7. Hecho en la ronda 4.0 (8 dic; se prueba con la sección 1)
 
 - [x] WhatsApp de soporte real (324 827 6377) en la app y en el material de feria.
@@ -384,6 +432,13 @@ Revisado: entrada por SMS, sesiones, panel de administrador (SMS + app autentica
 - [x] **Computador:** tabla de animales con orden y casillas, Inicio en columnas y formularios con ancho cómodo.
 - [x] **Nube:** recordatorios, pedidos y alertas leídas entre celulares; fotos listas para salir de la base.
 - [x] **Panel:** roles de administrador, ventas y soporte revisados en el servidor, sección Pedidos y listas de 50 en 50.
+
+## 7.5 Hecho el 29 dic: el plan de la finca es del dueño (probado con Playwright)
+
+- [x] Solo el dueño compra el plan de la finca: quien trabaja en ella ve quién lo maneja y «Avisarle al dueño» por WhatsApp.
+- [x] Planes para mis fincas: el mayordomo o el administrador puede comprar para sus propias fincas, con el aviso de que no cuenta para la finca donde trabaja.
+- [x] Límites con el plan del dueño: el celular del empleado ya no regala la prueba ni bloquea por su propio plan, y la finca del patrón no le ocupa su finca gratis.
+- [x] Fin de la prueba: al administrador le sale en Inicio para avisarle al dueño.
 
 ## 8. Hecho en la ronda 3.0 (revisar con «Revisión de cambios 3.0»)
 

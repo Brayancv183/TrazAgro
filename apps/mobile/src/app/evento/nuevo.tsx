@@ -18,6 +18,7 @@ import { pickPhoto } from "../../ui/animales/photo";
 import { StepDots } from "../../ui/StepDots";
 import { SelectField } from "../../ui/animales/parts";
 import { FlowBar, FlowHeader, HAIR, noOutline, RoundButton, SavedMark, SectionLabel, Tag } from "../../ui/campo/parts";
+import { useDesktop } from "../../ui/web/desktop";
 import { ZoomImage } from "../../ui/ZoomImage";
 
 type Kind = RecordableType | "parto";
@@ -43,6 +44,7 @@ function RegistrarEventoScreen() {
   const farmId = useFarmId(farmParam);
   const db = useSQLiteContext();
   const router = useRouter();
+  const desktop = useDesktop();
   const today = todayDay();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const fromCorral = !!animalIds;
@@ -227,7 +229,7 @@ function RegistrarEventoScreen() {
               {TYPES.map((t, i) => {
                 const on = kind === t.id;
                 return (
-                  <Rise key={t.id} index={i + 1} style={{ width: "48.5%" }}>
+                  <Rise key={t.id} index={i + 1} style={{ width: desktop ? "32.4%" : "48.5%" }}>
                     <Tap accessibilityRole="button" accessibilityLabel={t.label} accessibilityState={{ selected: on }} aria-pressed={on}
                       onPress={() => reset(() => { setKind(t.id); setProductId(undefined); setDose(""); setExpiredOk(false); })}
                       style={[s.tile, on && s.tileOn]}>
@@ -245,13 +247,13 @@ function RegistrarEventoScreen() {
               <Rise index={1}>
                 <ScanCard onFound={(a) => reset(() => setSelected((cur) => kind === "parto" ? [a.id] : cur.includes(a.id) ? cur : [...cur, a.id]))} farmId={farmId} pool={pool} />
               </Rise>
-              {kind !== "parto" ? (data?.lots ?? []).map((l, i) => {
+              {kind !== "parto" ? <View style={desktop ? s.cols : s.list}>{(data?.lots ?? []).map((l, i) => {
                 const ids = animals.filter((a) => a.lotId === l.id).map((a) => a.id);
                 if (!ids.length) return null;
                 const all = ids.every((id) => selected.includes(id)) && selected.length === ids.length;
                 const name = l.name.split(" · ")[0];
                 return (
-                  <Rise key={l.id} index={i + 2}>
+                  <Rise key={l.id} index={i + 2} style={desktop && s.col}>
                     <Tap accessibilityRole="button" accessibilityLabel={`Todo el ${name} (${ids.length})`} accessibilityState={{ selected: all }} aria-pressed={all}
                       onPress={() => reset(() => setSelected(all ? [] : ids))} style={[s.target, { borderColor: all ? colors.selva : colors.line }]}>
                       <View style={{ flex: 1 }}>
@@ -262,17 +264,17 @@ function RegistrarEventoScreen() {
                     </Tap>
                   </Rise>
                 );
-              }) : null}
+              })}</View> : null}
               <View style={s.listHead}>
                 <SectionLabel>{kind === "parto" ? "Elige la madre" : "O elige de la lista"}</SectionLabel>
                 {kind !== "parto" ? <Tag label={`${chosen.length} ${chosen.length === 1 ? "elegido" : "elegidos"}`} bg={colors.limaSoft} fg={colors.selva} /> : null}
               </View>
-              {pool.map((a, i) => (
-                <Rise key={a.id} index={Math.min(i + 4, 10)}>
+              <View style={desktop ? s.cols : s.list}>{pool.map((a, i) => (
+                <Rise key={a.id} index={Math.min(i + 4, 10)} style={desktop && s.col}>
                   <AnimalPick a={a} on={selected.includes(a.id)} sub={[a.tagVisual && `#${a.tagVisual}`, a.breed].filter(Boolean).join(" · ")}
                     onPress={() => reset(() => setSelected((cur) => kind === "parto" ? [a.id] : cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id]))} />
                 </Rise>
-              ))}
+              ))}</View>
               {kind === "parto" ? <Note icon="heart" tone="ok" title="Luego registras la cría" text="Le pones su arete y queda como hija de la madre, con el parto anotado." /> : null}
             </>
           ) : null}
@@ -665,6 +667,10 @@ function AnimalPick({ a, on, sub, onPress }: { a: Animal; on: boolean; sub: stri
 const kg = (v?: string) => Number((v ?? "").replace(",", ".")) || 0;
 
 const s = StyleSheet.create({
+  list: { gap: 14 },
+  // On the computer the animals go three to a row instead of one long list.
+  cols: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  col: { width: "32.4%" },
   doseBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: radius.md, borderWidth: 2, borderColor: colors.line, paddingLeft: 16, overflow: "hidden" },
   doseInput: { flex: 1, fontSize: 24, color: colors.text, paddingVertical: 12, minWidth: 0 },
   doseSwitch: { flexDirection: "row", gap: 4, padding: 4, alignSelf: "stretch", alignItems: "center", backgroundColor: colors.limaSoft },

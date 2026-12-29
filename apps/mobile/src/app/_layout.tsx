@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
@@ -14,8 +14,18 @@ import { rescuePhotos } from "../lib/photoFiles";
 import { DesktopShell } from "../ui/web/DesktopShell";
 import { OffersLoader } from "../lib/offers";
 import { BrandLoader } from "../ui/BrandLoader";
+import { TroubleScreen } from "../ui/TroubleScreen";
 
 setupNotifications();
+
+/** Expo Router draws this in place of the app when a screen crashes, instead of a blank or English screen. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => { console.error(error); }, [error]);
+  return (
+    <TroubleScreen mark="!" title="Algo falló en esta pantalla" text="Lo que ya guardaste sigue en tu celular. Intenta otra vez; si vuelve a pasar, cierra la app y ábrela de nuevo."
+      action={{ label: "Intentar otra vez", onPress: () => { retry(); } }} />
+  );
+}
 
 /** Automatic backup: on returning to the app, after saving and when the signal comes back. The widgets are redrawn when it ends and on leaving the app. */
 function AutoSync() {

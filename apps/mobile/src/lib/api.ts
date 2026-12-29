@@ -1,4 +1,6 @@
-import { SYNC_VERSION, type CloudOrder, type FarmInvite, type Handover, type MyInvite, type OrderLine, type Person, type Member, type MyFarm, type PlanId, type ReferralInfo, type OtpRequestResponse, type OtpVerifyResponse, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { SYNC_VERSION, type CloudOrder, type FarmInvite, type FarmPlan, type Handover, type MyInvite, type OrderLine, type Person, type Member, type MyFarm, type PlanId, type ReferralInfo, type OtpRequestResponse, type OtpVerifyResponse, type PullResponse, type PushResponse, type Role, type SyncChange } from "@trazagro/shared";
 
 /** A veterinarian of "Veterinarios cerca" (server: apps/backend/src/vets.ts). */
 export interface VetListing {
@@ -15,11 +17,23 @@ export interface IncomingTransfer {
 }
 
 /**
+ * In development the server runs on the same computer that serves the app, whose Wi-Fi address changes from day to day.
+ * So an address of the kind http://<IP>:4000 (or none) takes the host the app was opened from: the address in the
+ * browser, or the one of the Expo QR on the phone. A name or an https:// address (a tunnel, a real server) is kept.
+ */
+function devApiUrl(configured?: string): string {
+  const local = /^http:\/\/(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(:\d+)?\/?$/.exec(configured ?? "http://localhost:4000");
+  if (!local) return configured!;
+  const host = Platform.OS === "web" ? globalThis.location?.hostname : Constants.expoConfig?.hostUri?.split(":")[0];
+  return host && /^(localhost|\d{1,3}(\.\d{1,3}){3})$/.test(host) ? `http://${host}${local[1] ?? ""}` : configured ?? "http://localhost:4000";
+}
+
+/**
  * Server address. Set EXPO_PUBLIC_API_URL for a phone on the same Wi-Fi or for the deployed server. Only development
  * falls back to this computer: a release build without an address never sends a session anywhere (app.config.js
  * also refuses to build the store version without an https:// address).
  */
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? "http://localhost:4000" : "");
+export const API_URL = __DEV__ ? devApiUrl(process.env.EXPO_PUBLIC_API_URL) : process.env.EXPO_PUBLIC_API_URL ?? "";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -106,6 +120,8 @@ export const api = {
   /** Erases the account, the farms they own (for the whole team) and their access to others' farms. */
   /** The plan the server enforces (no payments yet: set by hand or by the trial). */
   myPlan: (token: string) => call<{ plan: PlanId; until?: string; trial?: { plan: PlanId; until: string }; trialUsed: boolean; effective: PlanId }>("/me/plan", { token }),
+  /** The owner's plan on each farm the person works on without owning it. */
+  farmPlans: (token: string) => call<FarmPlan[]>("/me/farm-plans", { token }),
   /** «Invita a un vecino»: this account's code and who it invited. */
   referral: (token: string) => call<ReferralInfo>("/me/referral", { token }),
   enterReferral: (token: string, code: string) => call<ReferralInfo>("/me/referral", { method: "POST", token, body: JSON.stringify({ code }) }),

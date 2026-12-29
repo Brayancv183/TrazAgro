@@ -1,6 +1,6 @@
 // Data helpers for the farm screens (fincas, lotes, costos, reportes, ICA). Reads only through repo.ts.
 import type { SQLiteDatabase } from "expo-sqlite";
-import { calvingDates,
+import { calvingCount,
   addDays, appliedProduct, categoryOf, farmAlerts, inWithdrawal, noveltiesFor, shortDate, todayDay, weightSummary, withdrawalFor,
   type Movement,
 } from "@trazagro/shared";
@@ -100,7 +100,7 @@ export async function exportReport(db: SQLiteDatabase, farmId: string, kind: Rep
     const rows = b.animals.filter((a) => !opts.onlyActive || a.status === "activo").sort((x, y) => (x.tagVisual ?? "").localeCompare(y.tagVisual ?? "")).map((a) => {
       const ev = b.events.filter((e) => e.animalId === a.id);
       const w = weightSummary(ev);
-      return csvRow([a.tagVisual, a.rfid, a.name, a.sex, a.breed, a.birthDate, categoryOf(a.sex, a.birthDate, calvingDates(ev).length, today),
+      return csvRow([a.tagVisual, a.rfid, a.name, a.sex, a.breed, a.birthDate, categoryOf(a.sex, a.birthDate, calvingCount(a, ev), today),
         lots.find((l) => l.id === a.lotId)?.name, a.origin, w.lastKg, w.lastDate, STATUS[a.status]]);
     });
     r = await shareText(`Inventario ${b.farm.name}`, [csvRow(["Arete", "RFID", "Nombre", "Sexo", "Raza", "Nacimiento", "Categoría", "Lote", "Origen", "Último peso (kg)", "Fecha peso", "Estado"]), ...rows].join("\n"), `Inventario_${slug}_${today}.csv`);
